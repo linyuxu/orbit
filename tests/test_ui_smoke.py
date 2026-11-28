@@ -1374,6 +1374,17 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.mouse.move(bb["x"] + 40 + (cb["x"] + cb["width"] - 300 - bb["x"] - 40) * i / 8, bb["y"] + 40 + (cb["y"] - 120 - bb["y"] - 40) * i / 8); page.wait_for_timeout(16)
             page.mouse.up(); page.wait_for_timeout(100)
             self.assertEqual(page.evaluate("$('.lazycat').parentElement.id"), "composer", name)
+            page.evaluate("setZoom(1.3, false)"); page.wait_for_timeout(200)  # (zoomed: the scruff still under the pointer)
+            bb = page.query_selector(".lazycat .lc-lie svg").bounding_box()
+            x, y = bb["x"] + 40, bb["y"] + 40
+            page.mouse.move(x, y); page.mouse.down()
+            for i in range(1, 9):
+                page.mouse.move(x - i * 20, y - i * 15); page.wait_for_timeout(16)
+            page.wait_for_timeout(250)
+            r = page.query_selector(".lazycat.held").bounding_box()  # (the scruff: a point, whatever the swing)
+            self.assertLess(abs(r["x"] - (x - 160)), 4, name)
+            self.assertLess(abs(r["y"] - (y - 120)), 4, name)
+            page.mouse.up(); page.evaluate("setZoom(1, false)")
             page.keyboard.press("Meta+Comma"); page.wait_for_selector(".settings-modal")
             page.click('[data-sec="appearance"]'); page.wait_for_timeout(200)
             self.assertEqual(page.eval_on_selector_all(".segc", "es => [...es[0].querySelectorAll('button')].map(b => b.textContent)"), ["Default", "Tom"], name)

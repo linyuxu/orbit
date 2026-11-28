@@ -12,28 +12,32 @@
       <stop offset="0" stop-color="#E2AA62"/><stop offset=".55" stop-color="#B98448"/><stop offset="1" stop-color="#7E6650"/>
     </linearGradient>
     <radialGradient id="lc-iris" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#D9C77A"/><stop offset=".45" stop-color="#A9B47A"/><stop offset="1" stop-color="#6E7E4E"/></radialGradient>
+    <filter id="lc-fluff" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.95" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.4" xChannelSelector="R" yChannelSelector="G"/></filter>
   </defs>
   <ellipse cx="112" cy="120" rx="92" ry="4" fill="#7A4524" opacity=".12"/>
-  <g class="lc-tail">
+  <g class="lc-tail" filter="url(#lc-fluff)">
     <path d="M136 118 C158 120 184 121 198 112 C210 104 206 92 192 96" stroke="#7A4524" stroke-width="15" stroke-linecap="round" fill="none"/>
     <path d="M136 118 C158 120 184 121 198 112 C210 104 206 92 192 96" stroke="url(#lc-tailg)" stroke-width="11" stroke-linecap="round" fill="none"/>
   </g>
   <g class="lc-body">
-    <path d="M74 78 C80 42 118 30 152 32 C186 34 204 58 202 88 C201 112 186 120 158 120 L88 120 C70 120 64 104 74 78 Z" fill="url(#lc-coat)" stroke="#7A4524" stroke-width="2.6"/>
+    <path filter="url(#lc-fluff)" d="M74 78 C80 42 118 30 152 32 C186 34 204 58 202 88 C201 112 186 120 158 120 L88 120 C70 120 64 104 74 78 Z" fill="url(#lc-coat)" stroke="#7A4524" stroke-width="2.6"/>
     <g stroke="#A86A2A" stroke-width="3" stroke-linecap="round" fill="none" opacity=".35">
       <path d="M120 38 C118 46 120 52 124 56"/><path d="M138 36 C136 45 138 51 142 55"/><path d="M156 38 C155 46 157 52 161 56"/><path d="M174 46 C173 53 175 59 179 62"/>
     </g>
-    <path d="M150 117 C154 98 168 86 184 88 C192 92 196 104 192 112" fill="#E3A962" stroke="#7A4524" stroke-width="2.2" opacity=".9"/>
+    <path filter="url(#lc-fluff)" d="M150 117 C154 98 168 86 184 88 C192 92 196 104 192 112" fill="#E3A962" stroke="#7A4524" stroke-width="2.2" opacity=".9"/>
     <ellipse cx="162" cy="117" rx="14" ry="5" fill="#FFFAF3" stroke="#7A4524" stroke-width="2"/>
   </g>
   <!-- chest and front paws: white -->
-  <ellipse cx="88" cy="103" rx="28" ry="17" fill="#FFF8EE"/>
+  <ellipse cx="88" cy="103" rx="28" ry="17" fill="#FFF8EE" filter="url(#lc-fluff)"/>
+  <path d="M92 90 l4 -4 l2 5 l4 -5 l2 5 l4 -4" stroke="#FFF8EE" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <g transform="translate(58 100) scale(1.1) translate(-58 -100)"><g class="lc-head">
-    <g class="lc-ear lc-ear-b"><path d="M27 72 C23 58 27 45 35 41 C45 44 54 50 58 57 Z" fill="#DBA15A" stroke="#7A4524" stroke-width="2.6" stroke-linejoin="round"/>
-      <path d="M34 65 C32 56 35 49 39 47 C45 50 50 54 52 58 Z" fill="#F2B6AE"/></g>
-    <g class="lc-ear lc-ear-f"><path d="M89 72 C93 58 89 45 81 41 C71 44 62 50 58 57 Z" fill="#DBA15A" stroke="#7A4524" stroke-width="2.6" stroke-linejoin="round"/>
-      <path d="M82 65 C84 56 81 49 77 47 C71 50 66 54 64 58 Z" fill="#F2B6AE"/></g>
-    <ellipse cx="58" cy="84" rx="42" ry="33" fill="url(#lc-headg)" stroke="#7A4524" stroke-width="2.6"/>
+    <g class="lc-ear lc-ear-b" filter="url(#lc-fluff)"><path d="M27 72 C23 58 27 45 35 41 C45 44 54 50 58 57 Z" fill="#DBA15A" stroke="#7A4524" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M34 65 C32 56 35 49 39 47 C45 50 50 54 52 58 Z" fill="#F2B6AE"/><path d="M38 62 l4 -9 M43 63 l3 -8" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></g>
+    <g class="lc-ear lc-ear-f" filter="url(#lc-fluff)"><path d="M89 72 C93 58 89 45 81 41 C71 44 62 50 58 57 Z" fill="#DBA15A" stroke="#7A4524" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M82 65 C84 56 81 49 77 47 C71 50 66 54 64 58 Z" fill="#F2B6AE"/><path d="M78 62 l-4 -9 M73 63 l-3 -8" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></g>
+    <ellipse filter="url(#lc-fluff)" cx="58" cy="84" rx="42" ry="33" fill="url(#lc-headg)" stroke="#7A4524" stroke-width="2.6"/>
+    <path d="M18 92 L9 95 L16 98 L9 102 L18 104" fill="#F3CB92" stroke="#7A4524" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M98 92 L107 95 L100 98 L107 102 L98 104" fill="#F3CB92" stroke="#7A4524" stroke-width="2.2" stroke-linejoin="round"/>
     <g stroke="#B26E2C" stroke-width="3" stroke-linecap="round" fill="none" opacity=".55">
       <path d="M50 54 C49 60 50 65 53 69"/><path d="M66 54 C67 60 66 65 63 69"/><path d="M40 58 C38 63 39 68 42 72"/><path d="M76 58 C78 63 77 68 74 72"/>
     </g>

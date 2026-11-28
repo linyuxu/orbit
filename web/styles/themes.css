@@ -47,12 +47,23 @@
 :root[data-theme="ginger"] .lazycat svg { width:100%; height:100%; display:block; overflow:visible; pointer-events:visiblePainted; cursor:grab;
   touch-action:none; -webkit-user-select:none; user-select:none; }
 :root[data-theme="ginger"] .lazycat.free { position:fixed; bottom:auto; right:auto; z-index:35; }
-:root[data-theme="ginger"] .lazycat.held { width:84px; height:133px; z-index:45; }
-:root[data-theme="ginger"] .lazycat.held svg { cursor:grabbing; }
-.lazycat .lc-lie, .lazycat .lc-hang { width:100%; height:100%; }
-.lazycat .lc-hang { display:none; transform-origin:50% 3%; }
-.lazycat.held .lc-lie { display:none; }
-.lazycat.held .lc-hang { display:block; }
+/* held (cat.js): the cat is a point at the scruff, moved by a transform; the hanging cat hangs from it */
+:root[data-theme="ginger"] .lazycat.held { left:0; top:0; width:0; height:0; z-index:45; will-change:transform; }
+:root[data-theme="ginger"] .lazycat.held svg, :root.catdrag, :root.catdrag * { cursor:grabbing !important; }
+:root.catdrag { -webkit-user-select:none; user-select:none; }
+.lazycat .lc-lie { position:absolute; inset:0; }
+.lazycat .lc-hang { position:absolute; left:-42px; top:-6px; width:84px; height:133px; visibility:hidden; transform-origin:50% 6px; }
+.lazycat.held .lc-lie { visibility:hidden; }
+.lazycat.held .lc-hang { visibility:visible; }
+.lazycat.held .lc-hang > svg { transform-origin:50% 4%; animation:lc-lift-in .34s .17s cubic-bezier(.25,.8,.35,1) both; }
+.lc-ghost { position:fixed; z-index:44; pointer-events:none; }
+.lc-ghost > svg { width:100%; height:100%; display:block; overflow:visible; }
+/* the lift: first the lying cat, pulled up at the hand (its front rising, stretching); then it gives way to the
+   hanging one, which unfolds downward from the hand */
+@keyframes lc-lift-out { 0% { transform:none; } 45% { opacity:1; transform:translateY(-7%) rotate(-9deg) scale(1, 1.1); }
+  100% { opacity:0; transform:translateY(-12%) rotate(-14deg) scale(.72, 1.25); } }
+@keyframes lc-lift-in { 0% { opacity:0; transform:scale(1.18, .5); } 45% { opacity:1; } 70% { transform:scale(.97, 1.05); } 100% { opacity:1; transform:scale(1, 1); } }
+@keyframes lc-drop-out { 0% { transform:none; } 50% { opacity:1; transform:translateY(6%) scale(1.05, .85); } 100% { opacity:0; transform:translateY(12%) scale(1.2, .55); } }
 :root[data-theme="ginger"] #cards { padding-bottom:84px; }  /* (the last lines clear the cat) */
 .lc * { transform-box:fill-box; }
 .lc-body { transform-origin:50% 100%; animation:lc-breathe 4.2s ease-in-out infinite; }
@@ -95,8 +106,8 @@
 .lazycat.moving .lh-lines { opacity:.7; }
 .lazycat.fast .lh-eyes { opacity:0; }
 .lazycat.fast .lh-squeeze { opacity:1; }
-.lazycat.landing .lc-lie { transform-origin:50% 100%; animation:lc-land .6s cubic-bezier(.3,1.6,.5,1); }
+.lazycat.landing .lc-lie { transform-origin:50% 100%; animation:lc-land .62s .1s cubic-bezier(.3,1.6,.5,1) both; }
 @keyframes lh-dangle { from { transform:rotate(-7deg); } to { transform:rotate(7deg); } }
 @keyframes lh-sweat { 0% { transform:translateY(-2px); opacity:0; } 25% { opacity:1; } 100% { transform:translateY(6px); opacity:0; } }
-@keyframes lc-land { 0% { transform:scale(1.12, .72); } 45% { transform:scale(.94, 1.08); } 100% { transform:scale(1, 1); } }
+@keyframes lc-land { 0% { opacity:0; transform:scale(1.16, .6); } 30% { opacity:1; } 45% { transform:scale(.94, 1.08); } 100% { transform:scale(1, 1); } }
 @media (prefers-reduced-motion: reduce) { .lc *, .lh * { animation:none !important; } .lazycat.landing .lc-lie { animation:none; } }

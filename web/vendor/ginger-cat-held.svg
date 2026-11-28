@@ -8,12 +8,13 @@
     <linearGradient id="lh-headg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D49A50"/><stop offset=".5" stop-color="#EAB878"/><stop offset="1" stop-color="#F6D5A2"/></linearGradient>
     <linearGradient id="lh-tailg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E2AA62"/><stop offset=".55" stop-color="#B98448"/><stop offset="1" stop-color="#7E6650"/></linearGradient>
     <radialGradient id="lh-iris" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#DCCB7E"/><stop offset=".45" stop-color="#A9B47A"/><stop offset="1" stop-color="#6E7E4E"/></radialGradient>
+    <filter id="lh-fluff" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency="0.95" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/></filter>
   </defs>
   <g class="lh-lines" stroke="#C98A3E" stroke-width="2.4" stroke-linecap="round" fill="none" opacity=".7">
     <path d="M8 96 C4 106 4 118 8 128"/><path d="M14 104 C11 111 11 119 14 126"/>
     <path d="M112 96 C116 106 116 118 112 128"/><path d="M106 104 C109 111 109 119 106 126"/>
   </g>
-  <g class="lh-tail"><path d="M62 150 C70 164 62 174 70 186" stroke="#7A4524" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <g class="lh-tail" filter="url(#lh-fluff)"><path d="M62 150 C70 164 62 174 70 186" stroke="#7A4524" stroke-width="13" stroke-linecap="round" fill="none"/>
     <path d="M62 150 C70 164 62 174 70 186" stroke="url(#lh-tailg)" stroke-width="9" stroke-linecap="round" fill="none"/></g>
   <g class="lh-leg lh-leg-l"><path d="M46 140 C44 152 42 162 41 170" stroke="#7A4524" stroke-width="15" stroke-linecap="round" fill="none"/>
     <path d="M46 140 C44 152 42 162 41 170" stroke="#E6B272" stroke-width="11" stroke-linecap="round" fill="none"/>
@@ -22,8 +23,8 @@
     <path d="M74 140 C76 152 78 162 79 170" stroke="#E6B272" stroke-width="11" stroke-linecap="round" fill="none"/>
     <ellipse cx="79" cy="173" rx="8" ry="6" fill="#FFFAF3" stroke="#7A4524" stroke-width="2"/></g>
   <!-- the body: stretched long, as a lifted cat's is -->
-  <path d="M60 60 C84 60 90 92 88 120 C86 146 76 158 60 158 C44 158 34 146 32 120 C30 92 36 60 60 60 Z" fill="url(#lh-coat)" stroke="#7A4524" stroke-width="2.6"/>
-  <path d="M60 66 C74 66 78 82 76 96 C72 110 66 116 60 116 C54 116 48 110 44 96 C42 82 46 66 60 66 Z" fill="#FFF8EE"/>
+  <path filter="url(#lh-fluff)" d="M60 60 C84 60 90 92 88 120 C86 146 76 158 60 158 C44 158 34 146 32 120 C30 92 36 60 60 60 Z" fill="url(#lh-coat)" stroke="#7A4524" stroke-width="2.6"/>
+  <path filter="url(#lh-fluff)" d="M60 66 C74 66 78 82 76 96 C72 110 66 116 60 116 C54 116 48 110 44 96 C42 82 46 66 60 66 Z" fill="#FFF8EE"/>
   <g class="lh-arm lh-arm-l"><path d="M46 82 C44 96 44 106 45 116" stroke="#7A4524" stroke-width="14" stroke-linecap="round" fill="none"/>
     <path d="M46 82 C44 96 44 106 45 116" stroke="#ECBD80" stroke-width="10" stroke-linecap="round" fill="none"/>
     <ellipse cx="45" cy="119" rx="7.5" ry="6" fill="#FFFAF3" stroke="#7A4524" stroke-width="2"/></g>
@@ -37,7 +38,9 @@
   <path d="M30 33 C22 29 17 24 17 20 C24 21 31 25 35 29 Z" fill="#F2B6AE"/>
   <path d="M88 38 C102 32 110 22 108 16 C98 16 86 22 80 30 Z" fill="#DBA15A" stroke="#7A4524" stroke-width="2.4" stroke-linejoin="round"/>
   <path d="M90 33 C98 29 103 24 103 20 C96 21 89 25 85 29 Z" fill="#F2B6AE"/>
-  <ellipse cx="60" cy="44" rx="34" ry="29" fill="url(#lh-headg)" stroke="#7A4524" stroke-width="2.6"/>
+  <ellipse filter="url(#lh-fluff)" cx="60" cy="44" rx="34" ry="29" fill="url(#lh-headg)" stroke="#7A4524" stroke-width="2.6"/>
+  <path d="M27 44 L19 47 L26 50 L19 54 L28 56" fill="#F2C88E" stroke="#7A4524" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M93 44 L101 47 L94 50 L101 54 L92 56" fill="#F2C88E" stroke="#7A4524" stroke-width="2.2" stroke-linejoin="round"/>
   <path d="M60 18 C58 28 57 36 53 44 C46 49 42 56 44 62 C47 70 54 72 60 72 C66 72 73 70 76 62 C78 56 74 49 67 44 C63 36 62 28 60 18 Z" fill="#FFFAF3"/>
   <g class="lh-eyes"><circle cx="45" cy="44" r="9.5" fill="#4A2E1E"/><circle cx="45" cy="44" r="8.2" fill="url(#lh-iris)"/>
     <circle cx="45" cy="44.5" r="3.4" fill="#1E1611"/><circle cx="47.5" cy="41" r="2" fill="#fff"/>
