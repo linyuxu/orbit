@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 124" class="lc">
   <!-- Orbit's Ginger cat theme: a golden shaded cat lying on the input, facing the conversation. Its parts are classed
-       for themes.css (lc-body breathes, lc-tail swishes, lc-eye blinks, lc-ear twitches, lc-z floats, lc-happy and lc-purr on a pat). -->
+       for themes.css (lc-body breathes, lc-tail swishes, lc-eye blinks; it sleeps (lc-sleep, lc-zs), half wakes (lc-drowsy), looks about (lc-wake), lc-ear twitches, lc-z floats, lc-happy and lc-purr on a pat). -->
   <defs>
     <linearGradient id="lc-coat" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#C08A45"/><stop offset=".3" stop-color="#E0AD68"/><stop offset=".65" stop-color="#F2CF97"/><stop offset="1" stop-color="#FBEBD2"/>
@@ -38,10 +38,18 @@
       <path d="M50 54 C49 60 50 65 53 69"/><path d="M66 54 C67 60 66 65 63 69"/><path d="M40 58 C38 63 39 68 42 72"/><path d="M76 58 C78 63 77 68 74 72"/>
     </g>
     <path d="M58 58 C56 70 54 78 49 86 C40 92 34 100 36 108 C40 116 50 117 58 117 C66 117 76 116 80 108 C82 100 76 92 67 86 C62 78 60 70 58 58 Z" fill="#FFFAF3"/>
+    <g class="lc-wake">
     <g class="lc-eye"><circle cx="39" cy="86" r="10" fill="#4A2E1E"/><circle cx="39" cy="86" r="8.6" fill="url(#lc-iris)"/>
       <circle cx="39" cy="86.6" r="5.6" fill="#1E1611"/><circle cx="42" cy="83" r="2.6" fill="#fff"/><circle cx="35.8" cy="89.4" r="1.1" fill="#fff" opacity=".85"/></g>
     <g class="lc-eye"><circle cx="77" cy="86" r="10" fill="#4A2E1E"/><circle cx="77" cy="86" r="8.6" fill="url(#lc-iris)"/>
       <circle cx="77" cy="86.6" r="5.6" fill="#1E1611"/><circle cx="80" cy="83" r="2.6" fill="#fff"/><circle cx="73.8" cy="89.4" r="1.1" fill="#fff" opacity=".85"/></g>
+    </g>
+    <g class="lc-drowsy"><ellipse cx="39" cy="87" rx="9.5" ry="4.2" fill="#4A2E1E"/><ellipse cx="39" cy="87.4" rx="8" ry="3" fill="url(#lc-iris)"/>
+      <ellipse cx="39" cy="87.4" rx="2.6" ry="3" fill="#1E1611"/><path d="M28.5 85.5 C33 82 45 82 49.5 85.5" stroke="#5A3A26" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <ellipse cx="77" cy="87" rx="9.5" ry="4.2" fill="#4A2E1E"/><ellipse cx="77" cy="87.4" rx="8" ry="3" fill="url(#lc-iris)"/>
+      <ellipse cx="77" cy="87.4" rx="2.6" ry="3" fill="#1E1611"/><path d="M66.5 85.5 C71 82 83 82 87.5 85.5" stroke="#5A3A26" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>
+    <g class="lc-sleep" stroke="#5A3A26" stroke-width="2.6" fill="none" stroke-linecap="round">
+      <path d="M30 85 C34 91 44 91 48 85"/><path d="M68 85 C72 91 82 91 86 85"/></g>
     <g class="lc-happy" stroke="#5A3A26" stroke-width="2.6" fill="none" stroke-linecap="round">
       <path d="M31 88 C34 81 42 81 45 88"/><path d="M71 88 C74 81 82 81 85 88"/></g>
     <path d="M53 97 C53 94 63 94 63 97 C63 100 60 102 58 103 C56 102 53 100 53 97 Z" fill="#EE9AA0" stroke="#D97D86" stroke-width="1"/>
@@ -52,7 +60,7 @@
   <ellipse cx="33" cy="113" rx="19" ry="8.5" fill="#FFFAF3" stroke="#7A4524" stroke-width="2.2"/>
   <ellipse cx="63" cy="116" rx="19" ry="7.5" fill="#FFFAF3" stroke="#7A4524" stroke-width="2.2"/>
   <path d="M24 111 v5 M31 110 v6 M54 114 v5 M61 113 v6" stroke="#D9C2AE" stroke-width="1.4" stroke-linecap="round"/>
-  <g class="lc-z" fill="#C98A3E" font-family="ui-rounded,'SF Pro Rounded',sans-serif" font-weight="700">
-    <text x="98" y="44" font-size="13">z</text><text x="108" y="32" font-size="10">z</text></g>
+  <g class="lc-zs"><g class="lc-z" fill="#C98A3E" font-family="ui-rounded,'SF Pro Rounded',sans-serif" font-weight="700">
+    <text x="98" y="44" font-size="13">z</text><text x="108" y="32" font-size="10">z</text></g></g>
   <g class="lc-purr" fill="#C98A3E" font-family="ui-rounded,'SF Pro Rounded',sans-serif" font-weight="700"><text x="86" y="44" font-size="20">♪</text></g>
 </svg>

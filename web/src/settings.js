@@ -52,18 +52,7 @@ function readPrefs() {
 }
 /* Themes (themes.css): the page's colours on <html data-theme>; a theme is light, so the code's highlighting takes its
    light stylesheet whatever the system's scheme, and the logo may be the theme's own. */
-const THEMES = { ginger: { label: "Ginger cat", logo: "/vendor/ginger-cat.svg", font: 'ui-rounded,"SF Pro Rounded"', lounger: "/vendor/ginger-cat-lying.svg" } };
-/* A theme's cat lying on the input (themes.css .lazycat): drawn inline, so its parts move; a pat (a click) pleases it. */
-async function themeLounger(t) {
-  const host = $("#composer"); if (!host || !t || !t.lounger || host.querySelector(".lazycat")) return;
-  const el = document.createElement("div"); el.className = "lazycat"; el.setAttribute("aria-hidden", "true");
-  host.prepend(el);
-  try { el.innerHTML = await (await fetch(t.lounger)).text(); } catch (e) { el.remove(); return; }
-  el.addEventListener("click", () => {
-    el.classList.remove("happy"); void el.offsetWidth; el.classList.add("happy");
-    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("happy"), 1800);
-  });
-}
+const THEMES = { ginger: { label: "Ginger cat", logo: "/vendor/ginger-cat.svg", font: 'ui-rounded,"SF Pro Rounded"', lounger: "/vendor/ginger-cat-lying.svg", held: "/vendor/ginger-cat-held.svg" } };  // (cat.js: the cat on the input)
 function applyTheme(p) {
   const t = THEMES[p.theme], root = document.documentElement;
   if (t) root.dataset.theme = p.theme; else delete root.dataset.theme;

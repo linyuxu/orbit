@@ -44,7 +44,15 @@
 .lazycat { display:none; }
 :root[data-theme="ginger"] .lazycat { display:block; position:absolute; right:64px; bottom:calc(100% - 7px); width:136px; height:78px;
   pointer-events:none; z-index:2; }
-:root[data-theme="ginger"] .lazycat svg { width:100%; height:100%; display:block; overflow:visible; pointer-events:visiblePainted; cursor:default; }
+:root[data-theme="ginger"] .lazycat svg { width:100%; height:100%; display:block; overflow:visible; pointer-events:visiblePainted; cursor:grab;
+  touch-action:none; -webkit-user-select:none; user-select:none; }
+:root[data-theme="ginger"] .lazycat.free { position:fixed; bottom:auto; right:auto; z-index:35; }
+:root[data-theme="ginger"] .lazycat.held { width:84px; height:133px; z-index:45; }
+:root[data-theme="ginger"] .lazycat.held svg { cursor:grabbing; }
+.lazycat .lc-lie, .lazycat .lc-hang { width:100%; height:100%; }
+.lazycat .lc-hang { display:none; transform-origin:50% 3%; }
+.lazycat.held .lc-lie { display:none; }
+.lazycat.held .lc-hang { display:block; }
 :root[data-theme="ginger"] #cards { padding-bottom:84px; }  /* (the last lines clear the cat) */
 .lc * { transform-box:fill-box; }
 .lc-body { transform-origin:50% 100%; animation:lc-breathe 4.2s ease-in-out infinite; }
@@ -53,6 +61,14 @@
 .lc-eye { transform-origin:50% 60%; animation:lc-blink 6.5s infinite; }
 .lc-ear-f { transform-origin:30% 100%; animation:lc-twitch 9s infinite; }
 .lc-z { animation:lc-z 7s ease-out infinite; opacity:0; }
+/* a 24 s round: asleep (eyes shut, z), a sleepy squint, awake (looking about, blinking), a squint, asleep again.
+   Awake at once under the pointer, when patted, when put down. */
+.lc-sleep, .lc-zs { animation:lc-asleep 24s infinite; }
+.lc-drowsy { animation:lc-drowsy 24s infinite; }
+.lc-wake { animation:lc-awake 24s infinite; }
+.lazycat svg:hover .lc-wake, .lazycat.landing .lc-wake { animation:none; opacity:1; }
+.lazycat svg:hover :is(.lc-sleep, .lc-zs, .lc-drowsy), .lazycat.landing :is(.lc-sleep, .lc-zs, .lc-drowsy) { animation:none; opacity:0; }
+.lazycat.happy :is(.lc-sleep, .lc-zs, .lc-drowsy, .lc-wake) { visibility:hidden; }
 .lc-happy, .lc-purr { opacity:0; }
 .lc-purr { transform-origin:50% 100%; }
 .lazycat.happy .lc-eye { visibility:hidden; }
@@ -64,6 +80,23 @@
 @keyframes lc-swish { 0%, 100% { transform:rotate(0); } 30% { transform:rotate(-7deg); } 60% { transform:rotate(4deg); } }
 @keyframes lc-blink { 0%, 92%, 100% { transform:scaleY(1); } 95% { transform:scaleY(.1); } }
 @keyframes lc-twitch { 0%, 80%, 86%, 100% { transform:rotate(0); } 82% { transform:rotate(-14deg); } 84% { transform:rotate(6deg); } }
+@keyframes lc-asleep { 0%, 52% { opacity:1; } 53%, 84% { opacity:0; } 85%, 100% { opacity:1; } }
+@keyframes lc-drowsy { 0%, 52% { opacity:0; } 53%, 58% { opacity:1; } 59%, 77% { opacity:0; } 78%, 84% { opacity:1; } 85%, 100% { opacity:0; } }
+@keyframes lc-awake { 0%, 58% { opacity:0; } 59%, 77% { opacity:1; } 78%, 100% { opacity:0; } }
 @keyframes lc-z { 0% { opacity:0; transform:translate(0, 4px); } 15% { opacity:.9; } 60% { opacity:0; transform:translate(10px, -16px); } 100% { opacity:0; } }
 @keyframes lc-purr { 0% { opacity:0; transform:translateY(6px) scale(.6); } 25% { opacity:1; transform:translateY(-4px) scale(1.1); } 100% { opacity:0; transform:translateY(-26px) scale(1); } }
-@media (prefers-reduced-motion: reduce) { .lc * { animation:none !important; } }
+/* held (cat.js): legs and tail dangle, a drop of sweat; moving: speed lines; fast: >< eyes. Landing: a squash, a bounce. */
+.lh * { transform-box:fill-box; }
+.lh-leg, .lh-arm, .lh-tail { transform-origin:50% 0%; animation:lh-dangle 1.1s ease-in-out infinite alternate; }
+.lh-leg-r, .lh-arm-l { animation-delay:-.55s; }
+.lh-tail { animation-duration:1.6s; }
+.lh-sweat { animation:lh-sweat 1.4s ease-in infinite; }
+.lh-lines, .lh-squeeze { opacity:0; transition:opacity .15s; }
+.lazycat.moving .lh-lines { opacity:.7; }
+.lazycat.fast .lh-eyes { opacity:0; }
+.lazycat.fast .lh-squeeze { opacity:1; }
+.lazycat.landing .lc-lie { transform-origin:50% 100%; animation:lc-land .6s cubic-bezier(.3,1.6,.5,1); }
+@keyframes lh-dangle { from { transform:rotate(-7deg); } to { transform:rotate(7deg); } }
+@keyframes lh-sweat { 0% { transform:translateY(-2px); opacity:0; } 25% { opacity:1; } 100% { transform:translateY(6px); opacity:0; } }
+@keyframes lc-land { 0% { transform:scale(1.12, .72); } 45% { transform:scale(.94, 1.08); } 100% { transform:scale(1, 1); } }
+@media (prefers-reduced-motion: reduce) { .lc *, .lh * { animation:none !important; } .lazycat.landing .lc-lie { animation:none; } }

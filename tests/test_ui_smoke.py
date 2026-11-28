@@ -1343,7 +1343,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
     def test_cat_theme(self):
         """Settings → Appearance → Theme: Default or the cat's (named after it once it has a name). The cat's colours stay
         light whatever the system's scheme (and so does the code's highlighting), the logo is the cat; it is there from
-        the first paint after a reload, and Default gives Orbit's own back."""
+        the first paint after a reload, and Default gives Orbit's own back. The cat on the input purrs when clicked; a
+        drag picks it up (hanging), and it stays where it is let go, or lies on the input again let go just above it."""
         gid = self.group("Cat")
         self.session_in(gid, "with a cat")
         for name, page in self.each():
@@ -1359,6 +1360,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector(".lazycat svg .lc-body", state="visible")  # (the cat lying on the input)
             page.click(".lazycat svg", position={"x": 40, "y": 50})
             self.assertTrue(page.evaluate("$('.lazycat').classList.contains('happy')"), name)  # (a pat: it purrs)
+            bb = page.query_selector(".lazycat .lc-lie svg").bounding_box()  # a drag: picked up, it hangs; let go, it stays
+            x, y = bb["x"] + 40, bb["y"] + 40
+            page.mouse.move(x, y); page.mouse.down()
+            for i in range(1, 9):
+                page.mouse.move(x - i * 30, y - i * 30); page.wait_for_timeout(16)
+            self.assertTrue(page.is_visible(".lazycat.held .lc-hang svg"), name)
+            page.mouse.up(); page.wait_for_timeout(100)
+            self.assertEqual(page.evaluate("[$('.lazycat').parentElement.tagName, JSON.parse(localStorage.getItem('orbit.cat')).free, $('.lazycat').classList.contains('held')]"), ["BODY", True, False], name)
+            bb, cb = page.query_selector(".lazycat .lc-lie svg").bounding_box(), page.query_selector("#composer").bounding_box()
+            page.mouse.move(bb["x"] + 40, bb["y"] + 40); page.mouse.down()
+            for i in range(1, 9):  # (let go just above the input: it lies on the input again)
+                page.mouse.move(bb["x"] + 40 + (cb["x"] + cb["width"] - 300 - bb["x"] - 40) * i / 8, bb["y"] + 40 + (cb["y"] - 120 - bb["y"] - 40) * i / 8); page.wait_for_timeout(16)
+            page.mouse.up(); page.wait_for_timeout(100)
+            self.assertEqual(page.evaluate("$('.lazycat').parentElement.id"), "composer", name)
             page.keyboard.press("Meta+Comma"); page.wait_for_selector(".settings-modal")
             page.click('[data-sec="appearance"]'); page.wait_for_timeout(200)
             self.assertEqual(page.eval_on_selector_all(".segc", "es => [...es[0].querySelectorAll('button')].map(b => b.textContent)"), ["Default", "Tom"], name)

@@ -11,7 +11,10 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - Themes (Settings → Appearance → Theme): Default, or a cat's, named after your cat once you give its name there
   (per device, like the rest of Appearance). Its colours are a golden cat's (a near-white page, its fur's orange where
   the eye should go, rounder corners and the rounded system font), always light; the logo is the cat's face, and a cat
-  lies on the input: it breathes, swishes its tail, blinks, dozes, and purrs when patted (a click). web/styles/themes.css.
+  lies on the input: it sleeps (eyes shut, z), half wakes, looks about, sleeps again; it wakes under the pointer and
+  purrs when patted (a click). Dragged, it is picked up by the scruff (dangling, swinging with the pull, >< when swung
+  fast) and lands where it is let go, anywhere in the window, or on the input again let go near it.
+  web/styles/themes.css, web/src/cat.js.
 - Orbit on an iPad: the whole page, installable (Settings → Machines → HTTPS → iPad…: a QR code; Add to Home Screen
   opens it full screen, logged in, its own manifest at /manifest.webmanifest), and made for touch where the pointer
   is a finger (web/src/touch.js, web/styles/touch.css; a Mac runs none of it): a long press is the right-click's
