@@ -13,6 +13,9 @@ try { if (window.top === window && matchMedia("(pointer: coarse) and (max-width:
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="/m/apple-touch-icon.png">
 <title>Orbit</title>
+<script>/* The theme (Settings → Appearance), before the page draws: no flash of the other colours (settings.js keeps it). */
+try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.embed.prefs" : "orbit.prefs") || localStorage.getItem("orbit.prefs") || "{}");
+  if (p && p.theme) document.documentElement.dataset.theme = p.theme; } catch (e) {}</script>
 <script src="/src/scriptguard.js"></script>
 <link rel="stylesheet" href="/vendor/hljs-light.min.css" media="(prefers-color-scheme: light)">
 <link rel="stylesheet" href="/vendor/hljs-dark.min.css" media="(prefers-color-scheme: dark)">
@@ -34,6 +37,7 @@ try { if (window.top === window && matchMedia("(pointer: coarse) and (max-width:
 <link rel="stylesheet" href="/styles/settings.css">
 <link rel="stylesheet" href="/styles/embed.css">
 <link rel="stylesheet" href="/styles/touch.css">
+<link rel="stylesheet" href="/styles/themes.css">
 </head>
 <body>
 <div id="app">

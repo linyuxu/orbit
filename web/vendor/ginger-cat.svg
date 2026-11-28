@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 184">
+  <!-- Orbit's Ginger cat theme (web/styles/themes.css): the logo. A round golden face, small rounded ears, a white blaze
+       widening to the muzzle, big round eyes; drawn to read at 22 px (few lines, nothing past the face). -->
+  <defs>
+    <radialGradient id="fur" cx="50%" cy="36%" r="72%"><stop offset="0" stop-color="#F4C27E"/><stop offset=".7" stop-color="#E6A65C"/><stop offset="1" stop-color="#CF8C47"/></radialGradient>
+    <radialGradient id="iris" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="#DCCB7E"/><stop offset=".45" stop-color="#A9B47A"/><stop offset="1" stop-color="#6E7E4E"/></radialGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F6EEE4"/></linearGradient>
+  </defs>
+  <!-- ears: small, rounded, set to the sides -->
+  <path d="M26 84 C20 60 26 38 38 32 C52 36 66 46 74 56 Z" fill="#E2A458" stroke="#6E3F21" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M36 72 C33 58 37 47 43 44 C51 48 59 54 64 60 Z" fill="#F3B9B0"/>
+  <path d="M174 84 C180 60 174 38 162 32 C148 36 134 46 126 56 Z" fill="#E2A458" stroke="#6E3F21" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M164 72 C167 58 163 47 157 44 C149 48 141 54 136 60 Z" fill="#F3B9B0"/>
+  <!-- head: round, full cheeks -->
+  <path d="M100 44 C152 44 188 72 188 114 C188 152 150 178 100 178 C50 178 12 152 12 114 C12 72 48 44 100 44 Z" fill="url(#fur)" stroke="#6E3F21" stroke-width="5"/>
+  <!-- a few faint stripes on top -->
+  <g stroke="#C27532" stroke-width="5" stroke-linecap="round" fill="none" opacity=".45">
+    <path d="M84 50 C83 58 84 64 87 69"/><path d="M116 50 C117 58 116 64 113 69"/>
+    <path d="M70 55 C68 62 69 67 72 72"/><path d="M130 55 C132 62 131 67 128 72"/>
+  </g>
+  <!-- white blaze: a thin line between the eyes, widening to the muzzle and chin -->
+  <path d="M100 50 C97 70 95 84 90 96 C82 106 66 116 60 132 C54 152 70 174 100 175 C130 174 146 152 140 132 C134 116 118 106 110 96 C105 84 103 70 100 50 Z" fill="url(#white)"/>
+  <!-- eyes: big, round, open -->
+  <circle cx="66" cy="108" r="19" fill="#4A2E1E"/><circle cx="66" cy="108" r="16.5" fill="url(#iris)"/>
+  <circle cx="66" cy="109" r="10.5" fill="#1E1611"/><circle cx="71.5" cy="102" r="5" fill="#fff"/><circle cx="60" cy="115" r="2.2" fill="#fff" opacity=".85"/>
+  <circle cx="134" cy="108" r="19" fill="#4A2E1E"/><circle cx="134" cy="108" r="16.5" fill="url(#iris)"/>
+  <circle cx="134" cy="109" r="10.5" fill="#1E1611"/><circle cx="139.5" cy="102" r="5" fill="#fff"/><circle cx="128" cy="115" r="2.2" fill="#fff" opacity=".85"/>
+  <!-- nose and mouth -->
+  <path d="M90 132 C90 127 110 127 110 132 C110 137 104 141 100 142 C96 141 90 137 90 132 Z" fill="#EE9AA0" stroke="#D27880" stroke-width="1.5"/>
+  <path d="M100 142 v5 M100 147 C97 152 91 153 88 150 M100 147 C103 152 109 153 112 150" stroke="#8C5A47" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <!-- whiskers: inside the face -->
+  <g stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" fill="none" opacity=".9">
+    <path d="M78 146 C62 142 44 142 30 146"/><path d="M78 151 C62 151 46 155 34 160"/>
+    <path d="M122 146 C138 142 156 142 170 146"/><path d="M122 151 C138 151 154 155 166 160"/>
+  </g>
+</svg>

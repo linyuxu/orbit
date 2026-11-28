@@ -9,7 +9,7 @@
    that everyone should get drops the Appearance prefs saved before it, once. */
 const PREFS_V = 2;
 const PREFS_DEFAULT = { v: PREFS_V, weight: "regular", readSize: 14, noteFont: "Inconsolata", noteSize: 15, readWidth: "full",
-                        uiFont: "Inter", uiSize: 12, readFont: "Consolas", codeFont: "Inconsolata", codeSize: 14, termFont: "iterm", groupTint: true };  // (Inconsolata 14 ≈ Consolas 13)
+                        uiFont: "Inter", uiSize: 12, readFont: "Consolas", codeFont: "Inconsolata", codeSize: 14, termFont: "iterm", groupTint: true, theme: "", petName: "" };  // (Inconsolata 14 ≈ Consolas 13)
 /* (The conversation's Consolas is Microsoft's and cannot be shipped: where it is not installed, its stack falls to the
    built-in Inconsolata, a font made after it.) */
 /* A font missing on this machine (SF Pro and SF Mono are Apple's, Consolas Microsoft's: neither may be shipped) falls
@@ -50,13 +50,47 @@ function readPrefs() {
   if (p && typeof p === "object" && p.v !== PREFS_V) { p = null; LS.set("prefs", { v: PREFS_V }); }  // (saved before the defaults changed)
   return { ...PREFS_DEFAULT, ...(p && typeof p === "object" ? p : {}), v: PREFS_V };
 }
+/* Themes (themes.css): the page's colours on <html data-theme>; a theme is light, so the code's highlighting takes its
+   light stylesheet whatever the system's scheme, and the logo may be the theme's own. */
+const THEMES = { ginger: { label: "Ginger cat", logo: "/vendor/ginger-cat.svg", font: 'ui-rounded,"SF Pro Rounded"', lounger: "/vendor/ginger-cat-lying.svg" } };
+/* A theme's cat lying on the input (themes.css .lazycat): drawn inline, so its parts move; a pat (a click) pleases it. */
+async function themeLounger(t) {
+  const host = $("#composer"); if (!host || !t || !t.lounger || host.querySelector(".lazycat")) return;
+  const el = document.createElement("div"); el.className = "lazycat"; el.setAttribute("aria-hidden", "true");
+  host.prepend(el);
+  try { el.innerHTML = await (await fetch(t.lounger)).text(); } catch (e) { el.remove(); return; }
+  el.addEventListener("click", () => {
+    el.classList.remove("happy"); void el.offsetWidth; el.classList.add("happy");
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("happy"), 1800);
+  });
+}
+function applyTheme(p) {
+  const t = THEMES[p.theme], root = document.documentElement;
+  if (t) root.dataset.theme = p.theme; else delete root.dataset.theme;
+  for (const l of document.querySelectorAll('link[href*="/hljs-"]')) {
+    l.dataset.media ??= l.media;
+    l.media = !t ? l.dataset.media : l.href.includes("hljs-light") ? "all" : "not all";
+  }
+  const logo = $("#logo");
+  if (logo) {
+    logo.dataset.src ??= logo.getAttribute("src");
+    const src = t && t.logo ? t.logo : logo.dataset.src;
+    if (logo.getAttribute("src") !== src) logo.src = src;
+    logo.title = t ? (String(p.petName || "").trim() || t.label) : "";
+  }
+  if (typeof SH !== "undefined" && SH.term) SH.term.options.theme = termTheme();
+  themeLounger(t);
+}
 function applyPrefs(p = readPrefs(), tell = true) {
+  applyTheme(p);
   const w = WEIGHTS[p.weight] || WEIGHTS.regular;
   document.body.classList.toggle("light-text", w.thin);
   document.documentElement.style.setProperty("--wd", String(w.d));
   const r = document.documentElement.style;
-  r.setProperty("--font", fontStack(p.uiFont));
-  r.setProperty("--read-font", p.readFont ? fontStack(p.readFont) : "var(--font)");
+  const tf = (THEMES[p.theme] || {}).font;  // (a theme's font, where this machine has it, before the chosen one)
+  r.setProperty("--font", tf ? `${tf},${fontStack(p.uiFont)}` : fontStack(p.uiFont));
+  r.setProperty("--read-font", tf && p.readFont === PREFS_DEFAULT.readFont ? "var(--font)"  // (a theme's font for the conversation too, unless one was chosen)
+    : p.readFont ? fontStack(p.readFont) : "var(--font)");
   r.setProperty("--mono", monoStack(p.codeFont));
   r.setProperty("--code-size", clampSize(p.codeSize) + "px");
   r.setProperty("--ui-k", String(clampSize(p.uiSize, ...UI_SIZE) / 12));  // every interface font size is written for 12
@@ -464,6 +498,17 @@ function fontPicker(pane, keys, { label, desc, key, mono = false, inherit = "" }
 }
 function settingsAppearance(pane, keys) {
   const p = readPrefs();
+  const redraw = () => pane.closest(".settings-modal")?.querySelector('[data-sec="appearance"]')?.click();
+  segmented(setRow(pane, "Theme", "Orbit's colours (light or dark with the system), or a cat's: its colours, rounder, the cat as the logo, always light. Named after your cat once you give its name."), {
+    options: [{ value: "", label: "Default" }, ...Object.entries(THEMES).map(([k, t]) => ({ value: k, label: String(p.petName || "").trim() || t.label }))],
+    value: THEMES[p.theme] ? p.theme : "", onChange: v => { setPref("theme", v); redraw(); } });
+  if (THEMES[p.theme]) {
+    const nm = setRow(pane, "The cat's name", "The theme's name here, and the logo's when the pointer rests on it.");
+    nm.innerHTML = `<input type="text" class="fin" style="width:180px" maxlength="24" placeholder="${esc(THEMES[p.theme].label)}" spellcheck="false">`;
+    const inp = nm.querySelector("input"); inp.value = p.petName || "";
+    inp.addEventListener("input", () => setPref("petName", inp.value.trim()));
+    inp.addEventListener("change", redraw);  // (the theme's button takes the name)
+  }
   segmented(setRow(pane, "Text weight", "The whole app, every weight together (bold stays as much bolder). Thin and Light draw thinner antialiased strokes; Regular is the system's smoothing."), {
     options: [{ value: "thin", label: "Thin" }, { value: "light", label: "Light" }, { value: "regular", label: "Regular" },
               { value: "medium", label: "Medium" }, { value: "bold", label: "Bold" }],

@@ -1340,6 +1340,34 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"openWiki('missing-{name}.png', {json.dumps(n)})"); page.wait_for_timeout(300)
             self.assertFalse(any(vault.rglob(f"missing-{name}.png.md")), name)
 
+    def test_cat_theme(self):
+        """Settings → Appearance → Theme: Default or the cat's (named after it once it has a name). The cat's colours stay
+        light whatever the system's scheme (and so does the code's highlighting), the logo is the cat; it is there from
+        the first paint after a reload, and Default gives Orbit's own back."""
+        gid = self.group("Cat")
+        self.session_in(gid, "with a cat")
+        for name, page in self.each():
+            self.open(page)
+            page.emulate_media(color_scheme="dark")
+            page.evaluate("setPref('theme', 'ginger'); setPref('petName', 'Tom'); 0")
+            look = "() => [document.documentElement.dataset.theme || '', $('#logo').getAttribute('src'), $('#logo').title, getComputedStyle(document.body).backgroundColor, [...document.querySelectorAll('link[href*=\"/hljs-\"]')].map(l => l.media)]"
+            cat = ["ginger", "/vendor/ginger-cat.svg", "Tom", "rgb(255, 252, 248)", ["all", "not all"]]
+            self.assertEqual(page.evaluate(look), cat, name)
+            page.reload(); page.wait_for_function(READY, timeout=15000)
+            self.assertEqual(page.evaluate(look), cat, name)
+            page.evaluate(f"switchGroup({json.dumps(gid)}); 0")
+            page.wait_for_selector(".lazycat svg .lc-body", state="visible")  # (the cat lying on the input)
+            page.click(".lazycat svg", position={"x": 40, "y": 50})
+            self.assertTrue(page.evaluate("$('.lazycat').classList.contains('happy')"), name)  # (a pat: it purrs)
+            page.keyboard.press("Meta+Comma"); page.wait_for_selector(".settings-modal")
+            page.click('[data-sec="appearance"]'); page.wait_for_timeout(200)
+            self.assertEqual(page.eval_on_selector_all(".segc", "es => [...es[0].querySelectorAll('button')].map(b => b.textContent)"), ["Default", "Tom"], name)
+            page.click('.segc button[data-v=""]'); page.wait_for_timeout(200)
+            got = page.evaluate(look)
+            self.assertEqual(got[:3], ["", "/vendor/logo.png", ""], name)
+            self.assertNotEqual(got[3], cat[3], name)  # (Orbit's dark page again)
+            self.assertFalse(page.is_visible(".lazycat"), name)
+
     def test_no_favorites_and_no_group_digits(self):
         """No ★ Favorites view: the Groups panel and the group menu list the groups only; no ⌘ digit on a group (⌘1 is
         the left panel, a window per group: ⌘⇧N), its mark starts the row."""

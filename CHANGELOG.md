@@ -8,6 +8,10 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
+- Themes (Settings → Appearance → Theme): Default, or a cat's, named after your cat once you give its name there
+  (per device, like the rest of Appearance). Its colours are a golden cat's (a near-white page, its fur's orange where
+  the eye should go, rounder corners and the rounded system font), always light; the logo is the cat's face, and a cat
+  lies on the input: it breathes, swishes its tail, blinks, dozes, and purrs when patted (a click). web/styles/themes.css.
 - Orbit on an iPad: the whole page, installable (Settings → Machines → HTTPS → iPad…: a QR code; Add to Home Screen
   opens it full screen, logged in, its own manifest at /manifest.webmanifest), and made for touch where the pointer
   is a finger (web/src/touch.js, web/styles/touch.css; a Mac runs none of it): a long press is the right-click's

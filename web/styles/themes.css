@@ -1,0 +1,69 @@
+/* ===================================================================== themes (Settings → Appearance → Theme)
+   A theme is the page's colours and shapes, on <html data-theme> (index.html sets it before the page draws, from the
+   saved Appearance prefs; settings.js applyPrefs keeps it). It wins over the dark scheme's colours (base.css,
+   stats.css): a theme is light whatever the system's; the code's highlighting (hljs) and the terminal follow it.
+
+   ginger  a ginger cat's: the near-white of its blaze for the page, its fur's orange where the eye should go (the
+           accent, a selection, the requests), its nose's pink for chips, the navy of its blanket for links; rounder
+           corners and the rounded system font; the logo is the cat (vendor/ginger-cat.svg). Large areas stay pale:
+           a saturated page tires the eyes. */
+:root[data-theme="ginger"] {
+  --bg:#FFFCF8; --surface:#FFFFFF; --panel:#FBF5EE; --strip:#FFFDFA;
+  --ink:#3A2B20; --ink-2:#614E3F; --ink-3:#86715F; --line:#F0E5D8;
+  --accent:#CC6526; --accent-soft:#FCEDE0; --on-accent:#fff; --req-bg:#FDF0E4; --code-bg:#FAF5EF;
+  --ok:#1a7f37; --ok-soft:#ecf6ef; --run:#8a6100; --run-soft:#f8f1df; --err:#c4292d; --err-soft:#fbeeee;
+  --wait:#7a6d62; --wait-soft:#F6F0E9; --focus:#E0A070; --sel:#FDEBDA; --sel-focus:#FBDFC6; --link:#2F55A4;
+  --add:#1a7f37; --del:#cf222e; --warn:#9a6700; --chip-bg:#FBE8E8; --chip-fg:#8B3B45; --note-bg:#FFFDFA; --note-ink:#2f2b24;
+  --shadow:0 1px 2px rgba(120,70,30,.05),0 4px 16px rgba(120,70,30,.05);
+  --menu-shadow:0 10px 30px rgba(90,50,20,.14),0 1px 3px rgba(90,50,20,.06),0 0 0 .5px rgba(90,50,20,.16);
+  --menu-bg:rgba(255,252,248,.96); --menu-sel:rgba(204,101,38,.10); --menu-line:rgba(120,70,30,.12);
+  --hover:rgba(204,101,38,.05); --btn-hover:rgba(204,101,38,.10); --voice-1:#F2A066; --voice-2:#CC6526; --av-fg:#8A4B20;
+  --hl-kw:#cf222e; --hl-str:#0a3069; --hl-num:#0550ae; --hl-fn:#8250df; --hl-type:#953800;
+  --guide:#F0E5D8; --folder:#F6E6D3; --folder-line:#D6A274; --folder-open:#FCE5CF; --folder-open-line:#CC6526;
+  --r-s:9px; --r-m:14px;
+  --seq-0:#F4EEE6; --chart-grid:#EFE6DA; --chart-base:#D7C9B8; --cat-rest:#C9BBAA;
+  color-scheme:light;
+}
+:root[data-theme="ginger"] #logo { width:calc(22px * var(--ui-k)); height:calc(22px * var(--ui-k)); margin:0 calc(8px * var(--ui-k)) 0 calc(3px * var(--ui-k)); }
+
+/* ---------- ginger: rounder, softer, a little cartoon (for a young reader) */
+:root[data-theme="ginger"] #titlebar { --tab-radius:calc(13px * var(--ui-k)); }
+:root[data-theme="ginger"] .bubble { border-radius:20px; border:1.5px solid #F6DCC4; }
+:root[data-theme="ginger"] .req .steer { border-radius:18px; }
+:root[data-theme="ginger"] .composer { border:2px solid #F3D3B5; border-radius:22px; box-shadow:0 4px 0 #F6E3D0, 0 8px 22px rgba(160,90,40,.07); }
+:root[data-theme="ginger"] .composer.focus { border-color:#E59A5E; }
+:root[data-theme="ginger"] #send, :root[data-theme="ginger"] .psend { background:linear-gradient(135deg, #F0B060, #DD7A33); box-shadow:0 2px 0 #B8622A; }
+:root[data-theme="ginger"] .btn { border-radius:999px; }
+:root[data-theme="ginger"] .menu, :root[data-theme="ginger"] .settings-modal { border-radius:18px; }
+:root[data-theme="ginger"] #toast { border-radius:999px; background:#5A3A26; }
+:root[data-theme="ginger"] .prow { border-radius:12px; }
+:root[data-theme="ginger"] .ans h1, :root[data-theme="ginger"] .ans h2, :root[data-theme="ginger"] .ans h3 { color:#A4521E; }
+
+/* ---------- ginger: the cat lying on the input (vendor/ginger-cat-lying.svg; settings.js puts it there). It breathes,
+   swishes its tail, blinks, twitches an ear, dozes (z); a pat (a click) and it squints, pleased, and purrs (♪). */
+.lazycat { display:none; }
+:root[data-theme="ginger"] .lazycat { display:block; position:absolute; right:64px; bottom:calc(100% - 7px); width:136px; height:78px;
+  pointer-events:none; z-index:2; }
+:root[data-theme="ginger"] .lazycat svg { width:100%; height:100%; display:block; overflow:visible; pointer-events:visiblePainted; cursor:default; }
+:root[data-theme="ginger"] #cards { padding-bottom:84px; }  /* (the last lines clear the cat) */
+.lc * { transform-box:fill-box; }
+.lc-body { transform-origin:50% 100%; animation:lc-breathe 4.2s ease-in-out infinite; }
+.lc-head { transform-origin:50% 100%; animation:lc-nod 4.2s ease-in-out infinite; }
+.lc-tail { transform-origin:0% 50%; animation:lc-swish 5.5s ease-in-out infinite; }
+.lc-eye { transform-origin:50% 60%; animation:lc-blink 6.5s infinite; }
+.lc-ear-f { transform-origin:30% 100%; animation:lc-twitch 9s infinite; }
+.lc-z { animation:lc-z 7s ease-out infinite; opacity:0; }
+.lc-happy, .lc-purr { opacity:0; }
+.lc-purr { transform-origin:50% 100%; }
+.lazycat.happy .lc-eye { visibility:hidden; }
+.lazycat.happy .lc-happy { opacity:1; }
+.lazycat.happy .lc-purr { animation:lc-purr 1.6s ease-out; }
+.lazycat.happy .lc-z { animation:none; }
+@keyframes lc-breathe { 0%, 100% { transform:scaleY(1); } 50% { transform:scaleY(1.035); } }
+@keyframes lc-nod { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-1.2px); } }
+@keyframes lc-swish { 0%, 100% { transform:rotate(0); } 30% { transform:rotate(-7deg); } 60% { transform:rotate(4deg); } }
+@keyframes lc-blink { 0%, 92%, 100% { transform:scaleY(1); } 95% { transform:scaleY(.1); } }
+@keyframes lc-twitch { 0%, 80%, 86%, 100% { transform:rotate(0); } 82% { transform:rotate(-14deg); } 84% { transform:rotate(6deg); } }
+@keyframes lc-z { 0% { opacity:0; transform:translate(0, 4px); } 15% { opacity:.9; } 60% { opacity:0; transform:translate(10px, -16px); } 100% { opacity:0; } }
+@keyframes lc-purr { 0% { opacity:0; transform:translateY(6px) scale(.6); } 25% { opacity:1; transform:translateY(-4px) scale(1.1); } 100% { opacity:0; transform:translateY(-26px) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .lc * { animation:none !important; } }
