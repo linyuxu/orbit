@@ -9,7 +9,7 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
-  page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
+  page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
 - Themes (Settings → Appearance → Theme): Default, or a cat's, named after your cat once you give its name there
   (per device, like the rest of Appearance). Its colours are a golden cat's (a near-white page, its fur's orange where
