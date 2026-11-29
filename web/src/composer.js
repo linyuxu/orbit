@@ -272,6 +272,15 @@ function modelMenu(s) {
   const items = [{ value: "", label: defaultModelLabel(h) }, ...h.models];
   menu(items.map(m => ({ label: m.label, key: (s.model || "") === m.value ? "current" : "", run: () => setModel(s, { model: m.value }) })), { anchor: $("#runon") });
 }
+/* The footer's model · effort (a click): both, each a submenu with the current one marked. */
+function runMenu(s) {
+  const h = harnessOf(s);
+  const models = [{ value: "", label: defaultModelLabel(h) }, ...h.models];
+  menu([
+    { label: `Model: ${modelName(s.model_seen || s.model) || "default"}`, sub: () => models.map(m => ({ label: m.label, key: (s.model || "") === m.value ? "current" : "", run: () => setModel(s, { model: m.value }) })) },
+    h.efforts && h.efforts.length ? { label: `Effort: ${s.effort || "default"}`, sub: () => ["", ...h.efforts].map(e => ({ label: e || "Default (the harness's own setting)", key: (s.effort || "") === e ? "current" : "", run: () => setModel(s, { effort: e }) })) } : null,
+  ].filter(Boolean), { anchor: $("#runon") });
+}
 function effortMenu(s) {
   const h = harnessOf(s);
   if (!h.efforts || !h.efforts.length) { toast(`${harnessLabel(s.harness)} has no effort setting`); return; }

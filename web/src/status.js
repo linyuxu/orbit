@@ -61,14 +61,16 @@ function renderStatus() {
   $("#modechip").style.display = s ? "" : "none";
   const bits = [];
   if (s) {
-    bits.push((modelName(s.model_seen || s.model) || "default model") + (s.effort ? " " + s.effort[0].toUpperCase() + s.effort.slice(1) : ""));
+    bits.push(modelName(s.model_seen || s.model) || "default model");
+    const efforts = (S.harnesses.find(h => h.id === s.harness) || {}).efforts || [];
+    if (efforts.length || s.effort) bits.push(s.effort ? s.effort[0].toUpperCase() + s.effort.slice(1) : "effort: default");  // (said, so it is seen to be set here)
     if (s.context) bits.push("ctx " + kfmt(s.context));
     if (s.compactions) bits.push("⟲" + s.compactions);
   }
   $("#runon").innerHTML = bits.map(b => `<span>${esc(b)}</span>`).join("");
   // The keys that send: while it works ⌘⏎ queues (and ⌘⇧⏎ steers, where the harness can); otherwise ⌘⏎ sends.
   $("#runhint").textContent = !s || s.remote && s.state === "offline" ? "" : s.state === "working" ? (s.steers ? "⌘⏎ queue · ⌘⇧⏎ steer" : "⌘⏎ queue") : "⌘⏎ send";
-  $("#runon").title = "What the request runs on: model · context the last model call read · compactions";
+  $("#runon").title = "What the request runs on: model · effort · context the last model call read · compactions. Click: change the model or the effort (the agent restarts on the same conversation)";
   $("#composer").style.display = s ? "" : "none";
   const badge = $("#bellbtn .badge");
   if (badge) badge.textContent = S.notes.length ? String(Math.min(S.notes.length, 99)) : "";

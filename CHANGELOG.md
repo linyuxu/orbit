@@ -23,6 +23,8 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- The input's footer says the effort too ("effort: default" where the harness takes one), and a click on it offers
+  Model and Effort (each a submenu, the current one marked); before, a click offered the model only.
 - A command an agent runs in the background shows above the input as a subagent does: shell · what it does · its
   output's last line · elapsed; a click opens its output's end (GET /api/sessions/<id>/bgout). The session's mark says
   it is at work, closing it warns; the session's `bg_commands` counts them. Claude Code: a Bash call run in the

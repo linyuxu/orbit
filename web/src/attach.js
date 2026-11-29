@@ -155,7 +155,7 @@ $("#sessview").addEventListener("drop", e => {
 });
 $("#attach").innerHTML = I("clip", 14);
 $("#modechip").addEventListener("click", () => { if (cur()) modeMenu(cur()); });
-$("#runon").addEventListener("click", () => { if (cur()) modelMenu(cur()); });
+$("#runon").addEventListener("click", () => { if (cur()) runMenu(cur()); });
 $("#attach").addEventListener("click", () => $("#attachfile").click());
 $("#attachfile").addEventListener("change", () => { attachFiles($("#attachfile").files); $("#attachfile").value = ""; });
 input.addEventListener("focus", () => $("#composer").classList.add("focus"));

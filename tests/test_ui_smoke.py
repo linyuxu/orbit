@@ -770,6 +770,23 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             os.environ.pop("FAKE_BG_CMD", None)
 
+    def test_the_footer_sets_the_model_and_the_effort(self):
+        """The input's footer says the model and the effort (default said too, where the harness takes one); a click
+        offers both, each a submenu with the current one marked."""
+        gid = self.group("Effort")
+        self.session_in(gid, "effortful")
+        for name, page in self.each():
+            self.open(page)
+            page.wait_for_function("S.harnesses.some(h => h.efforts && h.efforts.length)")  # (/api/harnesses, fetched at start)
+            page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(400)
+            self.assertIn("effort: default", page.inner_text("#runon"), name)
+            page.click("#runon"); page.wait_for_timeout(200)
+            rows = lambda: page.eval_on_selector_all(".menu .row", "es => es.map(e => e.innerText.split('\\n')[0])")
+            self.assertEqual([r.split(":")[0] for r in rows()], ["Model", "Effort"], name)
+            page.click(".menu .row >> nth=1"); page.wait_for_timeout(200)
+            self.assertEqual(rows()[-5:], ["low", "medium", "high", "xhigh", "max"], name)
+            page.keyboard.press("Escape"); page.keyboard.press("Escape")
+
     def test_folder_fields_complete_and_pick(self):
         """A folder field (Add a folder to Places, New session, a schedule's) completes as typed, and its folder button
         opens the system's picker (the server's, on this Mac: replaced here) and takes the folder it gives, ~ for the
