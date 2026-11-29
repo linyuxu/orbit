@@ -10,6 +10,8 @@
 //!   ⌘` and ⌘, are routed to the page (`deskKey`), like the menu items. Native shortcuts wait while a dialog is up
 //!   (`deskModal`).
 //! - The Edit menu gives WebKit its ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z.
+//! - Every frame gets web/src/framekeys.js: in a site beside, ⌃N ⌃P ⌃F ⌃B ⌃V ⌥V scroll as everywhere in Orbit and
+//!   Orbit's ⌘ keys go to the page.
 //! - The Go menu holds the page's moving-about keys (⌘⇧O, ⌘W, ⌘\, ⌘O, ⌘K, …) as accelerators. WKWebView offers a key
 //!   to the page first and gives the menu only what no page took (no `preventDefault`): the page's own handler runs
 //!   them as ever, and they still work while a site in a side tab has the keyboard (another origin: its keys never
@@ -644,8 +646,11 @@ fn make_window(app: &AppHandle, label: &str, url: WebviewUrl, frame: Option<(f64
     };
     let nav = app.clone();
     win = win.on_navigation(move |url| shell_request(&nav, url));
-    // Tells the page it runs in the app (links go to the system browser via the server).
-    win.initialization_script("window.__ORBIT_APP__ = true;").build()
+    // Tells the page it runs in the app (links go to the system browser via the server). Every frame gets Orbit's keys
+    // (web/src/framekeys.js: it acts only in a side tab's page of another origin, whose keys never reach Orbit's page).
+    win.initialization_script("window.__ORBIT_APP__ = true;")
+        .initialization_script_for_all_frames(include_str!("../../web/src/framekeys.js"))
+        .build()
 }
 
 /// ⌘⇧N (the page asks with its group): another window beside the one in front, on that group. Each window looks at a

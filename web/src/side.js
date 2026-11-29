@@ -371,10 +371,9 @@ document.addEventListener("focusin", e => {  // (the keyboard in the main pane: 
 });
 addEventListener("focus", () => setTimeout(() => { renderSide(); followSoon(); }, 0));  // (back to the main page)
 /* Messages between the page and its side tab (same origin only). */
-/* Orbit's keys from an agent's page beside (its own origin: the server put a small script in it, handler.py
-   SHOW_KEYS): only from a web side tab's frame, only these keys. */
-const WEB_KEYS = new Set(["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight", "M:Backslash", "MS:BracketLeft", "MS:BracketRight",
-  "M:KeyO", "MC:KeyO", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB", "M:Digit1"]);
+/* Orbit's keys from a page of another origin beside (framekeys.js in it: the server put it in an agent's page, the
+   Mac app in every frame): only from a web side tab's frame, only those keys. */
+const WEB_KEYS = new Set(ORBIT_FRAME_KEYS);
 addEventListener("message", e => {
   if (!EMBED && e.data && e.data.orbit === "web-key") {
     const fr = [...FRAMES.values()].find(f => f.contentWindow === e.source && f.hasAttribute("sandbox"));

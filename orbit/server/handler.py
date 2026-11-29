@@ -37,13 +37,9 @@ WEB = ROOT / "web"
 DEFAULT_PORT = 8770
 
 
-# Orbit's keys from an agent's page in a side tab (see Handler._show_page; side.js takes the same set, nothing else)
-SHOW_KEYS = ("<script>/* Orbit: its keys from this side tab */(function(){var K=" + json.dumps(
-    ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight", "M:Backslash", "MS:BracketLeft", "MS:BracketRight",
-     "M:KeyO", "MC:KeyO", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB"] + [f"M:Digit{i}" for i in range(1, 10)]) +
-    ";addEventListener('keydown',function(e){var m=(e.metaKey?'M':'')+(e.ctrlKey?'C':'')+(e.altKey?'A':'')+(e.shiftKey?'S':'');"
-    "if(!m)return;var c=m+':'+e.code;if(K.indexOf(c)<0)return;e.preventDefault();e.stopPropagation();"
-    "parent.postMessage({orbit:'web-key',combo:c},'*')},true)})();</script>")
+# Orbit's keys in an agent's page in a side tab (see Handler._show_page): web/src/framekeys.js, the one copy (the Mac
+# app puts the same into every frame; side.js takes only its keys)
+SHOW_KEYS = "<script>" + (WEB / "src" / "framekeys.js").read_text() + "</script>"
 
 class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
     server_version = "orbit"

@@ -1,0 +1,62 @@
+/* Orbit: its keys from this side tab */
+/* Orbit's keys inside a page of another origin in a side tab (a site: ⌘O a URL; an agent's page: orbit-agent show),
+   whose keys never reach Orbit's page. The one copy, used three ways: the server puts it into an agent's page
+   (handler.py _show_page), the Mac app into every frame it shows (app/src/main.rs: include_str!), and the page loads it
+   for the list (side.js: ORBIT_FRAME_KEYS, the only ⌘ keys it takes from such a frame).
+   - Moving about is Orbit's everywhere (interaction.md: one keyboard): ⌃N ⌃P ⌃F ⌃B scroll as ↓ ↑ → ←, ⌃V ⌥V a page,
+     ⌥⇧, ⌥⇧. the top and the end; in a text field they stay the field's (macOS's own ⌃N ⌃P ⌃F ⌃B move its caret).
+   - Orbit's ⌘ keys below go to Orbit (⌘⇧O back to the main panel, ⌘W, ⌘\ …); the page's own (⌘C, ⌘F …) stay its own.
+   It acts only in a frame directly in Orbit's page and of another origin (Orbit's own frames have keys.js), once (the
+   app's copy runs first, at the document's start; a key it takes stops there: an older server's copy in the page never
+   sees it, nor does the site). */
+var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight", "M:Backslash", "MS:BracketLeft",
+  "MS:BracketRight", "M:KeyO", "MC:KeyO", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB", "MS:KeyP", "M:KeyI", "M:Comma",
+  "M:Slash", "MS:KeyR", "M:Digit1", "M:Digit2", "M:Digit3", "M:Digit4", "M:Digit5", "M:Digit6", "M:Digit7", "M:Digit8",
+  "M:Digit9"];
+(function () {
+  if (window.top === window || window.parent !== window.top || window.__orbitFrameKeys) return;
+  try { if (window.parent.document) return; } catch (e) { /* another origin: ours to do */ }
+  window.__orbitFrameKeys = true;
+  var lastAt = null;
+  addEventListener("pointerdown", function (e) { lastAt = e.target; }, true);
+  var editable = function (el) {
+    return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  };
+  var scrolls = function (el, x) {
+    var s = getComputedStyle(el), o = x ? s.overflowX : s.overflowY;
+    return /auto|scroll|overlay/.test(o) && (x ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1);
+  };
+  /* What scrolls: around the focus, else what was last touched, else the page, else its biggest scrolling box. */
+  var target = function (x) {
+    var from = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastAt;
+    for (var el = from; el && el !== document.documentElement; el = el.parentElement) if (scrolls(el, x)) return el;
+    var se = document.scrollingElement || document.documentElement;
+    if (x ? se.scrollWidth > se.clientWidth + 1 : se.scrollHeight > se.clientHeight + 1) return se;
+    var best = null, area = 0, all = document.querySelectorAll("body *");
+    for (var i = 0; i < all.length && i < 5000; i++) {
+      var e = all[i]; if (!scrolls(e, x)) continue;
+      var a = e.clientWidth * e.clientHeight; if (a > area) { area = a; best = e; }
+    }
+    return best || se;
+  };
+  var MOVE = { "C:KeyN": [0, 40], "C:KeyP": [0, -40], "C:KeyF": [40, 0], "C:KeyB": [-40, 0],
+               "C:KeyV": [0, "pg"], "A:KeyV": [0, "-pg"], "AS:Comma": [0, "top"], "AS:Period": [0, "end"] };
+  addEventListener("keydown", function (e) {
+    if (e.isComposing) return;
+    var m = (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
+    if (!m) return;
+    var c = m + ":" + e.code, mv = MOVE[c];
+    if (mv) {
+      if (editable(e.target)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      var x = mv[0] !== 0, el = target(x), d = x ? mv[0] : mv[1], pg = (x ? el.clientWidth : el.clientHeight) * 0.85;
+      if (d === "top") el.scrollTo({ top: 0 });
+      else if (d === "end") el.scrollTo({ top: el.scrollHeight });
+      else el.scrollBy(x ? { left: d } : { top: d === "pg" ? pg : d === "-pg" ? -pg : d });
+      return;
+    }
+    if (ORBIT_FRAME_KEYS.indexOf(c) < 0) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    parent.postMessage({ orbit: "web-key", combo: c }, "*");
+  }, true);
+})();

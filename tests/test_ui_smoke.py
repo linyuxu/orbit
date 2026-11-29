@@ -322,6 +322,52 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.keyboard.press("Escape")
             self.assertEqual(page.evaluate("[document.body.classList.contains('tch'), getComputedStyle(document.querySelector('#shkeys')).display, getComputedStyle(document.querySelector('#histbtn')).display]"), [False, "none", "none"], name)
 
+    def test_site_beside_keeps_orbit_keys(self):
+        """A site in a side tab (another origin: its keys never reach Orbit's page) with framekeys.js in it, as the Mac
+        app puts it in every frame: ⌃N ⌃P ⌃V ⌥⇧. scroll it as everywhere in Orbit (the page, or its own scrolling box),
+        not in its text field; ⌘⇧O takes the keyboard back to the main panel."""
+        import http.server, socketserver, threading
+        site = Path(self.work, "site"); site.mkdir(exist_ok=True)
+        rows = "".join(f"<p>row {i}</p>" for i in range(300))
+        (site / "page.html").write_text(f"<!doctype html><body><input id=q>{rows}</body>")
+        (site / "inner.html").write_text("<!doctype html><body style='margin:0;overflow:hidden'><div id=box style='height:100vh;overflow:auto'>" + rows + "</div></body>")
+        h = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(site), **k)
+        http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+        srv = socketserver.TCPServer(("127.0.0.1", 0), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://localhost:{srv.server_address[1]}"  # (localhost: another origin than Orbit's 127.0.0.1)
+        keys = (Path(__file__).parent.parent / "web" / "src" / "framekeys.js").read_text()
+        gid = self.group("Beside"); self.session_in(gid, "with a site")
+        try:
+            for name, page in self.each():
+                page.context.add_init_script(keys)
+                self.open(page)
+                page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
+                for path, where in (("page.html", "document.scrollingElement.scrollTop"), ("inner.html", "document.getElementById('box').scrollTop")):
+                    page.evaluate(f"openSide({{ kind: 'web', url: {json.dumps(base + '/' + path)}, title: 'site' }})")
+                    fr = None
+                    for _ in range(50):
+                        fr = next((f for f in page.frames if f.url.endswith(path)), None)
+                        if fr and fr.evaluate("document.readyState") == "complete": break
+                        page.wait_for_timeout(100)
+                    page.wait_for_timeout(300)
+                    fr.evaluate("document.body.click(); window.focus()")
+                    page.evaluate("focusSide()"); page.wait_for_timeout(200)
+                    page.keyboard.press("Control+KeyN"); page.keyboard.press("Control+KeyN"); page.wait_for_timeout(150)
+                    self.assertEqual(fr.evaluate(where), 80, (name, path))
+                    page.keyboard.press("Control+KeyV"); page.wait_for_timeout(150)
+                    self.assertGreater(fr.evaluate(where), 200, (name, path))
+                    page.keyboard.press("Alt+Shift+Comma"); page.wait_for_timeout(150)
+                    self.assertEqual(fr.evaluate(where), 0, (name, path))
+                    if path == "page.html":  # (in its text field ⌃N is the field's)
+                        fr.focus("#q"); page.keyboard.press("Control+KeyN"); page.wait_for_timeout(150)
+                        self.assertEqual(fr.evaluate(where), 0, name)
+                    self.assertTrue(page.evaluate("sideFocused()"), (name, path))
+                    page.keyboard.press("Meta+Shift+KeyO"); page.wait_for_timeout(300)
+                    self.assertFalse(page.evaluate("sideFocused()"), (name, path))
+                    page.evaluate("closeSide()")
+        finally:
+            srv.shutdown(); srv.server_close()
+
     def test_back_goes_across_groups(self):
         a, b = self.group("Hist A"), self.group("Hist B")
         sa, sb = self.session_in(a, "in A"), self.session_in(b, "in B")

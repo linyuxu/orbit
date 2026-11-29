@@ -8,6 +8,10 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
+- One keyboard in a site beside too: in the Mac app a site in a side tab (another origin) moves as everywhere in Orbit,
+  ⌃N ⌃P ⌃F ⌃B, ⌃V ⌥V, ⌥⇧, ⌥⇧. (the page or its own scrolling box; in its text fields they stay the field's), and
+  Orbit's ⌘ keys reach Orbit. web/src/framekeys.js is the one copy: the app puts it in every frame, the server in an
+  agent's page (orbit-agent show), the page takes only its keys.
 - A tablet with no keyboard reaches what the keys do. Commands (⌘⇧P on the Mac; on a touch screen the title bar's
   Commands button, beside Open for ⌘O): every action by name, from the shortcut table itself (so a new key joins it),
   the last used first, each with its key; a tap runs it (web/src/palette.js). On a touch screen also: the left
