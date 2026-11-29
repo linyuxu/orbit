@@ -9,7 +9,11 @@
 //! - Owns the keys the page may never see: ⌘⇧R reloads the UI even when the page is broken or not loaded yet;
 //!   ⌘` and ⌘, are routed to the page (`deskKey`), like the menu items. Native shortcuts wait while a dialog is up
 //!   (`deskModal`).
-//! - The Edit menu gives WebKit its ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z. No Close item: ⌘W belongs to the page.
+//! - The Edit menu gives WebKit its ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z.
+//! - The Go menu holds the page's moving-about keys (⌘⇧O, ⌘W, ⌘\, ⌘O, ⌘K, …) as accelerators. WKWebView offers a key
+//!   to the page first and gives the menu only what no page took (no `preventDefault`): the page's own handler runs
+//!   them as ever, and they still work while a site in a side tab has the keyboard (another origin: its keys never
+//!   reach Orbit's page).
 //! - Shows the page's unread count on the Dock icon and remembers the window's frame.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -523,7 +527,7 @@ fn route(app: &AppHandle, combo: &str) {
 }
 
 /// Menu item id → the page's combo.
-const ROUTES: [(&str, &str); 10] = [
+const ROUTES: &[(&str, &str)] = &[
     ("settings", "M:Comma"),
     ("left", "M:Digit1"),
     ("new-session", "M:KeyN"),
@@ -534,6 +538,16 @@ const ROUTES: [(&str, &str); 10] = [
     ("calendar", "MC:KeyC"),
     ("meetings", "MS:KeyC"),
     ("shortcuts", "M:Slash"),
+    ("go-main", "MS:KeyO"),
+    ("go-close", "M:KeyW"),
+    ("go-side", "M:Backslash"),
+    ("go-beside", "MC:KeyO"),
+    ("go-prev", "MS:BracketLeft"),
+    ("go-next", "MS:BracketRight"),
+    ("go-side-prev", "AS:BracketLeft"),
+    ("go-side-next", "AS:BracketRight"),
+    ("go-ask", "M:KeyK"),
+    ("go-shell", "M:KeyJ"),
 ];
 
 // ------------------------------------------------------------------ window frame and Dock badge
@@ -721,6 +735,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let log = MenuItem::with_id(app, "log", "Show Server Log", true, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect to Server…", true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
+    // The page's keys as accelerators (the module notes: the page takes them first; these are for a site beside)
+    let key = |id: &str, label: &str, acc: &str| MenuItem::with_id(app, id, label, true, Some(acc));
     let name = app_name();
     let app_menu = Submenu::with_items(
         app,
@@ -765,8 +781,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "File",
         true,
         &[
-            &item("new-session", "New Session (⌘N)")?,
-            &item("open", "Open… (⌘O)")?,
+            &key("new-session", "New Session", "CmdOrCtrl+N")?,
+            &key("open", "Open…", "CmdOrCtrl+O")?,
+            &key("go-beside", "Open Beside…", "CmdOrCtrl+Control+O")?,
             &item("search", "Search History and Notes (⌘⇧F)")?,
             &sep()?,
             &item("week", "This Week's Note (⌘⇧D)")?,
@@ -781,8 +798,26 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[&new_win, &close_win, &sep()?, &PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?],
     )?;
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &key("go-main", "Main Panel ⇄ Side Tab", "CmdOrCtrl+Shift+O")?,
+            &key("go-side", "Hide or Show the Side Panel", "CmdOrCtrl+\\")?,
+            &key("go-close", "Close What Has the Keyboard", "CmdOrCtrl+W")?,
+            &sep()?,
+            &key("go-prev", "Previous Tab", "CmdOrCtrl+Shift+[")?,
+            &key("go-next", "Next Tab", "CmdOrCtrl+Shift+]")?,
+            &key("go-side-prev", "Previous Side Tab", "Alt+Shift+[")?,
+            &key("go-side-next", "Next Side Tab", "Alt+Shift+]")?,
+            &sep()?,
+            &key("go-ask", "Quick Ask…", "CmdOrCtrl+K")?,
+            &key("go-shell", "Shell", "CmdOrCtrl+J")?,
+        ],
+    )?;
     let help = Submenu::with_items(app, "Help", true, &[&item("shortcuts", "Keyboard Shortcuts (⌘/)")?])?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &go, &window, &help])
 }
 
 fn drag_drop(window: &tauri::Window, e: &tauri::DragDropEvent) {
