@@ -193,9 +193,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"switchGroup({json.dumps(gid)}); S.left.shown = true; S.left.tab = 'sessions'; applyLeft(); renderLeft(); 0")
             page.wait_for_timeout(300)
             self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('#left')).position"), "absolute")
-            page.evaluate("document.querySelector('#plist .prow.ss').scrollIntoView({ block: 'center' })")  # (earlier tests' groups above it)
+            page.evaluate("document.querySelector('#plist .prow.ss.cur').scrollIntoView({ block: 'center' })")  # (its own: earlier tests' groups and sessions above it)
             page.wait_for_timeout(100)
-            bb = page.query_selector("#plist .prow.ss").bounding_box()
+            bb = page.query_selector("#plist .prow.ss.cur").bounding_box()
             x, y = bb["x"] + 60, bb["y"] + bb["height"] / 2
             touch("touchStart", x, y); page.wait_for_timeout(650); touch("touchEnd", x, y); page.wait_for_timeout(300)
             self.assertTrue(page.evaluate("!!document.querySelector('.menu .row')"))  # (a long press: the row's menu)
