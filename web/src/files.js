@@ -320,6 +320,8 @@ function renderFileHead() {
   $("#fhead").innerHTML = `<span style="color:var(--ink-3)">${I("file", 15)}</span><div class="crumbs" title="${esc(tilde(path))}">${crumbs}</div>
     <span class="meta2">${ed.size != null ? "· " + bytes(ed.size) : ""}${ed.dirty ? " · modified" : ""}</span>
     <div class="acts">
+      ${ed.ed ? `<span class="ttools">${[["undo", "undo", "Undo (⌘Z)"], ["redo", "undo", "Redo (⌘⇧Z)"], ["find", "search", "Find (⌘F)"], ["outdent", "", "Outdent (⇧Tab)"], ["indent", "", "Indent (Tab)"]]
+        .map(([k, ic, tip]) => `<button class="ibtn sm" data-ek="${k}" title="${tip}">${ic ? I(ic, 15) : k === "indent" ? "⇥" : "⇤"}</button>`).join("")}${EMBED ? "" : `<button class="ibtn sm" data-ek="menu" title="The file's menu (⌘E)">${I("more", 15)}</button>`}</span>` : ""}
       ${t && !t.pinned ? `<button class="qbtn" data-act="pin" title="Keep this tab: editing pins it too (⌘E → Pin)">${I("pin", 14)}Pin</button>` : ""}
       ${ed.ed ? `<button class="qbtn" data-act="save" title="Save (⌘S · ⌃X ⌃S); auto-saves 1.5 s after the last edit"${ed.dirty ? "" : " disabled"}>Save</button>` : ""}
       ${EMBED ? `<button class="ibtn sm" data-act="more" title="Ask about this file · ${esc(openInLabel())} · Reload (⌘E)">${I("more", 14)}</button>` :  // a side tab: one slim row; the rest in ⋯ (U5)
@@ -355,6 +357,20 @@ $("#fileview").addEventListener("click", async e => {
   else if (act === "savecopy") saveMineAsCopy(path);
   else if (act === "closefile") { const ed = EDITORS.get(path); if (ed) ed.dirty = false; closeFile(path); }
 });
+/* A touch screen's editing keys (no ⌘Z, ⌘F, Tab, ⇧Tab without a keyboard): given to the editor as those keys, on the
+   finger's lift (its default stopped: the editor keeps the on-screen keyboard, a click would take it away). */
+function editorKey(path, k) {
+  const ed = EDITORS.get(path);
+  if (k === "menu") { fileMenu(path, { anchor: $("#fhead [data-ek=menu]") }); return; }
+  if (!ed || !ed.ed) return;
+  if (k === "find") { ed.ed.focus(); openFind(); return; }
+  const mod = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? { metaKey: true } : { ctrlKey: true };
+  const ev = { undo: ["z", "KeyZ", mod], redo: ["z", "KeyZ", { ...mod, shiftKey: true }], indent: ["Tab", "Tab", {}], outdent: ["Tab", "Tab", { shiftKey: true }] }[k];
+  if (!ev) return;
+  ed.ed.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ev[0], code: ev[1], ...ev[2], bubbles: true, cancelable: true }));
+}
+$("#fhead").addEventListener("touchend", e => { const b = e.target.closest("[data-ek]"); if (!b || !S.file) return; e.preventDefault(); editorKey(S.file, b.dataset.ek); }, { passive: false });
+$("#fhead").addEventListener("click", e => { const b = e.target.closest("[data-ek]"); if (b && S.file) editorKey(S.file, b.dataset.ek); });
 async function reloadAsk(path) {
   const ed = EDITORS.get(path);
   if (ed && ed.dirty && !(await confirmDialog({ title: "Reload from disk?", body: "Your unsaved edits in this file would be lost.", ok: "Reload", danger: true }))) return;

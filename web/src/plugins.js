@@ -49,8 +49,13 @@ function answerMenu(c, at) {
   if (!c || !c.answer) return false;
   const card = { id: c.id, text: c.text, answer: c.answer || "", state: c.state, origin: c.origin || null };
   const s = S.sessions.get(c.sid) || cur();
+  const q = s ? { text: c.answer, ref: `${s.name} #${c.id}` } : null;
+  const others = s ? [...S.sessions.values()].filter(x => !x.fleet && x.id !== s.id) : [];
   menu([
     { label: "Copy answer", run: () => copyText(c.answer || "") },
+    q ? { label: "Quote into the input", run: () => quoteTo(q, EMBED ? undefined : s.id) } : null,
+    q && !EMBED && others.length ? { label: "Quote to", sub: () => others.map(x => ({ label: x.name, run: () => quoteTo(q, x.id) })) } : null,
+    s && !EMBED ? { label: `Add to ${journalName()}`, key: "⌘⇧D", run: () => weekNote({ text: c.answer.trim(), cid: String(c.id), sid: s.id, name: s.name }) } : null,
     s && !EMBED ? { label: `Pin to ${groupPath(s.fleet ? S.group : s.group)}'s home`, run: () => pinToGroup(c.answer, { gid: s.fleet ? S.group : s.group, sid: s.id, cid: String(c.id), by: s.name }) } : null,
     acts.length ? { sep: true } : null,
     ...acts.map(a => ({ label: a.title, run: () => runPluginAction(a, { session: c.sid, card }) })),

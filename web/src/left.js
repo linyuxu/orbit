@@ -311,6 +311,12 @@ function renderLeft() {
     || `Type to filter ${plt.title} (fuzzy: what it says, then its details)`;
   $("#pfbox").classList.toggle("has", !!S.filter);
   const fp = filterPos();
+  if (touchFilter()) {  // a touch screen: a text field (no keys to type into the list; the on-screen keyboard needs a field)
+    let fin = $("#pfin");
+    if (!fin) { $("#pfbox").innerHTML = `<input id="pfin" type="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false">`; fin = $("#pfin"); }
+    fin.placeholder = ph;
+    if (fin.value !== S.filter) fin.value = S.filter;
+  } else
   $("#pfbox").innerHTML = S.filter ? `<span class="fb">${esc(S.filter.slice(0, fp))}</span><span class="caret"></span><span class="fa">${esc(S.filter.slice(fp))}</span>`
     : `<span class="caret"></span><span class="ph">${esc(ph)}</span>`;
   renderMachineFilter();
@@ -918,6 +924,7 @@ function panelKey(e, combo) {
   if (combo === "Enter") { openRow(r); return true; }
   if (combo === "M:Enter") { openRow(r, { pinned: true }); return true; }
   if (combo === "M:KeyE") { rowMenu(r, { anchor: plist.querySelector(".prow.kc") }); return true; }
+  if (document.activeElement && document.activeElement.id === "pfin") return false;  // (the touch filter field: its own keys edit it)
   if (tab === "files" && r && (r.kind === "root" || r.kind === "ldir" || r.kind === "fsec" || r.kind === "lfile" || r.kind === "note")) {  // (fold, unfold, up a level)
     const upTo = () => {  // the row of the folder it is in: the one above at a smaller depth
       const i = PROWS.indexOf(r); for (let j = i - 1; j >= 0; j--) if ((PROWS[j].depth || 0) < (r.depth || 0) && PROWS[j].kind !== "fsec") return PROWS[j];
@@ -1000,7 +1007,18 @@ $("#followbtn").addEventListener("click", () => { S.follow = !S.follow; saveUi()
 $("#paddbtn").addEventListener("click", () => S.left.tab === "files" && ctxRoot() ? newFileIn(ctxRoot()) : S.left.tab === "notes" ? newNote() : S.left.tab === "misc" ? scheduleDialog()
   : menu([{ label: "New session", key: "⌘N", run: () => newSession() }, { label: "New group…", run: () => newGroup() }, { label: "Resume another session…", run: attachDialog },
                  { sep: true }, { label: "Other machines…", run: remotesDialog }, { label: "Add a machine…", run: addRemote }], { anchor: $("#paddbtn") }));
-$("#pfbox").addEventListener("mousedown", e => { e.preventDefault(); plist.focus(); });
+/* The filter: drawn text typed into from the list (keys), or on a touch screen a text field (touch.js sets the class). */
+const touchFilter = () => document.body.classList.contains("touch");
+$("#pfbox").addEventListener("mousedown", e => { if (e.target.id === "pfin") return; e.preventDefault(); if (touchFilter() && $("#pfin")) $("#pfin").focus(); else plist.focus(); });
+$("#pfbox").addEventListener("input", e => {
+  if (e.target.id !== "pfin") return;
+  S.filter = e.target.value; S.filterPos = e.target.selectionStart ?? S.filter.length; S.pcursor = null; renderLeft();
+});
+$("#pfbox").addEventListener("keydown", e => {  // (⏎ on the on-screen keyboard: the first match opens; the keyboard goes)
+  if (e.target.id !== "pfin" || e.key !== "Enter" || e.isComposing) return;
+  e.preventDefault(); e.stopPropagation();
+  const r = prow(); if (r) { e.target.blur(); openRow(r); }
+});
 plist.addEventListener("mousedown", e => {
   const el = e.target.closest(".prow[data-k]");
   if (!el || e.button !== 0) return;

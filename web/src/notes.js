@@ -152,6 +152,7 @@ let quoteNow = null;
 function hideQuoteBtn() { quoteBtn.classList.remove("show"); quoteNow = null; }
 function placeQuoteBtn() {
   const q = !modal && quoteSource();
+  if (document.body.classList.contains("tch")) { hideQuoteBtn(); placeSelBar(q && q.text.trim() && q.at() ? q : null); return; }
   if (!q || !q.text.trim()) { hideQuoteBtn(); return; }
   const r = q.at(); if (!r) { hideQuoteBtn(); return; }
   const k = rectScale(), vw = innerWidth / S.zoom;
@@ -164,12 +165,48 @@ const schedQuote = () => { clearTimeout(placeQuoteBtn.t); placeQuoteBtn.t = setT
 document.addEventListener("selectionchange", schedQuote);
 document.addEventListener("mouseup", schedQuote);
 document.addEventListener("keyup", schedQuote);
-document.addEventListener("scroll", hideQuoteBtn, true);
+document.addEventListener("scroll", () => { hideQuoteBtn(); if (selBar.classList.contains("show")) schedQuote(); }, true);
 quoteBtn.addEventListener("mousedown", e => { e.preventDefault(); if (quoteNow) quoteTo(quoteNow); });
+/* On a touch screen a selection gets a bar of its own, under it (iOS's Copy / Look Up bubble sits above it): Quote,
+   Quote to…, the journal, Copy. What it acts on is taken when the selection is made: a tap on the bar may clear the
+   selection before its click comes, so the bar stays a moment after a touch on it. */
+const selBar = document.createElement("div");
+selBar.id = "selbar";
+document.body.appendChild(selBar);
+let selNow = null, selHeld = 0;
+function placeSelBar(q) {
+  if (!q) { if (performance.now() - selHeld > 900) { selBar.classList.remove("show"); selNow = null; } return; }
+  const card = !q.file ? selectedCardText() : null;
+  selNow = { q, card };
+  selBar.innerHTML = [["quote", I("quote", 14) + "Quote"], EMBED ? null : ["to", "Quote to…"], card && !EMBED ? ["journal", "Journal"] : null, ["copy", "Copy"]]
+    .filter(Boolean).map(([a, l]) => `<button data-sb="${a}">${l}</button>`).join("");
+  selBar.classList.add("show");
+  const r = q.at(), k = rectScale(), vw = innerWidth / S.zoom, vh = innerHeight / S.zoom, w = selBar.offsetWidth;
+  let top = r.bottom / k + 16;
+  if (top > vh - 64) top = Math.max(8, r.top / k - 64);
+  selBar.style.left = Math.min(vw - w - 8, Math.max(8, r.left / k)) + "px";
+  selBar.style.top = top + "px";
+}
+selBar.addEventListener("touchstart", () => { selHeld = performance.now(); }, { passive: true });
+selBar.addEventListener("mousedown", e => { e.preventDefault(); selHeld = performance.now(); });
+selBar.addEventListener("click", e => {
+  const b = e.target.closest("[data-sb]"); if (!b || !selNow) return;
+  const { q, card } = selNow;
+  selBar.classList.remove("show"); selNow = null; selHeld = 0;
+  const a = b.dataset.sb;
+  if (a === "quote") quoteTo(q);
+  else if (a === "journal") weekNote(card);
+  else if (a === "copy") copyText(q.text);
+  else {
+    const ss = q.file ? quoteTargets() : [...S.sessions.values()].filter(x => !x.fleet && x.id !== S.current);
+    if (!ss.length) { toast("No other session to quote into"); return; }
+    menu(ss.map(x => ({ label: x.name, key: basename(x.cwd), run: () => q.file ? quoteBeside(q, x.id) : quoteTo(q, x.id) })), { anchor: b });
+  }
+});
 
-/* ⌘⇧D: the journal, at today. Selected answer text goes under today, linked to its card. */
-async function weekNote() {
-  const sel = selectedCardText();
+/* ⌘⇧D: the journal, at today. Selected answer text (or an answer, from its menu) goes under today, linked to its card. */
+async function weekNote(given) {
+  const sel = given && given.text ? given : selectedCardText();
   let info;
   try {
     if (sel) {

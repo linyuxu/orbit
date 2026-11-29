@@ -450,6 +450,7 @@ RESERVED_SHORTCUTS: dict[str, str] = {
     "Mod-Shift-G": "Orbit: previous match",
     "Mod-Shift-I": "Orbit: ± Review (and a browser's developer tools)",
     "Mod-Shift-O": "Orbit: main panel ⇄ side tab",
+    "Mod-Shift-P": "Orbit: commands (every action by name)",
     "Mod-Shift-R": "Orbit: reload the UI (also the app's menu)",
     "Mod-Shift-T": "Orbit: reopen the last closed tab",
     "Mod-Shift-V": "Orbit: a voice call (GPT Live)",

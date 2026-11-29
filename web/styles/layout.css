@@ -53,6 +53,7 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
   padding:0 calc(8px * var(--ui-k)); border:0; border-radius:var(--r-s); background:none;
   color:var(--ink-3); font-size:calc(12px * var(--ui-k)); font-weight:calc(600 + var(--wd)); font-variant-numeric:tabular-nums; cursor:default; flex:none; display:flex; align-items:center; gap:6px; }
 #revbadge:hover { color:var(--ink-2); background:var(--btn-hover); }
+#tbtools { display:none; }  /* a touch screen's Open and Commands (touch.css) */
 #revbadge.on { background:var(--btn-hover); color:var(--ink-2); }
 .ibtn { width:30px; height:30px; display:grid; place-items:center; padding:0; border:0; background:none; color:var(--ink-3);
   border-radius:var(--r-s); flex:none; cursor:default; }

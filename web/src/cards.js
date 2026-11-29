@@ -174,7 +174,8 @@ function cardHtml0(c) {
     <div class="ans s-${c.state}">
       <div class="head"><span class="cdot"></span><span class="st">${STATE_WORD[c.state] || c.state}</span>${tool ? `<span class="cur">${esc(tool)}</span>` : ""}
         ${active ? `<button class="btn sm stop" data-stop title="Stop this ${c.kind === "auto" ? "turn" : "request"} (⌘E → Session → Stop)">Stop</button>` : ""}
-        ${c.state === "paused" && !c.continued ? `<button class="btn sm stop" data-continue="${c.id}" title="Resume the agent and let it go on">Continue</button>` : ""}</div>
+        ${c.state === "paused" && !c.continued ? `<button class="btn sm stop" data-continue="${c.id}" title="Resume the agent and let it go on">Continue</button>` : ""}
+        ${c.answer && !active ? `<button class="ibtn sm amenu" data-amenu="${c.id}" title="This answer: copy, quote, pin, the journal (right-click)">${I("more", 14)}</button>` : ""}</div>
       ${processHtml(c, timelineHtml(c), body)}
       ${active && c.thinking && !c.partial ? `<div class="thinking" title="What the model is thinking (streams while it runs)">${esc(c.thinking.slice(-400))}</div>` : ""}
       ${body ? `<div class="md">${renderMd(body)}</div>` : ""}

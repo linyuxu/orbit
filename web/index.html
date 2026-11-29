@@ -49,6 +49,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
     </div>
     <div id="tabs" role="tablist"></div>
     <button id="revbadge" hidden title="± Review: uncommitted changes (⌘⇧I)"></button>
+    <div id="tbtools"><button class="btn sm quiet" id="tbopen" title="Open: sessions, files, notes, history (⌘O)"></button><button class="btn sm quiet" id="tbcmds" title="Commands: every action by name (⌘⇧P)"></button></div>
   </header>
   <div id="body">
     <aside id="left" hidden>
@@ -85,6 +86,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
               <div class="crow">
                 <button class="ibtn sm" id="attach" title="Attach a file or image: the agent gets its path (⌘V or drop works too)"></button>
                 <input type="file" id="attachfile" multiple hidden>
+                <button class="ibtn sm" id="histbtn" title="Earlier requests: one goes back into the input (↑ in an empty input)"></button>
                 <button class="chip" id="modechip" title="Permission mode"></button>
                 <span class="runon" id="runon" title="Click: /model · /effort"></span>
                 <span class="runhint" id="runhint"></span>
@@ -127,7 +129,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
   <button id="quotebtn" title="Quote the selection into the input (⌘E: more)"></button>
     <div class="hsplit" id="hsplit" hidden title="Drag to resize (⌃⌥K ⌃⌥J)"></div>
     <section id="shell" hidden>
-      <div class="shhead"><span class="t" id="shtitle"></span>
+      <div class="shhead"><span class="t" id="shtitle"></span><span class="shkeys" id="shkeys"></span>
         <button class="qbtn" id="shkill" title="Kill the shell (it restarts on ⏎)"></button>
         <button class="qbtn" id="shterm" title="Open the folder in iTerm"></button>
         <button class="ibtn sm" id="shclose" title="Hide the shell (⌘J)"></button></div>
@@ -192,6 +194,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
 <script src="/src/machines.js"></script>
 <script src="/src/shell.js"></script>
 <script src="/src/commands.js"></script>
+<script src="/src/palette.js"></script>
 <script src="/src/plugins.js"></script>
 <script src="/src/pviews.js"></script>
 <script src="/src/keys.js"></script>

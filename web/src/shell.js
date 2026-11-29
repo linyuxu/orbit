@@ -213,6 +213,14 @@ $("#hsplit").addEventListener("mousedown", e => {
 $("#shkill").innerHTML = I("power", 13) + "Kill";
 $("#shterm").innerHTML = "Open in iTerm";
 $("#shclose").innerHTML = I("x", 13);
+/* A touch screen's keys for the shell (the on-screen keyboard has no Esc, Tab, ⌃ or arrows): each sends its bytes; on
+   the finger's lift, its default stopped, so the terminal keeps the keyboard. */
+const SH_KEYS = [["Esc", "\x1b"], ["Tab", "\t"], ["⌃C", "\x03"], ["⌃D", "\x04"], ["⌃R", "\x12"], ["⌃L", "\x0c"],
+  ["←", "\x1b[D"], ["↓", "\x1b[B"], ["↑", "\x1b[A"], ["→", "\x1b[C"]];
+$("#shkeys").innerHTML = SH_KEYS.map(([l], i) => `<button data-shk="${i}" title="Send ${l}">${l}</button>`).join("");
+const shKey = b => { const k = SH_KEYS[+b.dataset.shk]; if (k && SH.id && !SH.dead) shellInput(k[1]); };
+$("#shkeys").addEventListener("touchend", e => { const b = e.target.closest("[data-shk]"); if (!b) return; e.preventDefault(); shKey(b); }, { passive: false });
+$("#shkeys").addEventListener("click", e => { const b = e.target.closest("[data-shk]"); if (b) shKey(b); });
 $("#shkill").addEventListener("click", killShell);
 $("#shterm").addEventListener("click", shellInTerminal);
 $("#shclose").addEventListener("click", hideShell);

@@ -8,6 +8,14 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
+- A tablet with no keyboard reaches what the keys do. Commands (⌘⇧P on the Mac; on a touch screen the title bar's
+  Commands button, beside Open for ⌘O): every action by name, from the shortcut table itself (so a new key joins it),
+  the last used first, each with its key; a tap runs it (web/src/palette.js). On a touch screen also: the left
+  panel's filter is a text field; an answer has a ⋯ (copy, quote into the input or to another session, the journal,
+  pin); a selection gets a bar under it (Quote, Quote to…, Journal, Copy); an empty input a history button (↑); a
+  long press on Send offers Send, Steer and Send to another session; a file's head undo, redo, find, outdent,
+  indent and its menu; the shell's head Esc, Tab, ⌃C, ⌃D, ⌃R, ⌃L and the arrows; in the installed app a swipe in
+  from the left edge opens the left panel, from the right the side panel put away. The Mac shows none of it.
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.

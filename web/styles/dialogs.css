@@ -87,6 +87,16 @@
 .sheet .r { display:flex; gap:10px; padding:3px 0; break-inside:avoid; border-bottom:1px solid var(--line); }
 .sheet .r .kk { flex:none; width:118px; color:var(--ink); font-weight:calc(500 + var(--wd)); }
 .sheet .r .aa { color:var(--ink-2); }
+/* Commands (palette.js) */
+.palette { max-height:calc(60vh / var(--zoom, 1)); overflow-y:auto; margin-top:6px; }
+.palette h4 { font-size:calc(11px * var(--ui-k)); color:var(--ink-3); font-weight:calc(600 + var(--wd)); margin:10px 8px 2px; }
+.palette .cr { display:flex; align-items:center; gap:14px; padding:5px 8px; border-radius:var(--r-s); cursor:default; }
+.palette .cr.sel { background:var(--sel-focus); }
+.palette .cl { flex:1; min-width:0; display:flex; flex-direction:column; }
+.palette .cn { color:var(--ink); }
+.palette .cl small { color:var(--ink-3); font-size:calc(11px * var(--ui-k)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.palette kbd { flex:none; font:inherit; font-size:calc(12px * var(--ui-k)); color:var(--ink-3); }
+.palette .pempty { padding:12px 8px; color:var(--ink-3); }
 /* the image viewer (lightbox.js): placed by one transform, no transition (it would shake under a pinch) */
 #lightbox { position:fixed; inset:0; background:rgba(20,20,22,.86); z-index:90; display:none; overflow:hidden; cursor:zoom-out; touch-action:none; }
 #lightbox.show { display:block; outline:none; }

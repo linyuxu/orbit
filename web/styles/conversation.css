@@ -182,6 +182,13 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 #quotebtn { position:fixed; z-index:40; height:26px; padding:0 9px 0 7px; display:none; align-items:center; gap:5px; border:0;
   border-radius:var(--r-s); background:var(--ink); color:var(--bg); font-size:calc(12px * var(--ui-k)); box-shadow:var(--shadow); cursor:default; }
 #quotebtn.show { display:inline-flex; }
+/* A touch screen's (touch.css shows them): an answer's ⋯, the composer's ↑ history, the selection's bar */
+.ans .head .amenu, #histbtn, .fhead .ttools, .shkeys { display:none; }
+#selbar { position:fixed; z-index:41; display:none; gap:2px; padding:4px; border-radius:12px; background:var(--ink); box-shadow:var(--shadow); }
+#selbar.show { display:flex; }
+#selbar button { height:40px; padding:0 14px; display:inline-flex; align-items:center; gap:6px; border:0; border-radius:9px; background:none;
+  color:var(--bg); font-family:var(--font); font-size:15px; white-space:nowrap; -webkit-user-select:none; user-select:none; }
+#selbar button:active { background:rgba(127,127,127,.35); }
 #quotebtn:hover { opacity:.9; }
 #mentionpop .row .desc { color:var(--ink-3); font-size:calc(11px * var(--ui-k)); overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
 #fbody.drop .cm-editor { outline:2px dashed var(--focus); outline-offset:-6px; }

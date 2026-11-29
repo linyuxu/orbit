@@ -3,6 +3,10 @@
 $("#lefttog").innerHTML = I("menu", 14);
 $("#lefttog").addEventListener("click", () => { S.left.shown = !S.left.shown; S.filter = ""; applyLeft(); saveUi(); if (S.left.shown) focusPanel(); else focusMain(); });
 $("#morebtn").innerHTML = I("more", 14);
+$("#tbopen").innerHTML = I("search", 14) + "<span>Open</span>";  // (a touch screen's: touch.css shows them)
+$("#tbopen").addEventListener("click", () => openFinder());
+$("#tbcmds").innerHTML = I("cmd", 14) + "<span>Commands</span>";
+$("#tbcmds").addEventListener("click", () => commandPalette());
 $("#morebtn").addEventListener("click", moreMenu);
 $("#bellbtn").innerHTML = I("bell", 14) + '<span class="badge"></span>';
 $("#bellbtn").addEventListener("click", notifications);

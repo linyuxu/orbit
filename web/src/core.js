@@ -73,6 +73,8 @@ const SLOW_MS = 300;
 /* One icon set: Lucide-style, 16×16 viewBox, stroke 1.5 (ui.md §5). */
 const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4L14 14"/>',
+  cmd: '<path d="M6 6h4v4H6zM6 6H4.5A1.5 1.5 0 1 1 6 4.5zM10 6V4.5A1.5 1.5 0 1 1 11.5 6zM10 10h1.5A1.5 1.5 0 1 1 10 11.5zM6 10v1.5A1.5 1.5 0 1 1 4.5 10z"/>',
   x: '<path d="M4 4l8 8M12 4l-8 8"/>',
   up: '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>',
   down: '<path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"/>',

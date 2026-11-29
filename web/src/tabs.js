@@ -311,6 +311,8 @@ $("#cards").addEventListener("click", e => {
       .then(c => { upsertCard(c); toast(c.steered ? `Steered #${c.id}` : `Sent as #${c.id}`); }).catch(e => toast(e.message));
     return;
   }
+  const am = t.closest("[data-amenu]");  // (a touch screen's ⋯ on an answer: its right-click menu)
+  if (am) { const c = (S.cards.get(s.id) || []).find(x => x.id === +am.dataset.amenu); answerMenu(c, { anchor: am }); return; }
   const cont = t.closest("[data-continue]");
   if (cont) { api("POST", `/api/sessions/${s.id}/continue`, { cid: +cont.dataset.continue }).catch(e => toast(e.message)); return; }
   const fr = t.closest("code.fref");

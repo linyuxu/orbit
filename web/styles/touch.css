@@ -42,6 +42,24 @@
   #titlebar, #left, #tabs, #sidetabs, #status, .prow, .tab, .stab, .frow, .menu, .hw > header, .hrz, .vsplit {
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
 
+  /* The title bar's Open and Commands (no ⌘O, ⌘⇧P without a keyboard); upright: their icons only */
+  body.touch #tbtools { display:flex; align-items:center; gap:4px; flex:none; padding:0 8px 0 4px; height:var(--bar); align-self:flex-start; }
+  body.touch #tbtools .btn { display:inline-flex; align-items:center; gap:6px; height:36px; color:var(--ink-2); }
+  body.touch.tnarrow #tbtools .btn span { display:none; }
+  /* What a right-click or a key gives elsewhere: an answer's ⋯ (its menu), ↑ history in an empty input */
+  body.tch .ans .head .amenu { display:grid; margin-left:auto; }
+  body.touch #histbtn:not([hidden]) { display:grid; }
+  body.tch .fhead .ttools { display:inline-flex; gap:2px; margin-right:6px; padding-right:6px; border-right:1px solid var(--line); }
+  body.tch .fhead .ttools [data-ek=redo] svg { transform:scaleX(-1); }
+  body.tch .fhead .ttools .ibtn { font-size:16px; color:var(--ink-2); }
+  body.tch #shell .shhead { height:44px; }
+  body.tch .shkeys { display:inline-flex; gap:2px; margin:0 6px; overflow-x:auto; }
+  body.tch .shkeys button { min-width:40px; height:32px; padding:0 8px; border:1px solid var(--line); border-radius:var(--r-s); background:var(--surface);
+    color:var(--ink-2); font-family:var(--mono, ui-monospace, monospace); font-size:13px; }
+  /* The left panel's filter: a text field */
+  #pfin { flex:1; min-width:0; border:0; outline:none; background:none; padding:0; margin:0; color:var(--ink); font-family:inherit; font-size:16px; -webkit-appearance:none; appearance:none; }
+  #pfin::-webkit-search-decoration { -webkit-appearance:none; }
+
   /* Upright (touch.js: narrower than its OVER): the left panel floats over the work, a scrim behind it */
   body.tnarrow #body { position:relative; }
   body.tnarrow #left { position:absolute; left:0; top:0; bottom:0; z-index:40; width:min(var(--leftw, 300px), 86vw);

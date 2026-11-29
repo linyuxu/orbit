@@ -34,7 +34,11 @@ if (inputEd) {
   };
 }
 function autosize() {}  // the editor grows by itself (up to 260px, then it scrolls)
-function updateSend() { $("#send").disabled = !input.value.trim() || !cur(); if (typeof renderCallBtn === "function") renderCallBtn(); }
+function updateSend() {
+  $("#send").disabled = !input.value.trim() || !cur();
+  $("#histbtn").hidden = !!input.value || !cur();  // (a touch screen's ↑: touch.css shows it; for an empty input only)
+  if (typeof renderCallBtn === "function") renderCallBtn();
+}
 function saveDraft() {
   if (!S.current || S.file) return;
   if (input.value) S.drafts[S.current] = input.value; else delete S.drafts[S.current];
@@ -340,4 +344,18 @@ function sendInputTo(where) {
   menu(ss.map(x => ({ label: x.name, key: x.remote || (S.groups.find(g => g.id === x.group) || {}).name || "", run: () => go(x) })),
        where || { anchor: $("#send") });
 }
-$("#send").addEventListener("contextmenu", e => { e.preventDefault(); sendInputTo({ at: { x: e.clientX, y: e.clientY } }); });
+$("#send").addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const at = { at: { x: e.clientX, y: e.clientY } };
+  if (!document.body.classList.contains("touch")) { sendInputTo(at); return; }
+  // A touch screen (a long press on Send): the ways to send that the keys give (⌘⏎ ⌘⇧⏎ ⌘⌥⏎)
+  const s = cur(), text = input.value.trim();
+  if (!text) { toast("Type what to send first"); return; }
+  menu([
+    { label: "Send", key: "⌘⏎", run: () => send() },
+    s && canSteer(s.id) ? { label: "Steer: into the running request", key: "⌘⇧⏎", run: () => send({ steer: true }) } : null,
+    { label: "Send to another session…", key: "⌘⌥⏎", run: () => sendInputTo({ anchor: $("#send") }) },
+  ].filter(Boolean), at);
+});
+$("#histbtn").innerHTML = I("clock", 14);
+$("#histbtn").addEventListener("click", () => inputHistory());

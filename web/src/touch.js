@@ -15,7 +15,7 @@
    touch.css has the rest: bigger targets, what a hover reveals always shown, 16 px text fields (no zoom on focus). */
 const TOUCH = { HOLD_MS: 480, SLOP: 10, DOUBLE_MS: 350, OVER: 1100, st: null, swallow: 0, tapAt: 0, prev: null, menuAt: 0 };
 const T_HANDLES = "#lsplit, #ssplit, #hsplit, .hw > header, .hrz, [data-touch-drag]";
-const T_HOLD = "#left, #tabs, #sidetabs, .finder .flist, .menu, #xview, [data-touch-hold]";
+const T_HOLD = "#left, #tabs, #sidetabs, .finder .flist, .menu, #xview, #send, [data-touch-hold]";
 const T_NATIVE = "input, textarea, select, [contenteditable], .cm-editor";
 
 function tMouse(type, p, target, extra = {}) {  // a mouse event where the finger is (CSS px of the viewport, as a mouse's)
@@ -26,6 +26,9 @@ function tMouse(type, p, target, extra = {}) {  // a mouse event where the finge
   return ev;
 }
 const tFar = (t, s) => Math.hypot(t.clientX - s.x0, t.clientY - s.y0) > TOUCH.SLOP;
+/* body.tch: a touch screen, the page or a side tab's page (what a finger needs drawn: an answer's ⋯, the selection's
+   bar, the editor's and the shell's key buttons); body.touch: the page only, with the gestures below. */
+if ("ontouchstart" in window) document.body.classList.add("tch");
 
 if ("ontouchstart" in window && !EMBED) {
   /* A finger's moves and its lift go to the element it touched, even once a redraw took that out of the page (a press
@@ -147,6 +150,24 @@ if ("ontouchstart" in window && !EMBED) {
     setZoom(pinch0 * e.scale); pinch0 = 0;
     toast(`Zoom ${Math.round(S.zoom * 100)}%`);
   }, { passive: false });
+
+  /* Swiped in from the screen's edge (the installed app only: in Safari an edge swipe is the browser's Back): from the
+     left, the left panel; from the right, the side panel, when it has tabs put away. */
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (standalone || window.ORBIT_EDGE_SWIPE) {
+    let sw = null;
+    addEventListener("touchstart", e => {
+      const t = e.touches[0], edge = 24;
+      sw = e.touches.length === 1 && (t.clientX < edge || t.clientX > innerWidth - edge) ? { x: t.clientX, y: t.clientY, left: t.clientX < edge } : null;
+    }, { passive: true, capture: true });
+    addEventListener("touchmove", e => {
+      if (!sw) return;
+      const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+      if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }  // (a scroll)
+      if (sw.left && dx > 60) { sw = null; if (!S.left.shown) { S.left.shown = true; applyLeft(); saveUi(); } }
+      else if (!sw.left && dx < -60) { sw = null; const se = sideEntry(); if (se && se.hidden) toggleSidePanel(); }
+    }, { passive: true, capture: true });
+  }
 
   /* Upright: the left panel floats over the work (touch.css body.tnarrow); the scrim, or what it opened, puts it away. */
   const narrow = () => matchMedia(`(max-width: ${TOUCH.OVER}px)`).matches;
