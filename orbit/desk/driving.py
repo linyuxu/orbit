@@ -102,6 +102,16 @@ class Driving:
                         x["done"] = True
                     self._card_changed(card)
                 return
+            if ev.kind == "bg_done":  # a background command ended (maybe after its request did)
+                for card in reversed(s.cards):
+                    st = next((x for x in card["steps"] if x["id"] == d["id"] and x.get("background")), None)
+                    if st is not None:
+                        status = d.get("status") or "completed"
+                        st["done"], st["error"], st["status"], st["ended"] = True, status not in ("completed",), status, time.time()
+                        self._card_changed(card)
+                        self._session_changed(s)
+                        break
+                return
             if ev.kind in ("sub_text", "sub_tool_start", "sub_tool_end"):  # a subagent at work, under its Agent step
                 card, agent = self._agent_step(s, d.get("parent", ""))
                 if agent is None:
@@ -163,6 +173,8 @@ class Driving:
                         st["done"], st["error"] = True, d["error"]
                         if d.get("background"):  # launched in the background: it runs on, reports later
                             st["done"], st["background"] = False, True
+                            if d.get("task"):  # (a command: its task, and where its output goes)
+                                st["task"], st["output"], st["t0"] = d["task"], d.get("output", ""), st.get("t0") or time.time()
                             continue
                         if "result" in d:  # a subagent's report
                             st["result"] = d["result"]
@@ -287,6 +299,32 @@ class Driving:
                     hit = True
             if hit:
                 self._card_changed(card)
+
+    BG_TAIL = 8000  # bytes of a background command's output shown (its end)
+
+    def bg_output(self, sid: str, step: str) -> dict:
+        """A background command's output so far, its end: {tail, size, mtime, done, status}. KeyError: no such step."""
+        s = self.get(sid)
+        st = next((x for c in reversed(s.cards) for x in c["steps"] if x["id"] == step and x.get("task")), None)
+        if st is None:
+            raise KeyError(step)
+        out = {"done": bool(st["done"]), "status": st.get("status", ""), "tail": "", "size": 0, "mtime": 0}
+        path = st.get("output") or ""
+        if not path:  # (no file of its own: the driver kept its output's end)
+            t = s.driver.bg_tail(step) if s.driver is not None and hasattr(s.driver, "bg_tail") else None
+            if t:
+                out.update(tail=t[-self.BG_TAIL:], size=len(t))
+            return out
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - self.BG_TAIL))
+                tail = f.read().decode("utf-8", "replace")
+            out.update(tail=tail if size <= self.BG_TAIL else tail.split("\n", 1)[-1], size=size, mtime=os.path.getmtime(path))
+        except OSError:
+            pass
+        return out
 
     @staticmethod
     def _last_card(s: Session) -> dict | None:

@@ -19,6 +19,12 @@ Agent step that runs in the background from the start (like Claude Code's backgr
 under it and its last words are its report (`agent_done`). The process outlives the turn, so the subagent does too;
 if the process ends first, they are marked lost.
 
+Commands that run on: a command in a terminal of its own (unified exec: its item has a processId and stays
+inProgress until the process exits) that the model polls after BG_AFTER_S (terminalInteraction), or that is still
+running when the turn completes, becomes a background step (`tool_end` with background, its process as the task):
+Orbit shows it as a subagent's (the agent bar, the session's `bg_commands`); its output's end is kept from the deltas
+(bg_tail); its item's completion, maybe a turn later, is `bg_done`.
+
 Approvals: Orbit has no approval UI for Codex, so a server request is answered at once by mode (never left waiting):
 acceptEdits, plan and bypassPermissions run with `approvalPolicy: never` (as exec did), so they are rarely asked;
 default keeps the user's own config, which may ask. Commands (and network) are accepted only in bypassPermissions,
@@ -68,7 +74,9 @@ APP_MODES = {  # app-server: thread/start · resume · fork settings (default: n
     "bypassPermissions": {"sandbox": "danger-full-access", "approvalPolicy": "never"},
 }
 # Notifications Orbit does not use and would only parse (command output can be large).
-QUIET = ["item/commandExecution/outputDelta", "item/fileChange/outputDelta", "command/exec/outputDelta",
+BG_AFTER_S = 5.0  # a command the model polls after this long runs in the background (shorter: a quick look)
+BG_TAIL = 8000  # characters of a background command's output kept
+QUIET = ["item/fileChange/outputDelta", "command/exec/outputDelta",
          "process/outputDelta", "item/reasoning/textDelta", "account/rateLimits/updated", "hook/started",
          "hook/completed", "mcpServer/startupStatus/updated", "remoteControl/status/changed"]
 APP_HINT = (" Subagents you spawn keep running after your turn ends, and Orbit shows the user each one's report when it "
@@ -363,6 +371,10 @@ class CodexDriver(ProcessDriver):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.started_items: set[str] = set()
+        # Commands running in a terminal of their own (unified exec: a process Codex keeps, the model polls): item id →
+        # {pid, t0, bg, tail}. One the model came back from (it polls it) or that outlives its turn runs in the
+        # background: its step says so, its output's end is kept (bg_tail), its end is bg_done, maybe a turn later.
+        self._cmds: dict[str, dict] = {}
         self._rollouts: dict[str, str] = {}  # thread id -> rollout file
         self._watch: SubagentWatch | None = None  # exec: the subagents in the rollouts
         exec_ = os.environ.get("ORBIT_CODEX_EXEC", "").strip() not in ("", "0") or " ".join(self.program()) in self._no_app
@@ -472,6 +484,7 @@ class CodexDriver(ProcessDriver):
             return
         self._calls, self._initialized, self._thread, self._turn = {}, False, None, None
         self._subs = {}
+        self._cmds = {}  # (a new process: the old one's commands ended with it)
         caps = {"experimentalApi": False, "requestAttestation": False, "optOutNotificationMethods": QUIET}
         try:
             self._write(proc, self._rpc("initialize", {"clientInfo": {"name": "orbit", "title": "Orbit", "version": "1"},
@@ -781,7 +794,15 @@ class CodexDriver(ProcessDriver):
             self.emit(DriverEvent("thinking", {"text": str(p["delta"])}))
         elif m == "turn/started":
             self._turn_began(str((p.get("turn") or {}).get("id") or ""))
+        elif m == "item/commandExecution/outputDelta":
+            c = self._cmds.get(str(p.get("itemId") or ""))
+            if c is not None:
+                c["tail"] = (c["tail"] + str(p.get("delta") or ""))[-BG_TAIL:]
+        elif m == "item/commandExecution/terminalInteraction":  # the model polls a command still running
+            self._to_background(str(p.get("itemId") or ""), BG_AFTER_S)
         elif m == "turn/completed":
+            for iid in list(self._cmds):  # (a command outliving its turn: it runs on)
+                self._to_background(iid, 0)
             turn = p.get("turn") or {}
             with self.lock:
                 mine = self._turn in (None, turn.get("id"))
@@ -837,6 +858,14 @@ class CodexDriver(ProcessDriver):
                     self._sub_started(str(th), iid + ":" + str(th), "subagent", item.get("model"),
                                       item.get("reasoningEffort"), None)
             return
+        if it in ("commandExecution", "command_execution", "CommandExecution"):
+            if done and iid in self._cmds:
+                c = self._cmds.pop(iid)
+                if c["bg"]:  # (a background command ended: its step, maybe in an earlier turn's card)
+                    self.emit(DriverEvent("bg_done", {"id": iid, "status": "failed" if _failed(item) else "completed"}))
+                    return
+            elif not done and item.get("processId"):
+                self._cmds[iid] = {"pid": str(item["processId"]), "t0": time.time(), "bg": False, "tail": ""}
         step = _step(item)
         if not step:
             return
@@ -845,6 +874,19 @@ class CodexDriver(ProcessDriver):
             self.tool_started({"id": iid, "name": step[0], "summary": step[1]})
         if done:
             self.emit(DriverEvent("tool_end", {"id": iid, "error": _failed(item)}))
+
+    def _to_background(self, iid: str, min_age: float) -> None:
+        """A command that runs on while the model goes on (or past its turn): its step a background one."""
+        c = self._cmds.get(iid)
+        if c is None or c["bg"] or time.time() - c["t0"] < min_age:
+            return
+        c["bg"] = True
+        self.emit(DriverEvent("tool_end", {"id": iid, "error": False, "background": True, "task": c["pid"], "output": ""}))
+
+    def bg_tail(self, step_id: str) -> str | None:
+        """A background command's output so far, its end (no file of its own: kept from its deltas)."""
+        c = self._cmds.get(step_id)
+        return c["tail"] if c is not None else None
 
     # ------------------------------------------------------------------ app-server: subagents
     def _sub_started(self, th: str, sid: str, name: str, model: Any, effort: Any, root: dict | None) -> None:

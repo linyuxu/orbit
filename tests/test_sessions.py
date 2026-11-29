@@ -53,6 +53,46 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertTrue(d["command"].endswith(f" --resume {sid}"))
         self.assertEqual(self.req("GET", "/api/sessions/nope/resume-command")[0], 404)
 
+    def test_a_background_command_runs_on_and_ends(self):
+        """A Bash call run in the background: running past its request (the session's `bg_commands`), its output's end
+        readable while it runs (GET …/bgout, only the file its step names), done when its task notification comes."""
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work})[1]["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "bgcmd please"})
+        c = self.wait_card(sid, 1, "completed")
+        st = next(x for x in c["steps"] if x.get("task"))
+        self.assertEqual((st["task"], st["background"], st["done"]), ("bc1", True, False))
+        self.assertTrue(st["output"].endswith("bc1.output"))
+        sess = lambda: next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == sid)
+        self.assertEqual(sess()["bg_commands"], 1)
+        self.assertEqual(self.req("GET", f"/api/sessions/{sid}/bgout?step=nope")[0], 404)
+        end = time.time() + 10
+        while time.time() < end:
+            st = next(x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"][0]["steps"] if x.get("task"))
+            if st["done"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual((st["done"], st["error"], st["status"]), (True, False, "completed"))
+        d = self.req("GET", f"/api/sessions/{sid}/bgout?step={st['id']}")[1]
+        self.assertEqual((d["tail"], d["done"]), ("collected 3 items\n3 passed in 0.1s\n", True))
+        self.assertEqual(sess()["bg_commands"], 0)
+
+    def test_a_background_command_stopped_ends(self):
+        """TaskStop on a background command: when it answers, that command has ended (killed)."""
+        from orbit.drivers.claude import ClaudeDriver
+        evs = []
+        d = ClaudeDriver(session_id="x", cwd=self.work, model="", mode="default", emit=evs.append, resume=False)
+        d.handle({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash",
+                  "input": {"command": "sleep 99", "description": "Wait", "run_in_background": True}}]}})
+        d.handle({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
+                  "content": "Command running in background with ID: k9. Output is being written to: /tmp/k9.output. You will be notified."}]},
+                  "tool_use_result": {"backgroundTaskId": "k9"}})
+        end = [e.data for e in evs if e.kind == "tool_end"][-1]
+        self.assertEqual((end["background"], end["task"], end["output"]), (True, "k9", "/tmp/k9.output"))
+        d.handle({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2", "name": "TaskStop", "input": {"task_id": "k9"}}]}})
+        d.handle({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "stopped"}]}})
+        self.assertEqual([e.data for e in evs if e.kind == "bg_done"], [{"id": "t1", "status": "killed"}])
+        self.assertEqual(d.bg_calls, {})
+
     def test_background_subagent_reports_later(self):
         """A subagent run in the background: its launch is no report; it stays running past its request, and its
         work and report (a task notification) land on its Agent step; rebuilt, the report is its last words."""

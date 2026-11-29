@@ -15,6 +15,8 @@ without spending API calls. Behaviour per request text:
   "bgagent ..." the same in the background: launched at once, the answer, then the subagent works and a task
                 notification brings its report
   "bgslow ..." a background subagent that greps, then works on for $FAKE_BG_SLOW s (60) before it reports
+  "bgcmd ..." a Bash call run in the background: answered at once with its task and output file, the answer, then
+              the command writes two lines ($FAKE_BG_CMD s apart, 0.5) and a task notification says it completed
   "wake ..."  like bgagent, but the subagent's task notification wakes it for a turn of its own (no request): it
               says something, reads a file ($FAKE_WAKE_SLOW s, 1.5), launches a background subagent of its own
               (which works and reports after that turn) and answers; a message sent meanwhile is folded into it
@@ -136,6 +138,31 @@ def subagent_work(tid, sub_dir, background=False, slow=False, agent="x1", what="
     tool_result(tid, [{"type": "text", "text": SUB_REPORT}])
 
 
+def bg_command(tid, task="bc1", what="Run the suite"):
+    """A Bash call run in the background: its result names its task and output file at once; returns its run."""
+    assistant([{"type": "tool_use", "id": tid, "name": "Bash",
+                "input": {"command": "pytest -q", "description": what, "run_in_background": True}}])
+    path = os.path.join(root, "fake", sid, "tasks", f"{task}.output")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w").close()
+    text = (f"Command running in background with ID: {task}. Output is being written to: {path}. "
+            "You will be notified when it completes.")
+    res = {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": task}
+    out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]},
+         "parent_tool_use_id": None, "tool_use_result": res})
+    log({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]},
+         "toolUseResult": res})
+
+    def run():
+        for line in ("collected 3 items", "3 passed in 0.1s"):
+            time.sleep(float(os.environ.get("FAKE_BG_CMD", "0.5")))
+            with open(path, "a") as f:
+                f.write(line + "\n")
+        out({"type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": tid, "status": "completed",
+             "summary": f'Background command "{what}" completed (exit code 0)', "session_id": sid})
+    return run
+
+
 def result(text, ok=True, subtype=None):
     out({"type": "result", "subtype": subtype or ("success" if ok else "error_during_execution"),
          "is_error": not ok, "result": text, "session_id": sid})
@@ -241,6 +268,8 @@ def _handle(text, n):
         later = subagent(tid + "s", background=True)
     if text.startswith("wake"):
         later = subagent(tid + "s", background=True, wakes=True)
+    if text.startswith("bgcmd"):
+        later = bg_command(tid + "c")
     if text.startswith("bgslow"):  # (on its own thread: the next requests are not held up)
         work = subagent(tid + "s", background=True, slow=True)
         later = lambda: threading.Thread(target=work, daemon=True).start()

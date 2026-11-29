@@ -148,6 +148,7 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 /* Its details, under its row: as in the card (steps, what it said), a scroll of their own, the latest in view */
 #agentbar .agdetail { max-height:min(36vh, 260px); overflow:auto; margin:2px 0 0; padding:2px 8px 4px 36px; overscroll-behavior:contain; }
 #agentbar .agdetail ol { list-style:none; margin:0; padding:0; }
+#agentbar .bgtail { margin:0; font:var(--code-size)/1.45 var(--mono); color:var(--ink-2); white-space:pre-wrap; overflow-wrap:anywhere; }  /* a background command's output, its end */
 #agentbar .agdetail li { display:flex; align-items:center; gap:6px; min-height:20px; color:var(--ink-3); min-width:0; }
 #agentbar .agdetail li .mk { width:12px; flex:none; display:inline-flex; justify-content:center; }
 #agentbar .agdetail li .mk.done { color:var(--ok); } #agentbar .agdetail li .mk.bad { color:var(--err); }

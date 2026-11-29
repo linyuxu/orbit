@@ -17,6 +17,9 @@ Behaviour per request text (after the [orbit] line):
                   thread's turn/item notifications): `checker` reports before the turn ends; `straggler` is still at
                   work when it ends and reports $FAKE_SUB_PAUSE s (default 0.8) later
   "approve ..."   asks for a command approval and a file-change approval, then answers with the decisions
+  "bgterm ..."    a command in a terminal of its own (unified exec, processId 777): output deltas, the model polls it
+                  (terminalInteraction) after $FAKE_BG_POLL s (0.2), the turn ends while it runs; $FAKE_BG_END s
+                  (0.8) after the turn it writes one more line and completes
   anything else:  one command step, then "answer: <text>"
 $FAKE_CODEX_NO_APP=1: `app-server` is not a subcommand (exits 2 at once), as with an old codex.
 $FAKE_THREAD_DELAY=N: thread/start (and resume, fork) is answered N s late.
@@ -145,6 +148,25 @@ class Turn:
         note("turn/completed", {"threadId": self.thread, "turn": {"id": self.id, "status": status, "items": [],
                                                                  "error": {"message": error} if error else None}})
 
+    def bgterm(self):
+        it = {"type": "commandExecution", "id": "exec-bg", "command": "/bin/zsh -lc 'pytest -q'", "status": "inProgress",
+              "source": "unifiedExecStartup", "processId": "777", "aggregatedOutput": None, "exitCode": None}
+        self.item(it, completed=False)
+        out_ = lambda d: note("item/commandExecution/outputDelta", {"threadId": self.thread, "turnId": self.id, "itemId": "exec-bg", "delta": d})
+        out_("collected 3 items\n")
+        time.sleep(float(os.environ.get("FAKE_BG_POLL", "0.2")))
+        note("item/commandExecution/terminalInteraction", {"threadId": self.thread, "turnId": self.id, "itemId": "exec-bg", "processId": "777", "stdin": ""})
+        self.say("It runs on; I will check it later.", "final_answer")
+        tid = self.id
+        self.end()
+
+        def later():
+            time.sleep(float(os.environ.get("FAKE_BG_END", "0.8")))
+            note("item/commandExecution/outputDelta", {"threadId": self.thread, "turnId": tid, "itemId": "exec-bg", "delta": "3 passed\n"})
+            note("item/completed", {"item": {**it, "status": "completed", "exitCode": 0, "aggregatedOutput": "collected 3 items\n3 passed\n"},
+                                    "threadId": self.thread, "turnId": tid})
+        threading.Thread(target=later, daemon=True).start()
+
     def steer(self, text):
         self.steered.append(text)
         it = {"type": "userMessage", "id": str(uuid.uuid4()), "content": [{"type": "text", "text": text, "text_elements": []}]}
@@ -178,6 +200,8 @@ class Turn:
             os._exit(3)
         if t.startswith("subagents"):
             return self.subagents()
+        if t.startswith("bgterm"):
+            return self.bgterm()
         if t.startswith("nested"):
             return self.nested()
         if t.startswith("gapask"):

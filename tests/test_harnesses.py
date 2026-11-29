@@ -368,6 +368,33 @@ class CodexTest(HarnessCases, unittest.TestCase):
         self.assertEqual((hg["straggler"]["result"], hg["straggler"].get("lost")), ("straggler: done at last", None))
         self.assertEqual(hg["checker"]["result"], "checker: all good")
 
+    def test_a_terminal_running_on_is_a_background_command(self):
+        """A command in a terminal of its own (unified exec) that the model polls and that outlives its turn: a
+        background step with its process (the session's `bg_commands`), its output's end readable while it runs (kept
+        from the deltas), done when its item completes, a turn later, with no second step."""
+        s = self.new_session("bgterm")
+        os.environ["FAKE_BG_END"] = "1.5"
+        try:
+            self.send(s["id"], "bgterm please")
+            c = self.wait_card(s["id"], 1, ("completed",))
+            st = next(x for x in c["steps"] if x["id"] == "exec-bg")
+            self.assertEqual((st["done"], st.get("background"), st.get("task")), (False, True, "777"))
+            sess = next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == s["id"])
+            self.assertEqual(sess["bg_commands"], 1)
+            self.assertEqual(self.req("GET", f"/api/sessions/{s['id']}/bgout?step=exec-bg")[1]["tail"], "collected 3 items\n")
+
+            def ended():
+                cc = self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"][0]
+                x = next(y for y in cc["steps"] if y["id"] == "exec-bg")
+                return cc if x["done"] else None
+            cc = self.wait_for(ended, what="the command's end")
+        finally:
+            os.environ.pop("FAKE_BG_END", None)
+        st = next(x for x in cc["steps"] if x["id"] == "exec-bg")
+        self.assertEqual((st["error"], st["status"]), (False, "completed"))
+        self.assertEqual(sum(1 for x in cc["steps"] if x["id"] == "exec-bg"), 1)
+        self.assertEqual(len(self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"]), 1)  # (no card of its own)
+
     def test_subagent_lost_when_its_process_goes(self):
         """A background subagent still at work when the session's process ends (a restart) is marked lost."""
         s = self.new_session("lost")

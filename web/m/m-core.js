@@ -150,8 +150,9 @@ function I(name, size = 16, cls = "") {
   return `<svg class="i${cls ? " " + cls : ""}" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 }
 
-/* Moving now: a request running, or a subagent still at work after its request ended (the server's `agents`). */
-const isMoving = s => s.state === "working" || s.agents > 0;
+/* Moving now: a request running, or a subagent or a command still at work after its request ended (the server's
+   `agents`, `bg_commands`). */
+const isMoving = s => s.state === "working" || s.agents > 0 || s.bg_commands > 0;
 const agentsWord = n => `${n} subagent${n === 1 ? "" : "s"}`;
 
 /* ===================================================================== a session's status mark (ui.md "Status marks")

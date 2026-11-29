@@ -749,6 +749,27 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.is_visible("#sideweb"), name)
             page.evaluate("closeAllSides()")
 
+    def test_a_background_command_in_the_agent_bar(self):
+        """A command running on in the background shows above the input as a subagent does: shell, what it runs, its
+        output's last line; opened, its output's end; gone when it ends. The session's mark says it is at work."""
+        os.environ["FAKE_BG_CMD"] = "2"
+        try:
+            gid = self.group("Shells")
+            sid = self.session_in(gid, "with a shell")
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
+                self.req("POST", f"/api/sessions/{sid}/send", {"text": f"bgcmd {name}"})
+                page.wait_for_selector("#agentbar .agrow.bgcmd", timeout=10000)
+                self.assertIn("shell", page.inner_text("#agentbar .agrow.bgcmd .agtype"), name)
+                self.assertIn("Run the suite", page.inner_text("#agentbar .agrow.bgcmd .agtask"), name)
+                self.assertIn("in the background", page.evaluate(f"sessionStatus(S.sessions.get({json.dumps(sid)})).title"), name)
+                page.click("#agentbar .agrow.bgcmd")
+                page.wait_for_function("(document.querySelector('#agentbar .bgtail') || {}).textContent?.includes('collected 3 items')", timeout=10000)
+                page.wait_for_selector("#agentbar .agrow.bgcmd", state="detached", timeout=15000)  # (it ended: gone)
+        finally:
+            os.environ.pop("FAKE_BG_CMD", None)
+
     def test_folder_fields_complete_and_pick(self):
         """A folder field (Add a folder to Places, New session, a schedule's) completes as typed, and its folder button
         opens the system's picker (the server's, on this Mac: replaced here) and takes the folder it gives, ~ for the

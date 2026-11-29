@@ -172,9 +172,9 @@ async function closeSession(sid = S.current) {
   const s = S.sessions.get(sid);
   if (!s) return;
   // Always asked (⌘W, ×, the menu): a slip of the key must not close a session. ⏎ closes, Esc keeps it.
-  const busy = s.state === "working" || s.queued, bg = !busy && s.agents > 0;
+  const busy = s.state === "working" || s.queued, bg = !busy && (s.agents > 0 || s.bg_commands > 0);
   const ok = await confirmDialog({ title: `Close “${s.name}”?`, ok: "Close", danger: busy || bg,
-    body: (busy ? "It is working: closing it stops the running request. " : bg ? `${s.agents === 1 ? "A subagent is" : `${s.agents} subagents are`} still working in the background: closing it stops ${s.agents === 1 ? "it" : "them"}. ` : "") + "Its conversation is kept: ⌘⇧T or ⌘O reopens it." });
+    body: (busy ? "It is working: closing it stops the running request. " : bg ? `Still working in the background: ${bgWord(s)}; closing it stops them. ` : "") + "Its conversation is kept: ⌘⇧T or ⌘O reopens it." });
   if (!ok) return;
   try { await api("POST", `/api/sessions/${sid}/close`); } catch (e) { toast("Close failed: " + e.message); }
 }

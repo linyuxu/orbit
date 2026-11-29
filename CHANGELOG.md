@@ -23,6 +23,13 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- A command an agent runs in the background shows above the input as a subagent does: shell · what it does · its
+  output's last line · elapsed; a click opens its output's end (GET /api/sessions/<id>/bgout). The session's mark says
+  it is at work, closing it warns; the session's `bg_commands` counts them. Claude Code: a Bash call run in the
+  background (or moved there when its time ran out), ended by its task notification or a TaskStop. Codex: a command
+  in a terminal of its own that the model polls or that outlives its turn, ended when its process exits (its output
+  kept from the app-server's deltas). agy waits for its commands within the turn and OpenCode has no background
+  commands (a `&` in the shell, which it does not follow): nothing runs on there to show.
 - Every folder field (New session, Add a folder to Places, a schedule's) has a folder button: the system's folder
   picker (POST /api/choose-folder: macOS's, on the server's Mac, so shown where the page is on it: the app, or a
   browser there). Add a folder to Places completes as typed, another machine's folders too (/@NAME/…).

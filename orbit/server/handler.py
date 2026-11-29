@@ -928,6 +928,12 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json({"records": stats.records(self.desk, m.group(1), float(q.get("since") or 0))})
             except KeyError:
                 return self._json({"error": "no such session"}, 404)
+        m = re.fullmatch(r"/api/sessions/([\w-]+)/bgout", p)
+        if m:  # a background command's output, its end (the agent bar): only the file its step names
+            try:
+                return self._json(self.desk.bg_output(m.group(1), q.get("step", "")))
+            except KeyError:
+                return self._json({"error": "no such session or command"}, 404)
         m = re.fullmatch(r"/api/groups/([\w-]+)/stats", p)
         if m:  # a group's home page: its sessions' requests (the Stats, Activity and Agent time widgets)
             from orbit.desk import stats

@@ -60,7 +60,7 @@ function agentHtml(c, st) {
   const sub = st.sub || [], tools = sub.filter(x => x.kind === "tool");
   const did = stepsDid(tools);
   const now = (tools.find(x => !x.done) || {}).name;
-  const state = st.lost ? "ended with its agent" : st.error ? "failed" : st.done ? "done" : st.background ? (now ? `in the background · ${now}` : "running in the background") : now || "working";
+  const state = st.lost ? "ended with its agent" : st.status === "killed" ? "stopped" : st.error ? "failed" : st.done ? "done" : st.background ? (now ? `in the background · ${now}` : "running in the background") : now || "working";
   const rows = sub.map(x => x.kind === "note" ? `<li class="said">${esc((x.text || x.summary).replace(/\s+/g, " ").slice(0, 400))}</li>`
     : `<li>${stepMark(x)}<span class="nm">${esc(x.name)}</span><span class="sm" title="${esc(x.summary)}">${esc(x.summary)}</span></li>`).join("");
   return `<div class="steps agent${open ? " open" : ""}${st.done ? "" : " live"}">
@@ -212,11 +212,35 @@ const earlierHtml = n => n > 0 ? `<div class="earlier" id="earlier"><button clas
    not lost among the cards. A click opens the row right there (one at a time): what it says and runs, as in its card,
    following the latest unless scrolled up; "Show in conversation" goes to its card. Gone when none is running. */
 const AGBAR_MAX = 3;
-function runningAgents(sid) {
+function runningAgents(sid) {  // (and its commands running in the background: a row each, as a subagent's)
   const out = [];
-  for (const c of S.cards.get(sid) || []) for (const st of c.steps) if (st.agent && !st.done) out.push({ c, st });
+  for (const c of S.cards.get(sid) || []) for (const st of c.steps) if ((st.agent || (st.task && st.background)) && !st.done) out.push({ c, st });
   return out;
 }
+/* A background command's output, its end (GET …/bgout): kept per step; the bar asks again every BG_POLL_MS for an open
+   row (its last lines) and every BG_IDLE_MS for a folded one (its last line). */
+const BGOUT = new Map(), BG_POLL_MS = 2000, BG_IDLE_MS = 5000;
+const bgLast = t => (String(t || "").replace(/\s+$/, "").split("\n").pop() || "").replace(/\x1b\[[0-9;]*m/g, "").slice(0, 200);
+function bgOutPath(sid, stid) {
+  const s = S.sessions.get(sid), r = s && s.remote ? sid.split("~")[1] : sid;
+  return (s && s.remote ? `/api/remote/${s.remote}` : "") + `/api/sessions/${encodeURIComponent(r)}/bgout?step=${encodeURIComponent(stid)}`;
+}
+async function pollBgOut() {
+  if (!S.current || document.hidden) return;
+  const sid = S.current, now = Date.now();
+  for (const { c, st } of runningAgents(sid)) {
+    if (!st.task) continue;
+    const key = `${sid}:${st.id}`, have = BGOUT.get(key), open = S.agentbarOpen === `${c.id}:${st.id}`;
+    if (have && (have.busy || now - have.at < (open ? BG_POLL_MS : BG_IDLE_MS))) continue;
+    BGOUT.set(key, { ...(have || { tail: "" }), busy: true, at: now });
+    let d = null;
+    try { d = await api("GET", bgOutPath(sid, st.id)); } catch {}
+    const changed = !have || (d && d.tail !== have.tail);
+    BGOUT.set(key, { tail: d ? d.tail : (have ? have.tail : ""), size: d ? d.size : 0, busy: false, at: Date.now() });
+    if (changed && sid === S.current) renderAgentBar();
+  }
+}
+setInterval(pollBgOut, 1000);
 function renderAgentBar() {
   const bar = $("#agentbar"); if (!bar) return;
   const list = S.current ? runningAgents(S.current) : [];
@@ -228,6 +252,15 @@ function renderAgentBar() {
   const old = bar.querySelector(".agdetail"), keep = old && { top: old.scrollTop, end: old.scrollHeight - old.scrollTop - old.clientHeight < 4 };
   bar.innerHTML = shown.map(({ c, st }) => {
     const open = openKey === `${c.id}:${st.id}`;
+    if (st.task) {  // a command running in the background
+      const o = BGOUT.get(`${S.current}:${st.id}`) || { tail: "" }, last = bgLast(o.tail);
+      const lines = String(o.tail || "").replace(/\x1b\[[0-9;]*m/g, "").replace(/\s+$/, "").split("\n").slice(-60).join("\n");
+      return `<button class="agrow bgcmd${open ? " open" : ""}" data-agcard="${c.id}" data-agstep="${esc(st.id)}" aria-expanded="${open}" title="A command running in the background: ${esc(st.summary || "")}\nClick: ${open ? "fold" : "its output"}">` +
+        `${I("caretr", 12)}<span class="cdot"></span><span class="agtype">shell</span><span class="agtask">${esc(st.desc || st.summary || "")}</span>` +
+        `<span class="agnow">${esc(last || "running")}</span><span class="agn"><span class="el" data-t0="${st.t0 || ""}">${st.t0 ? dur(Date.now() / 1000 - st.t0) : ""}</span></span></button>` +
+        (open ? `<div class="agdetail">${lines ? `<pre class="bgtail">${esc(lines)}</pre>` : `<div class="agempty">No output yet.</div>`}</div>` +
+          `<div class="agfoot"><button class="aglink" data-agshow="${c.id}" data-agstep="${esc(st.id)}">Show in conversation</button></div>` : "");
+    }
     const sub = st.sub || [], cur = [...sub].reverse().find(x => x.kind === "tool" && !x.done);
     const now = cur ? `${cur.name} ${cur.summary || ""}`.trim() : sub.length ? "thinking" : "starting";
     const n = sub.filter(x => x.kind === "tool").length;

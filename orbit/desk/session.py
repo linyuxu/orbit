@@ -169,6 +169,10 @@ class Session:
         not "working" then: a new request runs at once, nothing queues)."""
         return sum(1 for c in self.cards for st in c["steps"] if st.get("agent") and not st["done"])
 
+    def running_commands(self) -> int:
+        """Its commands running in the background (a Bash call run on, of any request), as its subagents."""
+        return sum(1 for c in self.cards for st in c["steps"] if st.get("task") and st.get("background") and not st["done"])
+
     def public(self) -> dict[str, Any]:
         working = any(c["state"] in ACTIVE for c in self.cards)
         return {"id": self.id, "name": self.name, "cwd": self.cwd, "model": self.model, "mode": self.mode,
@@ -178,7 +182,7 @@ class Session:
                 "attention": self.attention, "terminal": self.terminal,
                 "queued": sum(1 for c in self.cards if c["state"] == "queued"), "closed": self.closed,
                 "closed_at": self.closed_at, "named": self.named, "group": self.group,
-                "last": self.last, "created": self.created, "fleet": self.fleet, "agents": self.running_agents(),
+                "last": self.last, "created": self.created, "fleet": self.fleet, "agents": self.running_agents(), "bg_commands": self.running_commands(),
                 **({"fork_from": self.fork_from, "fork_harness": self.fork_harness} if self.fork_harness else {})}
 
     def next_id(self) -> int:

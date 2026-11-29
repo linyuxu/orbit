@@ -48,6 +48,8 @@ def _step(b: dict) -> dict:
     st = {"id": b.get("id", ""), "kind": "tool", "name": name, "summary": tool_summary(name, inp), "done": False, "error": False}
     if name in AGENT_TOOLS:
         st.update(agent=str(inp.get("subagent_type") or "general-purpose"), sub=[], result="")
+    if name == "Bash" and isinstance(inp.get("description"), str) and inp["description"].strip():
+        st["desc"] = inp["description"].strip()[:200]  # (what it does, in words: a background command's row says it)
     return st
 
 
@@ -62,6 +64,12 @@ def _launched(tool_result: dict, extra: Any = None) -> bool:
 
 
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+OUTPUT_RE = re.compile(r"Output is being written to: (\S+?\.output)")
+
+
+def _bg_task(tool_use_result: Any) -> str:
+    """A Bash call that runs on in the background (asked so, or moved there when its time ran out): its task id."""
+    return str(tool_use_result.get("backgroundTaskId") or "") if isinstance(tool_use_result, dict) else ""
 
 
 def _notifications(obj: Any) -> list[dict]:
@@ -247,6 +255,8 @@ class ClaudeDriver(ProcessDriver):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.agent_calls: set[str] = set()  # this session's Agent tool calls (their results are subagents' reports)
+        self.bg_calls: dict[str, str] = {}  # Bash calls running in the background: tool call id → its task id
+        self.stops: dict[str, str] = {}  # TaskStop calls not answered yet: tool call id → the task it stops
         self.labels: dict[str, list[str]] = {}  # recent tool calls: [name, what] (a turn their end wakes is titled by it)
 
     # ------------------------------------------------------------------ process
@@ -278,11 +288,12 @@ class ClaudeDriver(ProcessDriver):
         self.resume = True  # later processes continue this conversation
 
     def checkpoint(self) -> dict[str, Any]:
-        return {**super().checkpoint(), "agent_calls": sorted(self.agent_calls), "labels": self.labels}
+        return {**super().checkpoint(), "agent_calls": sorted(self.agent_calls), "labels": self.labels, "bg_calls": self.bg_calls}
 
     def restore(self, cp: dict[str, Any]) -> None:
         super().restore(cp)
         self.agent_calls = {str(x) for x in cp.get("agent_calls") or []}
+        self.bg_calls = {str(k): str(v) for k, v in (cp.get("bg_calls") or {}).items()}
         self.labels = {str(k): [str(x) for x in v][:2] for k, v in (cp.get("labels") or {}).items() if isinstance(v, list)}
 
     def terminal_command(self) -> list[str] | None:
@@ -312,11 +323,17 @@ class ClaudeDriver(ProcessDriver):
             if tid in self.agent_calls:
                 self.emit(DriverEvent("agent_done", {"id": msg["tool_use_id"], "status": str(msg.get("status") or ""),
                                                      "result": str(msg.get("summary") or "")}))
+            elif tid in self.bg_calls:  # a background command ended
+                self.bg_calls.pop(tid, None)
+                self.emit(DriverEvent("bg_done", {"id": tid, "status": str(msg.get("status") or "")}))
             return
-        if self.agent_calls and t != "assistant":  # the same as a <task-notification> text (older versions)
+        if (self.agent_calls or self.bg_calls) and t != "assistant":  # the same as a <task-notification> text (older versions)
             for n in _notifications(msg):
                 if n["id"] in self.agent_calls:
                     self.emit(DriverEvent("agent_done", n))
+                elif n["id"] in self.bg_calls:
+                    self.bg_calls.pop(n["id"], None)
+                    self.emit(DriverEvent("bg_done", {"id": n["id"], "status": n["status"]}))
                 self.woke = self.woke or _woke(self.labels.get(n["id"]), n["status"])
         if t == "stream_event":  # --include-partial-messages: deltas of the block being written
             if msg.get("parent_tool_use_id"):
@@ -349,6 +366,9 @@ class ClaudeDriver(ProcessDriver):
                     st = _step(b)
                     if "agent" in st:
                         self.agent_calls.add(st["id"])
+                    if b.get("name") == "TaskStop":  # (stopping a background command: it ends when this answers)
+                        inp = b.get("input") or {}
+                        self.stops[st["id"]] = str(inp.get("task_id") or inp.get("shell_id") or "")
                     self.labels[st["id"]] = _tool_label(b)
                     if len(self.labels) > 300:  # (the newest are the ones a notification names)
                         self.labels.pop(next(iter(self.labels)))
@@ -369,11 +389,22 @@ class ClaudeDriver(ProcessDriver):
                             self.emit(DriverEvent("sub_tool_end", {"parent": parent, "id": tid, "error": bool(b.get("is_error"))}))
                             continue
                         ev = {"id": tid, "error": bool(b.get("is_error"))}
+                        task = _bg_task(msg.get("tool_use_result")) if tid not in self.agent_calls else ""
                         if tid in self.agent_calls and _launched(b, msg.get("tool_use_result")):
                             ev["background"] = True  # it runs on; its report comes in a task notification
                         elif tid in self.agent_calls:  # a subagent's report
                             ev["result"] = _result_text(b.get("content"))[:20000]
+                        elif task:  # a command running on in the background: it ends in a task notification
+                            out = OUTPUT_RE.search(_result_text(b.get("content")))
+                            ev.update(background=True, task=task, output=out.group(1) if out else "")
+                            self.bg_calls[tid] = task
                         self.emit(DriverEvent("tool_end", ev))
+                        stopped = self.stops.pop(tid, None)
+                        if stopped and not b.get("is_error"):  # TaskStop answered: that command ended
+                            for k, v in list(self.bg_calls.items()):
+                                if v == stopped:
+                                    self.bg_calls.pop(k)
+                                    self.emit(DriverEvent("bg_done", {"id": k, "status": "killed"}))
         elif t == "system" and st == "compact_boundary":
             self.emit(DriverEvent("compaction", {}))
         elif t == "system" and st == "init":  # the model in use (an alias resolved) and the slash commands it takes

@@ -378,13 +378,16 @@ function renderPluginList(sb) {
 /* A session row's second line: what its last request ended with (the answer's start, as plain text), what it is
    doing now, or where it is when nothing was asked yet. */
 /* A session row's marks (ui.md "Left-panel list"): which agent, how its last request went, when it last moved. */
+/* What runs on in a session's background, in words: its subagents and its commands (a Bash call run on). */
+const bgWord = s => [s.agents > 0 ? `${s.agents} subagent${s.agents === 1 ? "" : "s"}` : "",
+                     s.bg_commands > 0 ? `${s.bg_commands} command${s.bg_commands === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
 function sessionStatus(s) {  // {cls, icon, title}: what the session is doing, or how its last request ended
   if (s.attention) return { cls: "attn", icon: "!", title: `Needs you in its terminal: ${s.attention} (⌘T)` };
   if (s.state === "working") return { cls: "run", icon: "", title: "Working" };
   if (s.state === "starting") return { cls: "run", icon: "", title: "Starting" };
   if (s.state === "not ready") return { cls: "err", icon: I("x", 10), title: s.error || "Its agent is not ready" };
   if (s.state === "stopped" || s.closed) return { cls: "stopped", icon: "", title: "Stopped (Resume, or a request, starts it again)" };
-  if (s.agents > 0) return { cls: "run", icon: "", title: `${s.agents} subagent${s.agents === 1 ? "" : "s"} still working in the background (a request runs at once)` };
+  if (s.agents > 0 || s.bg_commands > 0) return { cls: "run", icon: "", title: `${bgWord(s)} still working in the background (a request runs at once)` };
   const l = s.last || {};
   return ({ completed: { cls: "ok", icon: I("check", 12), title: "Its last request is done" },  // drawn marks: the same size in every engine
             error: { cls: "err", icon: I("x", 10), title: "Its last request failed" },
