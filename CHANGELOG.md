@@ -23,6 +23,8 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- ⌘L quotes the selection (in a code or Markdown file, an answer, a side tab: as the ❝ Quote button does, so a file's
+  goes to the session beside it); with nothing selected it still scrolls to the latest answer.
 - A URL or a path typed in ⌘O or ⌘⌃O opens as a main tab or beside (⌘⌃O: beside first); a site also in the browser.
   A site as a main tab (web/src/webtab.js) has a side tab's bar (Reload, Copy link, Open beside, Open in browser) and
   keeps its page while the tab is open; a site beside can move to a main tab. A path is absolute, ~/…, ./… ../… (from

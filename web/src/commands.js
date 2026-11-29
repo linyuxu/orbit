@@ -182,6 +182,12 @@ async function restartHarnessServer() {
   } catch (e) { toast(e.message); }
 }
 window.restartHarnessServer = restartHarnessServer;
+/* ⌘L: a selection is quoted (into the input, or the session beside a file: notes.js quoteTo); with none, the latest answer. */
+function quoteOrLatest() {
+  const q = !modal && quoteSource();
+  if (q && q.text.trim()) { quoteTo(q); return; }
+  scrollLatest();
+}
 function moreItems() {
   const direct = HOSTING && HOSTING.mode === "direct"
     ? [{ label: `Agents run in the server: a restart ends them${HOSTING.why ? ` (${HOSTING.why})` : ""}`, disabled: true }, { sep: true }] : [];
@@ -272,7 +278,7 @@ const SHORTCUTS = [
     ["Esc", "Input ⇄ conversation"],
     ["↑↓ PgUp PgDn ⌃V ⌥V", "Scroll the focused conversation"],
     ["Home End ⌥⇧, ⌥⇧.", "Top / end of the conversation (End sticks to the end again)"],
-    ["⌘L", "Scroll to the latest answer", "M:KeyL", scrollLatest],
+    ["⌘L", "Quote the selection (a file's, an answer's, beside: as ❝ Quote does); with none, scroll to the latest answer", "M:KeyL", quoteOrLatest, "Quote the selection, or scroll to the latest answer"],
     ["⌘⇧V", "Voice call with the current session (GPT Live): talk, and it does the work; in a call, from anywhere: hang up (its settings and the OpenAI key: Settings → Voice)", "MS:KeyV", () => toggleCall(), "Voice call"],
     ["⌘⇧A", "In a voice call, from anywhere: mute / unmute the microphone", "MS:KeyA", () => voiceMute(), "Mute / unmute (voice call)"],
   ]],

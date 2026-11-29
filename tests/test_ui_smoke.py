@@ -584,6 +584,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate(side_input), "> quoted.md:2\n> line two\n\n".replace("quoted.md", page.evaluate(f"agentPath({json.dumps(f)})")), name)
             self.assertTrue(page.evaluate("sideFocused()"))
             self.assertEqual(page.evaluate(f"S.drafts[{json.dumps(main)}] || ''"), "")  # (not the main session's)
+            page.evaluate(f"(() => {{ const v = EDITORS.get({json.dumps(f)}).ed.view; v.focus(); v.dispatch({{selection: {{anchor: 0, head: 8}}}}); }})()")
+            page.wait_for_timeout(300)
+            page.keyboard.press("Meta+KeyL")  # (⌘L: the same, from the keyboard)
+            page.wait_for_timeout(1000)
+            self.assertTrue(page.evaluate(side_input).endswith("> quoted.md:1\n> line one\n\n".replace("quoted.md", page.evaluate(f"agentPath({json.dumps(f)})"))), name)
             page.evaluate("closeAllSides()")  # none beside: a menu; the chosen one opens beside with the quote
             page.wait_for_timeout(400)
             page.evaluate("quoteBeside({text: 'line three', ref: 'quoted.md:3', at: () => null, file: true})")

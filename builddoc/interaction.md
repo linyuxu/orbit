@@ -161,7 +161,7 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 | ⌘⇧⏎ | Steer: while the agent works, the message joins the running request (⌘⏎ queues it as the next one) |
 | Esc | Input ⇄ conversation (§4) |
 | ↑↓ PgUp PgDn ⌃V ⌥V · Home End ⌥⇧, ⌥⇧. | Scroll the focused conversation (End sticks to the end again); in the input, ⌥⇧, ⌥⇧. are the input's own start / end |
-| ⌘L | Scroll to the latest answer (and stick to the end again) |
+| ⌘L | Quote the selection (a file's, an answer's, a side tab's: as ❝ Quote); with none, scroll to the latest answer (and stick to the end again) |
 
 ### Panels
 
