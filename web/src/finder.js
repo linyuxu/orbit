@@ -15,12 +15,12 @@ function boldTerms(text, terms) {
    one request in flight (a newer query aborts the older, so a late answer is never shown); its items come below the
    tab's own, under "Search in <name>", without those already shown (by `dedup`). `watch(ev)`: an event that changes
    the tab (live.js), which then redraws with the query and the selection kept. */
-function finder({ title, tabs, start = 0, opener, lead }) {  // lead(q): items above every tab's (a web address: open it)
+function finder({ title, tabs, start = 0, opener, lead, hint }) {  // lead(q): items above every tab's (a web address: open it); hint: the field's placeholder
   const prev = document.activeElement;
   const back = document.createElement("div"); back.className = "backdrop";
   const box = document.createElement("div"); box.className = "dialog finder";
   box.innerHTML = `${tabs.length > 1 ? `<div class="ftabs"></div>` : `<div class="title">${esc(title)}</div>`}
-    <input class="fq" spellcheck="false" placeholder="Type to filter"><div class="flist"></div>`;
+    <input class="fq" spellcheck="false" placeholder="${esc(hint || "Type to filter")}"><div class="flist"></div>`;
   document.body.append(back, box);
   const q = box.querySelector(".fq"), list = box.querySelector(".flist");
   if (typeof start === "string") start = Math.max(0, tabs.findIndex(x => x.name === start));  // (a tab by its name)
@@ -232,7 +232,7 @@ function openFinder(start, { side = false, opener } = {}) {
   opener = opener || (side ? "MC:KeyO" : "M:KeyO");
   if (modal && modal.kind === "finder" && modal.opener === opener) { closeModal(); return; }
   if (start == null) start = S.file && isNote(S.file) ? "Notes" : S.file ? "Files & Folders" : "Sessions";  // starts on Files & Folders in a file tab, on Notes in a note
-  finder({ opener, start, lead: urlLead, tabs: [
+  finder({ opener, start, lead: q => urlLead(q, side), hint: `Filter, or type a URL or path to open${side ? " beside" : ""}`, tabs: [
     { name: "Sessions", empty: "No sessions. ⌘N starts one.", items: async () => {
       const all = (await api("GET", "/api/sessions?closed=1")).sessions;
       const open = all.filter(s => !s.closed);

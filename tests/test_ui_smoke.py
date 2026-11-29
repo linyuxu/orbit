@@ -10,6 +10,7 @@ ORBIT_UI_BROWSERS=chromium (or webkit) runs one of them.
 """
 
 import json
+from urllib.parse import quote
 import os
 import time
 import unittest
@@ -368,6 +369,62 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             srv.shutdown(); srv.server_close()
 
+    def test_open_types_a_url_or_a_path(self):
+        """⌘O with a web address or a path: opened as a tab (a site: a main tab of its own, kept with the group's tabs) or
+        beside (⌘⌃O: beside first); a folder shows in the Files panel; a site beside can become a main tab."""
+        gid = self.group("Typed")
+        self.session_in(gid, "typed one")
+        sub = Path(self.work, "typed"); sub.mkdir(exist_ok=True)
+        f = sub / "t.py"; f.write_text("a = 1\nb = 2\n")
+        rows = lambda page: page.evaluate("[...document.querySelectorAll('.finder .frow .fl')].map(x => x.textContent)")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            self.assertIn("URL or path", page.get_attribute(".finder .fq", "placeholder"), name)  # (said where it is typed)
+            page.fill(".finder .fq", "ml-docker:8765/#/home"); page.wait_for_timeout(200)
+            self.assertEqual(rows(page)[:3], ["Open as a tab", "Open beside", "Open in the browser"], name)
+            page.keyboard.press("Enter"); page.wait_for_timeout(400)
+            self.assertEqual(page.evaluate("[S.file, !document.querySelector('#webtab').hidden, document.querySelector('#webframes iframe').getAttribute('src')]"),
+                             ["web:http://ml-docker:8765/#/home", True, "http://ml-docker:8765/#/home"], name)
+            self.assertIn("ml-docker:8765", page.inner_text("#tabs"))
+            self.assertIn("ml-docker:8765", page.inner_text("#webbar"))
+            page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
+            self.assertEqual(page.evaluate("[S.file, document.querySelectorAll('#webframes iframe').length]"), [None, 0], name)
+            # ⌘⌃O: beside first
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+Control+KeyO"); page.wait_for_timeout(300)
+            page.fill(".finder .fq", "https://example.com/x"); page.wait_for_timeout(200)
+            self.assertEqual(rows(page)[:2], ["Open beside", "Open as a tab"], name)
+            page.keyboard.press("Escape")
+            # a path: a file as a tab (at its line), a folder in the Files panel
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            page.fill(".finder .fq", f"{f}:2"); page.wait_for_timeout(200)
+            self.assertEqual(rows(page)[:2], ["Open as a tab", "Open beside"], name)
+            page.keyboard.press("Enter"); page.wait_for_timeout(800)
+            self.assertIn(page.evaluate("S.file"), (str(f), os.path.realpath(f)), name)
+            page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)  # a file:// URL: its path
+            page.fill(".finder .fq", "file://" + quote(str(f))); page.wait_for_timeout(200)
+            self.assertEqual(rows(page)[:2], ["Open as a tab", "Open beside"], name)
+            page.keyboard.press("Enter"); page.wait_for_timeout(800)
+            self.assertIn(page.evaluate("S.file"), (str(f), os.path.realpath(f)), name)
+            page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
+            page.click("#addtab", button="right"); page.wait_for_timeout(200)  # + 's menu: a new session, or open one
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.menu .row')].map(r => r.innerText.split('\\n')[0])"), ["New session", "Open a URL or path…"], name)
+            page.keyboard.press("Escape")
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            page.fill(".finder .fq", str(sub) + "/"); page.wait_for_timeout(200)
+            page.keyboard.press("Enter"); page.wait_for_timeout(600)
+            self.assertEqual(page.evaluate("[S.left.shown, S.left.tab]"), [True, "files"], name)
+            self.assertIn("t.py", page.inner_text("#plist"))
+            page.evaluate("S.left.shown = false; applyLeft(); 0")
+            # a site beside → a main tab (its menu)
+            page.evaluate("openSide({ kind: 'web', url: 'https://example.com/y', title: 'ex' })"); page.wait_for_timeout(300)
+            page.evaluate("sideTabMenu(sideEntry().i, { anchor: document.querySelector('#sidetabs .stab.active') })"); page.wait_for_timeout(200)
+            page.evaluate("[...document.querySelectorAll('.menu .row')].find(r => r.textContent.startsWith('Open as a main tab')).click()"); page.wait_for_timeout(400)
+            self.assertEqual(page.evaluate("[S.file, !!S.side]"), ["web:https://example.com/y", False], name)
+            page.evaluate("closeFile(S.file)"); page.wait_for_timeout(800)  # (the group's tabs are the server's: gone before the next browser)
+
     def test_back_goes_across_groups(self):
         a, b = self.group("Hist A"), self.group("Hist B")
         sa, sb = self.session_in(a, "in A"), self.session_in(b, "in B")
@@ -658,11 +715,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         for name, page in self.each():
             self.open(page)
             page.evaluate("closeAllSides()")
-            page.evaluate("openFinder(0)")
+            page.evaluate("openFinder(0, { side: true })")
             page.wait_for_selector(".finder .fq")
-            self.assertEqual(page.evaluate("urlLead('example.com/a').map(x => x.detail)"), ["https://example.com/a"] * 2)  # (a bare host: https)
+            self.assertEqual(page.evaluate("urlLead('example.com/a').map(x => x.detail)"), ["https://example.com/a"] * 3)  # (a bare host: https)
             self.assertEqual(page.evaluate("urlLead('notes.md').length"), 0)  # (a file's name is no address)
-            page.fill(".finder .fq", site)  # (a web address typed: Open beside first)
+            page.fill(".finder .fq", site)  # (a web address typed in ⌘⌃O: Open beside first)
             page.wait_for_timeout(300)
             self.assertEqual(page.inner_text(".finder .flist .frow .fl"), "Open beside")
             page.press(".finder .fq", "Enter")

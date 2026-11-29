@@ -23,6 +23,9 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- ⌘O and ⌘⌃O say they open a typed web address or path ("Filter, or type a URL or path to open"); a file:// URL
+  opens its file. The tab strip's + : a click starts a session (⌘N), a right-click (a long press on a tablet) offers
+  that or Open a URL or path… (⌘O).
 - Themes (Settings → Appearance → Theme): Default, or a cat's, named after your cat once you give its name there
   (per device, like the rest of Appearance). Its colours are a golden cat's (a near-white page, its fur's orange where
   the eye should go, rounder corners and the rounded system font), always light; the logo is the cat's face, and a cat

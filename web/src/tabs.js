@@ -35,16 +35,18 @@ function placeFocus(key, was) {
 }
 /* Show the session view, the file view or ± Review in the main pane. */
 function showMain() {
-  const isX = xOn(), isP = isPluginTab(S.file), isFile = !!S.file && !isX && !isP;
+  const isX = xOn(), isP = isPluginTab(S.file), isW = isWebTab(S.file), isFile = !!S.file && !isX && !isP && !isW;
   if (xKind() !== "home" && typeof homeUnshown === "function") homeUnshown();
   $("#sessview").hidden = !!S.file || EMBED_REVIEW || isX;
   $("#fileview").hidden = !isFile;
   $("#pview").hidden = !isP;
+  $("#webtab").hidden = !isW;
   $("#reviewview").hidden = !EMBED_REVIEW;
   $("#xview").hidden = !isX;
   if (!isX && XN.editing) leaveCalNote(false);  // left the Calendar tab while writing its note: saved
   if (isX) { if (EMBED_X) renderX(); else { renderStatus(); loadX(); } return; }
   if (isP) { showPluginTab(S.file); return; }
+  if (isW) { showWebTab(S.file); return; }
   if (isFile) { showFile(S.file); return; }
   if (EMBED_REVIEW) return;
   input.value = S.drafts[S.current] || ""; autosize(); updateSend(); renderEditing(); closeMention();
@@ -257,6 +259,12 @@ $("#tabs").addEventListener("mousedown", e => {
 });
 $("#tabs").addEventListener("dblclick", e => { const t = e.target.closest(".tab[data-file]"); if (t) pinFile(t.dataset.file); });
 $("#tabs").addEventListener("contextmenu", e => {
+  if (e.target.closest("#addtab")) {  // + : a new session (its click), or open a web address or a path as a tab
+    e.preventDefault();
+    menu([{ label: "New session", key: "⌘N", run: newSession },
+          { label: "Open a URL or path…", key: "⌘O", run: () => openFinder() }], { at: { x: e.clientX, y: e.clientY } });
+    return;
+  }
   const t = e.target.closest(".tab");
   if (!t) return;
   e.preventDefault();

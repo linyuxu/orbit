@@ -150,15 +150,40 @@ $("#sideweb").addEventListener("click", e => {
   else if (b.dataset.sw === "copy") copyText(sp.url);
   else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (fr) { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
 });
-/* A web address typed in a finder (⌘O, ⌘⌃O): "Open beside" first. */
-function urlLead(q) {
+/* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
+   the browser, a folder in the Files panel. A path is absolute, ~/…, ./… ../… (from the session's folder) or a file://
+   URL, with :line after a file's if wanted. */
+function urlLead(q, side = false) {
   q = q.trim();
-  if (EMBED || !q || /\s/.test(q)) return [];
-  const url = /^https?:\/\//i.test(q) ? q : /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(q) && !/^[\w.-]+\.(md|txt|js|py|json|html?|css|ts|rs|go|sh|ya?ml|toml)$/i.test(q) ? "https://" + q : "";
+  if (EMBED || !q) return [];
+  if (/^file:\/\//i.test(q)) { try { q = decodeURIComponent(new URL(q).pathname); } catch { return []; } }  // (file:///…: its path)
+  const order = (tab, beside) => side ? [beside, tab] : [tab, beside];
+  const path = pathLead(q);
+  if (path) return order(
+    { label: "Open as a tab", detail: q, icon: "file", tag: "path", run: () => openTypedPath(q, false) },
+    { label: "Open beside", detail: q, icon: "panel", tag: "path", run: () => openTypedPath(q, true) });
+  if (/\s/.test(q)) return [];
+  const url = /^https?:\/\//i.test(q) ? q : /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?([/?#]\S*)?$/i.test(q) && !/^[\w.-]+\.(md|txt|js|py|json|html?|css|ts|rs|go|sh|ya?ml|toml)$/i.test(q) ? "https://" + q
+    : /^[\w-]+:\d+([/?#]\S*)?$/.test(q) ? "http://" + q : "";  // (a machine's port: ml-docker:8765)
   if (!url) return [];
   let host = url; try { host = new URL(url).host; } catch { return []; }
-  return [{ label: "Open beside", detail: url, icon: "panel", tag: "web", run: () => openSide({ kind: "web", url, title: host }) },
+  return [...order({ label: "Open as a tab", detail: url, icon: "external", tag: "web", run: () => openWebTab(url, { title: host }) },
+                   { label: "Open beside", detail: url, icon: "panel", tag: "web", run: () => openSide({ kind: "web", url, title: host }) }),
           { label: "Open in the browser", detail: url, icon: "external", run: () => openUrl(url) }];
+}
+const pathLead = q => /^(~(\/|$)|\/[^/]|\.\.?\/)/.test(q) && !/[\0\n]/.test(q);
+/* A typed path: where it is (/api/resolve: ~ and a relative one from the session's folder), then a file opens, a folder
+   shows in the Files panel. */
+async function openTypedPath(q, beside) {
+  const m = /^(.*?):(\d+)$/.exec(q), ref = m ? m[1] : q, line = m ? +m[2] : null;
+  let d = null;
+  try { d = await api("GET", `/api/resolve?ref=${encodeURIComponent(ref)}&cwd=${encodeURIComponent(ctxRoot() || "")}&dirs=1`); } catch (e) { toast(e.message); return; }
+  if (!d || !d.path) { toast(`No such file or folder: ${ref}`); return; }
+  if (d.dir) { revealFolder(d.path, ""); focusPanel(); return; }
+  if (beside) { openSide({ kind: "file", path: d.path, ...(d.root ? { root: d.root } : {}), ...(line ? { line } : {}) }); return; }
+  if (line) S.reveal = { path: d.path, line };
+  openFile(d.path, { pinned: true });
+  if (line && S.file === d.path) applyReveal(d.path);
 }
 function dropFrame(id) { const fr = FRAMES.get(id); if (fr) { fr.remove(); FRAMES.delete(id); } }
 const eachFrame = fn => { for (const fr of FRAMES.values()) { try { fn(fr.contentWindow); } catch {} } };
@@ -254,10 +279,11 @@ function sideTabMenu(k, where) {
   const e = sideEntry(); if (!e || !e.list[k]) return;
   const x = e.list[k], s = x.kind === "session" && S.sessions.get(x.sid);
   const toMain = x.kind === "session" ? () => switchTo(x.sid) : x.kind === "file" ? () => { openFile(x.path, { pinned: true }); dropSidePreview(x.path); }
-    : x.kind === "review" ? () => { closeSide(k); toggleReview(); } : x.kind === "web" ? () => openUrl(x.url) : null;
+    : x.kind === "review" ? () => { closeSide(k); toggleReview(); } : x.kind === "web" ? () => { closeSide(k); openWebTab(x.url, { title: x.title || "" }); } : null;
   const fr = FRAMES.get(x.id);
   menu([
-    toMain ? { label: x.kind === "web" ? "Open in the browser" : "Open as a main tab", run: toMain } : null,
+    toMain ? { label: "Open as a main tab", run: toMain } : null,
+    x.kind === "web" ? { label: "Open in the browser", run: () => openUrl(x.url) } : null,
     x.preview ? { label: "Keep open", run: () => pinSide(k) } : null,
     k !== e.i ? { label: "Show", run: () => showSideAt(k, { focus: true }) } : null,
     { sep: true },
@@ -376,8 +402,11 @@ addEventListener("focus", () => setTimeout(() => { renderSide(); followSoon(); }
 const WEB_KEYS = new Set(ORBIT_FRAME_KEYS);
 addEventListener("message", e => {
   if (!EMBED && e.data && e.data.orbit === "web-key") {
+    const combo = String(e.data.combo);
+    if (!WEB_KEYS.has(combo)) return;
     const fr = [...FRAMES.values()].find(f => f.contentWindow === e.source && f.hasAttribute("sandbox"));
-    if (fr && WEB_KEYS.has(String(e.data.combo))) runForwarded(String(e.data.combo));
+    if (fr) runForwarded(combo);
+    else if (fromWebTab(e.source)) { const fn = BINDINGS.get(combo); if (fn) fn(); }  // (a site as a main tab: the main pane's keys)
     return;
   }
   if (e.origin !== location.origin || !e.data || !e.data.orbit) return;
@@ -395,6 +424,7 @@ addEventListener("message", e => {
   else if (m.orbit === "key") runForwarded(m.combo);
   else if (m.orbit === "open-file") { if (m.line) S.reveal = { path: m.path, line: m.line }; openFile(m.path, { pinned: !!m.pinned }); if (m.line && S.file === m.path) applyReveal(m.path); }
   else if (m.orbit === "open-side") openSide(m.spec);
+  else if (m.orbit === "open-web-tab") openWebTab(String(m.url || ""), { title: String(m.title || "") });
   else if (m.orbit === "renamed" && m.from && m.to) pathRenamed(String(m.from), String(m.to));  // (a note's title edited beside)
   else if (m.orbit === "side-pin") {  // edited beside: a preview kept
     const ent = sideEntry(), k = ent ? ent.list.findIndex(x => FRAMES.get(x.id) && FRAMES.get(x.id).contentWindow === e.source) : -1;

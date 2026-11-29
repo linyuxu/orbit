@@ -32,7 +32,7 @@ function renderTabs() {
       <span class="fi">${isView(t.path) ? I(viewInfo(t.path).icon, 13) : fileIcon(t.path)}</span><span class="name">${esc(isView(t.path) ? viewInfo(t.path).title : isNote(t.path) ? noteTitle(t.path) : basename(t.path))}</span>${t.unread && S.file !== t.path ? '<span class="udot" title="Unread"></span>' : ""}
       <span class="x" data-closefile="${esc(t.path)}" title="Close (⌘W)">${I("x", 12)}</span></div>`;
   };
-  $("#tabs").innerHTML = allTabKeys().map(html).join("") + `<button class="ibtn addtab" id="addtab" title="New session (⌘N)">${I("plus")}</button>`;
+  $("#tabs").innerHTML = allTabKeys().map(html).join("") + `<button class="ibtn addtab" id="addtab" title="New session (⌘N) · right-click: open a URL or path">${I("plus")}</button>`;
   tabsWrapped();
 }
 function renderStatus() {
