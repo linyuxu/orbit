@@ -201,7 +201,7 @@ async function allFileItems(text, side = false) {
   const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
   const items = d.files.map(f => {
     const local = f.path.replace(/^\/@[^/]+/, "");
-    return { label: basename(f.path), detail: tilde(dirname(local)), hl: terms, ficon: f.path, tag: f.machine || (f.where === "home" ? "home" : ""),
+    return { label: basename(f.path), detail: tilde(dirname(local)), hl: terms, ficon: f.path, tag: f.machine || (f.where === "home" || f.where === "place" ? f.where : ""),
              key: f.time ? ago(f.time) : "", run: () => openFile(f.path, { side }), alt: () => openFile(f.path, { pinned: true, side }),
              menu: where => fileMenu(f.path, where) };
   });
@@ -231,7 +231,8 @@ async function noteSearch(text, signal, side) {
 function openFinder(start, { side = false, opener } = {}) {
   opener = opener || (side ? "MC:KeyO" : "M:KeyO");
   if (modal && modal.kind === "finder" && modal.opener === opener) { closeModal(); return; }
-  if (start == null) start = S.file && isNote(S.file) ? "Notes" : S.file ? "Files & Folders" : "Sessions";  // starts on Files & Folders in a file tab, on Notes in a note
+  if (start == null) start = S.file && isNote(S.file) ? "Notes" : S.file ? "Files & Folders" : "Sessions";
+  api("GET", "/api/findfiles?warm=1").catch(() => {});  // (All Files' folders listed ahead, here and on the other machines)  // starts on Files & Folders in a file tab, on Notes in a note
   finder({ opener, start, lead: q => urlLead(q, side), hint: `Filter, or type a URL or path to open${side ? " beside" : ""}`, tabs: [
     { name: "Sessions", empty: "No sessions. ⌘N starts one.", items: async () => {
       const all = (await api("GET", "/api/sessions?closed=1")).sessions;
@@ -241,7 +242,7 @@ function openFinder(start, { side = false, opener } = {}) {
       return [...groups, ...open.map(s => sessionItem(s, { side })), ...closed.map(s => sessionItem(s, { side }))];  // (groups first: switched often)
     } },
     { name: "Files & Folders", empty: "No session folders: open a session (All Files also looks in the homes).", items: () => fileItems(side) },
-    { name: "All Files", empty: "Type to search file names in every session's folder and in the home folder, on this Mac and on the machines it reaches.",
+    { name: "All Files", empty: "Type to search file names in every open session's folder and in your Places (Files → Add a folder…), on this Mac and on the machines it reaches.",
       search: t => allFileItems(t, side) },
     { name: "Notes", empty: S.vault ? "No notes yet: ⌘⇧D opens this week's." : "No vault: Settings → Notes.", items: () => noteItems(side), live: (t, signal) => noteSearch(t, signal, side) },
     { name: "History", empty: "Type to search every session's requests and answers, and the notes.", search: t => historyItems(t, side) },

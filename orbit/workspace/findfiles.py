@@ -1,11 +1,15 @@
-"""Find files by name everywhere this machine has them in view (⌘O → All Files): every open session's folder and the
-home folder. Every term of the query must be in the file's path below its root (case-insensitive); the ones with
-more terms in their own name come first, then shorter paths, then the newest.
+"""Find files by name where the user works (⌘O → All Files): every open session's folder and the user's Places (the
+folders added to the Files panel, desk/places.py). The home is searched only when it is one of those itself: a whole
+home is slow to look through (on a Linux server with a large home, seconds a query) and mostly not what is wanted.
+Every term of the query must be in the file's path below its root (case-insensitive); the ones with more terms in
+their own name come first, then shorter paths, then the newest.
 
-- A session's folder: its listing as the Files panel has it (files.tree: git's files, or a walk), kept a few seconds.
-- The home: on macOS Spotlight (`mdfind -onlyin HOME -name TERM`, the longest term, then every term checked here),
-  else (and when Spotlight fails) a walk with a time budget that skips hidden folders, ~/Library, the build and
-  dependency folders and the session folders already searched; `truncated` when the budget or the cap cut it.
+- A folder: its listing as the Files panel has it (files.tree: git's files, or a walk). A listing is kept: fresh for
+  TREE_TTL_S, then still answered from for up to TREE_STALE_S while a new one is made beside (a large folder takes
+  seconds to list: a query never waits for it again). warm() lists them ahead (⌘O opening).
+- The home, when it is a root: on macOS Spotlight (`mdfind -onlyin HOME -name TERM`, the longest term, then every
+  term checked here), else (and when Spotlight fails) a walk with a time budget that skips hidden folders, ~/Library,
+  the build and dependency folders and the other roots; `truncated` when the budget or the cap cut it.
 
 The home is ORBIT_FIND_HOME when set (tests: never the real home; Spotlight is not used then), else ~.
 """
@@ -27,8 +31,10 @@ WALK_BUDGET_S = 1.5
 WALK_FILES = 400_000  # files looked at in the home, at most
 MATCH_CAP = 5000  # matches kept before ranking (more: truncated)
 TREE_TTL_S = 8.0
+TREE_STALE_S = 600.0
 HOME_SKIP = {"Library", "Applications", "Pictures", "Music", "Movies"}  # the home's own (top level only)
 _TREES: dict[str, tuple[float, dict]] = {}
+_LISTING: set[str] = set()  # folders being listed now (one listing at a time each)
 _LOCK = threading.Lock()
 
 
@@ -51,13 +57,38 @@ def _tree(root: str) -> dict | None:
         c = _TREES.get(root)
         if c and now - c[0] < TREE_TTL_S:
             return c[1]
+        if c and now - c[0] < TREE_STALE_S:  # (answered from the one kept; a new one made beside)
+            if root not in _LISTING:
+                _LISTING.add(root)
+                threading.Thread(target=_list, args=(root,), daemon=True).start()
+            return c[1]
+    return _list(root)
+
+
+def _list(root: str) -> dict | None:
     try:
         t = files.tree(root)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
-        return None
+        t = None
     with _LOCK:
-        _TREES[root] = (now, t)
+        _LISTING.discard(root)
+        if t is not None:
+            _TREES[root] = (time.time(), t)
     return t
+
+
+def warm(roots: list[str]) -> None:
+    """List the folders not kept fresh, beside (⌘O opening: the first query does not wait for them)."""
+    home = os.path.realpath(home_root())
+    for r in outermost(roots):
+        if r == home:
+            continue
+        with _LOCK:
+            c = _TREES.get(r)
+            if (c and time.time() - c[0] < TREE_TTL_S) or r in _LISTING:
+                continue
+            _LISTING.add(r)
+        threading.Thread(target=_list, args=(r,), daemon=True).start()
 
 
 def outermost(roots: list[str]) -> list[str]:
@@ -124,35 +155,39 @@ def _home_hits(home: str, terms: list[str], skip_roots: list[str]) -> tuple[list
     return found, truncated
 
 
-def find(q: str, roots: list[str], limit: int = LIMIT, home: bool = True) -> dict[str, Any]:
-    """{files: [{path, root, rel, where: "session" | "home", time}], truncated}: best first, at most `limit`."""
+def find(q: str, roots: list[str], limit: int = LIMIT, places: list[str] = ()) -> dict[str, Any]:
+    """{files: [{path, root, rel, where: "session" | "place" | "home", time}], truncated}: best first, at most `limit`.
+    roots: the open sessions' folders; places: the user's (a folder inside another is listed with it)."""
     terms = _terms(q)
     if not terms:
         return {"files": [], "truncated": False}
     hits: dict[str, dict] = {}
     truncated = False
-    roots = outermost(roots)
-    for root in roots:
+    sess = {os.path.realpath(r) for r in roots if r}
+    every = outermost(list(roots) + list(places))
+    home = os.path.realpath(home_root())
+    for root in every:
+        if root == home:  # (the home itself: Spotlight, or a walk with a budget)
+            if os.path.isdir(home):
+                paths, cut = _home_hits(home, terms, [r for r in every if r != home])
+                truncated = truncated or cut
+                for p in paths:
+                    hits.setdefault(p, {"path": p, "root": home, "rel": os.path.relpath(p, home), "where": "home"})
+            continue
         t = _tree(root)
         if not t:
             continue
         truncated = truncated or bool(t.get("truncated"))
         base = t.get("root") or root
+        where = "session" if root in sess else "place"
         named = os.path.basename(base.rstrip("/")) + "/"  # (the folder's own name counts: "orbit readme" finds orbit/README.md)
         for rel in t.get("files") or []:
             if _hit(named + rel, terms):
                 p = os.path.join(base, rel)
-                hits.setdefault(p, {"path": p, "root": base, "rel": rel, "where": "session"})
+                hits.setdefault(p, {"path": p, "root": base, "rel": rel, "where": where})
                 if len(hits) >= MATCH_CAP:
                     truncated = True
                     break
-    if home:
-        h = home_root()
-        if os.path.isdir(h):
-            paths, cut = _home_hits(h, terms, roots)
-            truncated = truncated or cut
-            for p in paths:
-                hits.setdefault(p, {"path": p, "root": h, "rel": os.path.relpath(p, h), "where": "home"})
     out = sorted(hits.values(), key=lambda x: _key(x, terms))[:limit * 3]  # (times only for the best few)
     for x in out:
         try:

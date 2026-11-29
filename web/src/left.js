@@ -131,7 +131,7 @@ function revealFolder(root, rel) {
   const near = filesRoots().all.map(f => f.path).filter(p => full === p || full.startsWith(p + "/")).sort((a, b) => b.length - a.length)[0];
   if (near) { root = near; rel = full === near ? "" : full.slice(near.length + 1); }
   else {  // (in no open session's folder now: under Places, as Go to a folder does)
-    if (!FILES.places.includes(full)) { FILES.places.push(full); LS.set("filesPlaces", FILES.places); }
+    if (!FILES.places.includes(full)) setPlaces([...FILES.places, full]);
     root = full; rel = "";
   }
   if (filesRoots().other.some(f => f.path === root) && !FILES.other) { FILES.other = true; LS.set("filesOther", true); }  // (another group's folder)
@@ -445,6 +445,27 @@ function filterPos() { return S.filter ? Math.min(S.filterPos ?? S.filter.length
    first time is open if it is the current one. Follow (the panel's eye) opens the current root at the open file. */
 const FILES = { open: new Set(LS.get("filesOpen", [])), seen: new Set(LS.get("filesSeen", [])), other: LS.get("filesOther", false),
                 places: LS.get("filesPlaces", []), dirs: new Map() };
+/* The places (folders added here) are the server's (orbit/desk/places.py): every screen has the same, and ⌘O → All
+   Files searches them with the sessions' folders. This page's earlier ones (kept only here) go there once. */
+function setPlaces(list) {
+  FILES.places = list; LS.set("filesPlaces", list);
+  if (!EMBED) api("POST", "/api/places", { places: list }).catch(e => toast(e.message));
+}
+function applyPlaces(list) {
+  if (!Array.isArray(list)) return;
+  FILES.places = list; LS.set("filesPlaces", list);
+  if (S.left.tab === "files") renderLeft();
+}
+async function loadPlaces() {
+  if (EMBED) return;
+  try {
+    const d = await api("GET", "/api/places");
+    const mine = LS.get("filesPlaces", []);
+    if (!d.places.length && mine.length && !LS.get("placesMoved", false)) { LS.set("placesMoved", true); setPlaces(mine); return; }
+    LS.set("placesMoved", true);
+    applyPlaces(d.places);
+  } catch {}
+}
 function setRootOpen(root, on) {
   if (on === FILES.open.has(root)) return;
   on ? FILES.open.add(root) : FILES.open.delete(root);
@@ -564,7 +585,7 @@ function renderFilesRoots() {
     const kc = r.k === S.pcursor ? " kc" : "", guides = '<span class="ig"></span>'.repeat(r.depth || 0);
     if (r.kind === "fsec") return `<div class="prow fsec${kc}${r.fold ? " fold" : ""}${r.fold && !r.open ? " shut" : ""}" data-k="${esc(r.k)}"><span class="nm">${esc(r.name)}</span>` +
       `${r.fold ? `<span class="fold">${I("chev", 10)}</span>` : ""}${r.n != null ? `<span class="cnt">${r.n}</span>` : ""}</div>`;
-    if (r.kind === "goto") return `<div class="prow ft fgoto${kc}" data-k="goto"><span class="tw"></span><span class="ic">${I("plus", 12)}</span><span class="nm">Go to a folder…</span></div>`;
+    if (r.kind === "goto") return `<div class="prow ft fgoto${kc}" data-k="goto"><span class="tw"></span><span class="ic">${I("plus", 12)}</span><span class="nm">Add a folder…</span></div>`;
     if (r.kind === "note") return `<div class="prow ft fnote" data-k="${esc(r.k)}">${guides}<span class="tw"></span><span class="nm">${esc(r.text)}</span></div>`;
     if (r.kind === "root") {
       const t = r.place ? null : S.trees.get(r.root);
@@ -595,13 +616,21 @@ function toggleRoot(r, open) {
   if (want && r.kind === "root" && !r.place) refreshTree(r.root);
   renderLeft();
 }
+/* Completion for a place: this machine's folders, or another's (/@NAME/…: asked there, written /@NAME/…). */
+async function placeDirs(q) {
+  const m = /^\/@([^/]+)(\/.*)?$/.exec(q);
+  if (!m) return (await api("GET", "/api/complete-dir?q=" + encodeURIComponent(q))).dirs;
+  const d = await api("GET", `/api/remote/${encodeURIComponent(m[1])}/api/complete-dir?q=` + encodeURIComponent(m[2] || "/"));
+  return d.dirs.map(x => `/@${m[1]}` + (x.startsWith("/") ? x : "/" + x));
+}
 async function gotoFolder() {
-  const v = await dialog({ title: "Go to a folder", ok: "Add to Places", fields: [{ key: "p", label: "Folder (~/…, /…, or /@machine/…)", value: "~/" }],
+  const v = await dialog({ title: "Add a folder to Places", ok: "Add to Places", fields: [{ key: "p", label: "Folder (~/…, /…, or /@machine/…): shown here, and searched by ⌘O → All Files", value: "~/",
+    complete: placeDirs, pick: true, pickPrompt: "A folder for Places" }],
     validate: v => v.p.trim() ? null : "Which folder?" });
   if (!v) return;
   const p = v.p.trim().replace(/(.)\/+$/, "$1");
   try { await api("GET", "/api/dirlist?path=" + encodeURIComponent(p)); } catch (e) { toast(e.message); return; }
-  if (!FILES.places.includes(p)) { FILES.places.push(p); LS.set("filesPlaces", FILES.places); }
+  if (!FILES.places.includes(p)) setPlaces([...FILES.places, p]);
   setRootOpen(p, true); S.pcursor = "r:" + p; renderLeft();
 }
 function renderFilesPanel() {
@@ -805,7 +834,7 @@ function folderMenu(dir, where, rootRow = null, treeRoot = null) {
     here ? { label: "Open in Terminal", run: () => api("POST", "/api/open-external", { path: real, how: "terminal" }).then(r => toast(`Opened in ${r.app}`)).catch(e => toast(e.message)) } : null,
     { sep: true },
     { label: "Refresh", run: () => lazy ? loadDir(dir, true) : refreshTree(top, true) },
-    rootRow && rootRow.added ? { label: "Remove from Places", run: () => { FILES.places = FILES.places.filter(p => p !== dir); LS.set("filesPlaces", FILES.places); renderLeft(); } } : null,
+    rootRow && rootRow.added ? { label: "Remove from Places", run: () => { setPlaces(FILES.places.filter(p => p !== dir)); renderLeft(); } } : null,
     { sep: true },
     { label: "Copy path", run: () => copyText(real) },
     top && real.startsWith(top + "/") ? { label: "Copy relative path", run: () => copyText(relTo(top, real)) } : null,
@@ -1053,7 +1082,7 @@ plist.addEventListener("contextmenu", e => {
   if (el) { S.pcursor = el.dataset.k; renderLeft(); rowMenu(prow(), at); }
   else if (S.left.tab.startsWith("p:")) return;
   else if (S.left.tab === "misc") menu([{ label: "New schedule…", run: () => scheduleDialog() }, { label: "Settings…", key: "⌘,", run: settingsDialog }], at);
-  else if (S.left.tab === "files") menu([{ label: "Go to a folder…", run: gotoFolder }, ctxRoot() ? { label: "Refresh", run: () => refreshTree(ctxRoot(), true) } : null].filter(Boolean), at);
+  else if (S.left.tab === "files") menu([{ label: "Add a folder to Places…", run: gotoFolder }, ctxRoot() ? { label: "Refresh", run: () => refreshTree(ctxRoot(), true) } : null].filter(Boolean), at);
   else if (S.left.tab !== "sessions" && panelRoot()) folderMenu(panelRoot(), at);  // empty space = the folder's menu
   else if (S.groups.length) groupMenu(S.group, at);
 });

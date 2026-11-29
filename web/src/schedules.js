@@ -58,7 +58,7 @@ async function scheduleDialog(it = null, preset = {}) {
       { key: "text", label: "Ask the agent", value: it ? it.text : preset.text || "", placeholder: "Check last night's CI runs and summarize the failures" },
       { key: "target", label: "Session", type: "dropdown", value: target, options: targets },
       { key: "cwd", label: "Folder", value: it && it.cwd ? tilde(it.cwd) + "/" : cur() ? tilde(cur().cwd) + "/" : "~/",
-        complete: q => api("GET", "/api/complete-dir?q=" + encodeURIComponent(q)).then(d => d.dirs) },
+        complete: q => api("GET", "/api/complete-dir?q=" + encodeURIComponent(q)).then(d => d.dirs), pick: true, pickPrompt: "The folder it runs in" },
       { key: "name", label: "Name (optional)", value: it ? it.name : preset.name || "", placeholder: "the request's first words" },
       { key: "check", label: "Watch (optional): a command run at each time with no agent; each new line it prints wakes the agent with it", value: it ? it.check || "" : "", placeholder: "gh pr list --json number,title --jq '.[] | {id: .number, title}'" },
       { key: "max", label: "At most this many runs a day", value: String(it && it.max ? it.max : 24) },

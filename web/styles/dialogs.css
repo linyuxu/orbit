@@ -38,6 +38,10 @@
 .field .ddbtn { position:absolute; right:4px; bottom:4px; width:24px; height:22px; border:0; background:none; border-radius:4px; display:grid; place-items:center; cursor:default; }
 .field .ddbtn:hover { background:var(--btn-hover); }
 .field.combo input { padding-right:30px; }
+/* a folder field's folder button (modal.js pickButton): at the right, before a recent list's caret */
+.field.pick input { padding-right:32px; }
+.field.pick.combo input { padding-right:58px; }
+.field.pick.combo .pickbtn { right:30px; }
 .dd:focus-visible { border-color:var(--accent); outline:none; }
 /* Menus, after Chrome's on macOS: a translucent, blurred sheet (10px corners, a fine edge, a soft shadow), 24px rows
    of 13px text set 16px in, separators inset to the text; the row under the pointer or the keys a quiet grey. */

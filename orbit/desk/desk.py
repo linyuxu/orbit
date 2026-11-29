@@ -25,6 +25,7 @@ from orbit.desk.handoff import Handoff
 from orbit.desk.meetings import Meetings
 from orbit.desk.requests import Requests
 from orbit.desk.layout import Layout
+from orbit.desk.places import Places
 from orbit.desk.sides import Sides
 from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, MODES, OPEN_IN, SETTINGS, Session
 from orbit.drivers.base import session_link
@@ -55,7 +56,7 @@ def hand_over_text(src: Session) -> str:
     ])
 
 
-class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Meetings, Handoff):
+class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff):
     def __init__(self, state_dir: Path):
         self.state_dir = state_dir
         self.state_dir.mkdir(parents=True, exist_ok=True)

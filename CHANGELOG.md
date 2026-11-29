@@ -23,6 +23,14 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- Every folder field (New session, Add a folder to Places, a schedule's) has a folder button: the system's folder
+  picker (POST /api/choose-folder: macOS's, on the server's Mac, so shown where the page is on it: the app, or a
+  browser there). Add a folder to Places completes as typed, another machine's folders too (/@NAME/…).
+- ⌘O → All Files searches every open session's folder and your Places, no longer the whole home (on a server with a
+  large home that cost seconds a query, and the walk was cut short anyway); the home is searched when it is itself a
+  session's folder or a place. Places (Files → Add a folder…) are the server's now, the same on every screen (a page's
+  earlier ones move there once); another machine's (/@NAME/…) are searched there. A folder's listing is kept and
+  refreshed beside, and listed ahead when ⌘O opens, so a query does not wait for a large folder. GET/POST /api/places.
 - ⌘L quotes the selection (in a code or Markdown file, an answer, a side tab: as the ❝ Quote button does, so a file's
   goes to the session beside it); with nothing selected it still scrolls to the latest answer.
 - A URL or a path typed in ⌘O or ⌘⌃O opens as a main tab or beside (⌘⌃O: beside first); a site also in the browser.

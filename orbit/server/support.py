@@ -95,6 +95,27 @@ def complete_dir(q: str) -> list[str]:
 
 
 
+def choose_folder(prompt: str = "", start: str = "") -> dict:
+    """The system's folder picker on this Mac (a folder field's 📁: the page is on this machine): {"path"}, or
+    {"path": None} when cancelled; ValueError elsewhere. Blocks until the user picks (at most 10 minutes)."""
+    if sys.platform != "darwin":
+        raise ValueError("the system's folder picker is macOS's: type the path")
+    q = lambda t: '"' + str(t).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    cmd = f"POSIX path of (choose folder with prompt {q(prompt or 'Choose a folder')}"
+    d = os.path.expanduser(start or "")
+    if d and os.path.isdir(d):
+        cmd += f" default location (POSIX file {q(d)})"
+    cmd += ")"
+    try:
+        r = subprocess.run(["osascript", "-e", "activate", "-e", cmd], capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return {"path": None}
+    if r.returncode != 0:  # (-128: cancelled)
+        return {"path": None}
+    path = r.stdout.strip()
+    return {"path": path.rstrip("/") or "/" if path else None}
+
+
 class Server(ThreadingHTTPServer):
     request_queue_size = 128  # the listen backlog: 5 by default, and a browser opening a page connects for more at once (resets)
 

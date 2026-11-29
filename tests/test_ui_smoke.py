@@ -749,7 +749,26 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.is_visible("#sideweb"), name)
             page.evaluate("closeAllSides()")
 
-    def test_all_files_finds_other_folders_and_the_home(self):
+    def test_folder_fields_complete_and_pick(self):
+        """A folder field (Add a folder to Places, New session, a schedule's) completes as typed, and its folder button
+        opens the system's picker (the server's, on this Mac: replaced here) and takes the folder it gives, ~ for the
+        home; New session's on another machine says to type it."""
+        picked = os.path.join(os.path.expanduser("~"), "picked", "here")
+        for name, page in self.each():
+            page.route("**/api/choose-folder", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"path": picked})))
+            self.open(page)
+            page.evaluate("gotoFolder(); 0"); page.wait_for_selector(".dialog .field input")
+            page.fill(".dialog .field input", self.work[:-1]); page.wait_for_timeout(500)
+            self.assertIn(self.work + "/", page.inner_text("body"), name)  # (its completion)
+            page.click(".dialog .pickbtn"); page.wait_for_timeout(300)
+            self.assertEqual(page.input_value(".dialog .field input"), "~/picked/here", name)
+            page.keyboard.press("Escape"); page.keyboard.press("Escape"); page.wait_for_timeout(200)
+            page.evaluate("newSession(); 0"); page.wait_for_selector(".dialog .field.pick .pickbtn")
+            page.click(".dialog .field.pick .pickbtn"); page.wait_for_timeout(300)
+            self.assertEqual(page.input_value(".dialog .field.pick input"), "~/picked/here", name)
+            page.keyboard.press("Escape"); page.keyboard.press("Escape")
+
+    def test_all_files_finds_other_folders_and_the_places(self):
         from orbit.workspace import findfiles
         home = Path(self.tmp.name) / "findhome"
         (home / "papers").mkdir(parents=True, exist_ok=True)
@@ -778,13 +797,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual(page.evaluate("S.file"), os.path.realpath(other / "src" / "other_feature.py"))
                 page.evaluate("openFinder('All Files')")
                 page.wait_for_selector(".finder .fq")
-                page.fill(".finder .fq", "home_only")  # (the home)
+                page.fill(".finder .fq", "home_only")  # (the home: not searched)
+                page.wait_for_timeout(900)
+                self.assertEqual(page.eval_on_selector_all(".finder .flist .frow .fl", "es => es.length"), 0, name)
+                page.press(".finder .fq", "Escape")
+                page.evaluate(f"setPlaces([{json.dumps(str(home / 'papers'))}])"); page.wait_for_timeout(300)  # (a place: searched)
+                page.evaluate("openFinder('All Files')")
+                page.wait_for_selector(".finder .fq")
+                page.fill(".finder .fq", "home_only")
                 page.wait_for_timeout(900)
                 self.assertEqual(page.inner_text(".finder .flist .frow .fl"), "home_only_draft.txt")
-                self.assertIn("home", page.inner_text(".finder .flist .frow .tag"))
+                self.assertIn("place", page.inner_text(".finder .flist .frow .tag"))
                 page.press(".finder .fq", "Enter")
                 page.wait_for_timeout(800)
-                self.assertEqual(page.evaluate("S.file"), str(home / "papers" / "home_only_draft.txt"))
+                self.assertEqual(page.evaluate("S.file"), os.path.realpath(home / "papers" / "home_only_draft.txt"))
                 page.evaluate("BINDINGS.get('MS:KeyF')()")  # (⌘⇧F: still History)
                 page.wait_for_selector(".finder .ptab.cur")
                 self.assertEqual(page.inner_text(".finder .ptab.cur"), "History")
@@ -795,6 +821,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_selector(".finder .ptab.cur")
                 self.assertEqual(page.inner_text(".finder .ptab.cur"), "Notes")
                 page.press(".finder .fq", "Escape")
+                page.evaluate("setPlaces([])")
         finally:
             os.environ.pop(findfiles.HOME_ENV, None)
 

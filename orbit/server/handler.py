@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler
@@ -27,7 +28,7 @@ from orbit.machines import federation, https, remote
 from orbit.server.forward import FILE_ROUTES, Forward
 from orbit.server.streams import Streams
 from orbit.server.watch import Watch
-from orbit.server.support import UPLOAD_MAX, USAGE, append_log, complete_dir, font_families, save_upload
+from orbit.server.support import UPLOAD_MAX, USAGE, append_log, choose_folder, complete_dir, font_families, save_upload
 from orbit.services import schedule
 from orbit.services.shell import open_terminal_app
 from orbit.workspace import files, findfiles, notes, skills
@@ -970,18 +971,32 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(files.read(q.get("path", "")))
             if p == "/api/dirlist":
                 return self._json(files.dirlist(q.get("path", "")))
-            if p == "/api/findfiles":  # ⌘O → All Files: file names in every open session's folder and the home, here
-                # and (unless ?local=1: another server asking) on every machine this one reaches, their paths /@NAME/…
+            if p == "/api/findfiles":  # ⌘O → All Files: file names in every open session's folder and the Places, here
+                # and (unless ?local=1: another server asking, with ?places= its Places here) on every machine this one
+                # reaches, their paths /@NAME/…. ?warm=1: list those folders ahead, beside (⌘O opening), nothing found.
                 text = q.get("q", "").strip()[:200]
                 n = max(1, min(500, int(q.get("limit", str(findfiles.LIMIT)))))
                 roots = [s.cwd for s in list(self.desk.sessions.values()) if not s.closed and not s.fleet]
-                found = findfiles.find(text, roots, n)
+                try:
+                    asked = json.loads(q.get("places") or "[]")
+                except ValueError:
+                    asked = []
+                places = self.desk.local_places() + [os.path.expanduser(x) for x in asked[:100] if isinstance(x, str) and x.startswith(("/", "~"))]
+                remote_ok = self.desk.federation and q.get("local") != "1"
+                if q.get("warm") == "1":
+                    findfiles.warm(roots + places)
+                    if remote_ok:
+                        threading.Thread(target=self.desk.federation.find_files, args=("", n, self.desk.remote_places(), True), daemon=True).start()
+                    return self._json({"files": [], "truncated": False, "unreachable": []})
+                found = findfiles.find(text, roots, n, places)
                 found["unreachable"] = []
-                if self.desk.federation and q.get("local") != "1" and text:
-                    theirs, down = self.desk.federation.find_files(text, n)
+                if remote_ok and text:
+                    theirs, down = self.desk.federation.find_files(text, n, self.desk.remote_places())
                     found["files"] = findfiles.rank(found["files"] + theirs, text)[:n]
                     found["unreachable"] = down
                 return self._json(found)
+            if p == "/api/places":  # the folders added to the Files panel (desk/places.py)
+                return self._json({"places": self.desk.places()})
             if p == "/api/search":
                 text = q.get("q", "")
                 terms = [t.lower() for t in text.split()]
@@ -1117,6 +1132,16 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 line = b.get("line")
                 return self._json(self.desk.open_for_user(str(b.get("path", "")), int(line) if line else None,
                                                           bool(b.get("side")), str(b.get("by", ""))))
+            if p == "/api/choose-folder":  # {"prompt", "start"}: the system's folder picker, on this Mac (a page here)
+                try:
+                    return self._json(choose_folder(str(b.get("prompt", ""))[:200], str(b.get("start", ""))[:1000]))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+            if p == "/api/places":  # {"places": [...]}: the whole list, as a page has it now
+                try:
+                    return self._json({"places": self.desk.set_places(b.get("places"))})
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if p == "/api/layout":  # {"layout", "base"}: the tabs as a page arranged them; 409 + the current one if behind
                 from orbit.desk.layout import Stale
                 try:

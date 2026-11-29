@@ -59,7 +59,8 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
           if (!opts.some(o => o.value === harnessNow)) { harnessNow = opts[0].value; ctls.model.setOptions(modelsFor(harnessNow), ""); ctls.effort.setOptions(effortsFor(harnessNow), ""); }
           ctls.harness.setOptions(opts, harnessNow);
         } }] : []),
-      { key: "cwd", label: "Folder", value: preset.cwd || defaultFolder(machine), recent, complete: completeDir },
+      { key: "cwd", label: "Folder", value: preset.cwd || defaultFolder(machine), recent, complete: completeDir,
+        pick: () => machine ? `The picker shows this Mac's folders: type the folder on ${machine}` : null, pickPrompt: "The session's folder" },
       { key: "harness", label: "Harness", type: "dropdown", value: harness, options: harnessOpts(machine),
         onChange: h => { harnessNow = h; ctls.model.setOptions(modelsFor(h), ""); ctls.effort.setOptions(effortsFor(h), ""); ctls.mode.setOptions(modeOptions(h), ctls.mode.get()); } },
       { key: "model", label: "Model", type: "dropdown", value: src ? (src.model || "") : harness === last.harness ? last.model : "", options: modelsFor(harness) },
@@ -253,7 +254,7 @@ if (EMBED) addEventListener("resize", fitEmbed);
 const SHORTCUTS = [
   ["Sessions and tabs", [
     ["⌘N", "New session (folder, model, permissions, group, name)", "M:KeyN", () => newSession()],
-    ["⌘O", "Open: finder with Sessions · Files & Folders (a folder: the Files panel on it) · All Files (every session's folder and the home folders) · Notes · History (starts on Files in a file tab, on Notes in a note; ⌘⏎ opens pinned)", "M:KeyO", () => openFinder()],
+    ["⌘O", "Open: finder with Sessions · Files & Folders (a folder: the Files panel on it) · All Files (every open session's folder and your Places, on every machine) · Notes · History (starts on Files in a file tab, on Notes in a note; ⌘⏎ opens pinned)", "M:KeyO", () => openFinder()],
     ["⌘⌃O", "Open into the side tab", "MC:KeyO", () => openFinder(null, { side: true })],
     ["⌘R", "Recent: sessions (with their last answer) and files, open or closed (in the Groups panel: rename the row: a group, a session, a file tab's file)", "M:KeyR", openRecent],
     ["⌘W", "Close what has the keyboard: the side tab, else the file tab, else the session tab", "M:KeyW", closeWhatHasKeyboard],

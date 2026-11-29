@@ -76,6 +76,7 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
         wrap.appendChild(inp);
         ctl[f.key] = { get: () => inp.value, focusEl: inp, isOpen: () => false };
         if (f.complete) ctl[f.key] = completer(wrap, inp, f.complete, f.recent);
+        if (f.pick && canPickFolder()) pickButton(wrap, inp, f);
       }
       fbox.appendChild(wrap);
     }
@@ -239,6 +240,29 @@ function listPopup({ items, anchor, at, side, sel = 0, onPick, onSel, onClose, a
       return true;
     },
   };
+}
+/* A folder field's folder button (a field's `pick`: true, or a function giving why not now, e.g. another machine's
+   folder): the system's folder picker, which the server shows on its Mac (/api/choose-folder), so only where the page
+   is on that Mac too (the app, or a browser there); the field gets the folder, ~ for the home. */
+const canPickFolder = () => document.body.classList.contains("app") || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+async function pickFolder(start, prompt) {
+  try { const d = await api("POST", "/api/choose-folder", { start, prompt }); return d.path ? tilde(d.path) : null; }
+  catch (e) { toast(e.message); return null; }
+}
+function pickButton(wrap, inp, f) {
+  wrap.classList.add("pick");
+  const b = document.createElement("button"); b.type = "button"; b.className = "ddbtn pickbtn"; b.tabIndex = -1;
+  b.title = "Choose a folder… (the system's picker)"; b.innerHTML = I("folder", 13);
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("click", async e => {
+    e.preventDefault();
+    const why = typeof f.pick === "function" ? f.pick() : null;
+    if (why) { toast(why); return; }
+    const p = await pickFolder(inp.value.trim(), f.pickPrompt || "Choose a folder");
+    if (p) { inp.value = p; inp.setSelectionRange(p.length, p.length); }
+    inp.focus();
+  });
+  wrap.appendChild(b);
 }
 function menu(items, where, kind = "menu") {
   const prev = document.activeElement;

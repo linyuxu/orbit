@@ -500,9 +500,11 @@ class Federation:
         with cf.ThreadPoolExecutor(len(names)) as ex:
             return [x for xs in ex.map(one, names) for x in xs]
 
-    def find_files(self, q: str, limit: int) -> tuple[list[dict], list[str]]:
-        """Every other machine's files named so (⌘O → All Files: their sessions' folders and home), at once, their
-        paths written /@NAME/…; (files, the machines that did not answer)."""
+    def find_files(self, q: str, limit: int, places: dict[str, list[str]] | None = None,
+                   warm: bool = False) -> tuple[list[dict], list[str]]:
+        """Every other machine's files named so (⌘O → All Files: their sessions' folders, and the Places here that are
+        theirs), at once, their paths written /@NAME/…; (files, the machines that did not answer). warm: only have
+        them list their folders ahead."""
         import concurrent.futures as cf
         from urllib.parse import quote
         names = sorted(remote.load(self.state))
@@ -510,7 +512,9 @@ class Federation:
             return [], []
 
         def one(name: str) -> list[dict] | None:
-            code, r = self.call(name, "GET", f"/api/findfiles?q={quote(q)}&limit={limit}&local=1", timeout=8, rewrite=False)
+            mine = (places or {}).get(name)
+            extra = (f"&places={quote(json.dumps(mine))}" if mine else "") + ("&warm=1" if warm else "")
+            code, r = self.call(name, "GET", f"/api/findfiles?q={quote(q)}&limit={limit}&local=1{extra}", timeout=8, rewrite=False)
             if code != 200 or not isinstance(r, dict):
                 return None
             return [{**x, "machine": name, "path": ours(name, str(x.get("path", ""))), "root": ours(name, str(x.get("root", "")))}
