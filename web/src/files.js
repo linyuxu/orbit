@@ -52,6 +52,7 @@ async function closeFile(path) {
   if (i >= 0) ft.splice(i, 1);
   disposeEditor(path);
   if (isPluginTab(path)) dropPluginTabFrame(path);
+  if (isWebTab(path)) dropWebFrame(path);
   closeAllSides("f:" + path);
   S.closedFiles = [{ path, t: Date.now() / 1000, gid: S.group }, ...S.closedFiles.filter(f => f.path !== path)].slice(0, 30);
   if (S.file === path) {

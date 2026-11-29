@@ -23,8 +23,11 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
-- ⌘O and ⌘⌃O say they open a typed web address or path ("Filter, or type a URL or path to open"); a file:// URL
-  opens its file. The tab strip's + : a click starts a session (⌘N), a right-click (a long press on a tablet) offers
+- A URL or a path typed in ⌘O or ⌘⌃O opens as a main tab or beside (⌘⌃O: beside first); a site also in the browser.
+  A site as a main tab (web/src/webtab.js) has a side tab's bar (Reload, Copy link, Open beside, Open in browser) and
+  keeps its page while the tab is open; a site beside can move to a main tab. A path is absolute, ~/…, ./… ../… (from
+  the session's folder) or a file:// URL, with :line if wanted; a folder shows in the Files panel. The field says so
+  ("Filter, or type a URL or path to open"). The tab strip's + : a click starts a session (⌘N), a right-click (a long press on a tablet) offers
   that or Open a URL or path… (⌘O).
 - Themes (Settings → Appearance → Theme): Default, or a cat's, named after your cat once you give its name there
   (per device, like the rest of Appearance). Its colours are a golden cat's (a near-white page, its fur's orange where

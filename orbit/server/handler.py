@@ -844,6 +844,13 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json({"error": "no such session or request"}, 404)
         if p == "/api/resolve":  # a file an answer names → its absolute path (or null)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if q.get("dirs"):  # (a path typed in ⌘O: a folder too; ~ and ./ ../ from the folder given)
+                ref, cwd = q.get("ref", "").strip(), q.get("cwd", "")
+                d = Path(os.path.expanduser(ref)) if ref else None
+                if d is not None and not d.is_absolute() and cwd:
+                    d = Path(os.path.expanduser(cwd)) / d
+                if d is not None and d.is_absolute() and d.is_dir():
+                    return self._json({"path": os.path.realpath(d), "dir": True, "root": None})
             hit = files.resolve(q.get("ref", ""), q.get("cwd", ""))
             root = files.git_root(Path(hit)) if hit else None
             return self._json({"path": hit, "root": str(root) if root else None})

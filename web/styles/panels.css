@@ -264,12 +264,12 @@ body.dragsort, body.dragsort * { cursor:grabbing !important; -webkit-user-select
 #statusbar .callpill + .seg { padding-left:0; }
 #statusbar .callpill + .seg::before { display:none; }
 /* a site in a side tab (side.js renderSideWeb): where it is, its note, Reload, Copy link, Open in the browser */
-#sideweb { display:flex; align-items:center; gap:4px; height:28px; padding:0 6px 0 10px; border-bottom:1px solid var(--line); background:var(--surface); flex:none;
+#sideweb, #webbar { display:flex; align-items:center; gap:4px; height:28px; padding:0 6px 0 10px; border-bottom:1px solid var(--line); background:var(--surface); flex:none;
   font-size:calc(11.5px * var(--ui-k)); color:var(--ink-2); }
-#sideweb[hidden] { display:none; }
-#sideweb .sw-host { font-weight:calc(600 + var(--wd)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-#sideweb .sw-note { color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
-#sideweb .btn { height:20px; }
+#sideweb[hidden], #webbar[hidden] { display:none; }
+#sideweb .sw-host, #webbar .sw-host { font-weight:calc(600 + var(--wd)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+#sideweb .sw-note, #webbar .sw-note { color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
+#sideweb .btn, #webbar .btn { height:20px; }
 /* the Files tab's roots (left.js filesTabRows): a section head (the group in front, Other groups (folds), Places),
    each root (a session folder, a home, an added place) a bold row with where it is, its machine, its branch */
 .prow.fsec { height:calc(var(--row) - 6px); margin-top:8px; padding-left:8px; gap:6px; font-size:calc(11px * var(--ui-k)); font-weight:calc(600 + var(--wd));
@@ -297,3 +297,10 @@ body.dragsort, body.dragsort * { cursor:grabbing !important; -webkit-user-select
 .prow.ft.msel { background:color-mix(in srgb, var(--focus) 13%, transparent); }
 .prow.ft.msel .nm { color:var(--ink); }
 .dragghost { position:fixed; top:-100px; left:0; padding:4px 10px; border-radius:6px; background:var(--focus); color:#fff; font:600 12px/1.4 var(--font); }
+
+/* A site as a main tab (webtab.js): its bar (as a side tab's), its frame */
+#webtab { flex:1; min-height:0; display:flex; flex-direction:column; background:var(--bg); }
+#webtab[hidden] { display:none; }
+#webframes { flex:1; min-height:0; display:flex; flex-direction:column; }
+#webframes iframe { flex:1; width:100%; border:0; background:#fff; }
+#webframes iframe[hidden] { display:none; }
