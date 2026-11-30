@@ -839,6 +839,43 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate("document.querySelectorAll('#sideframes iframe:not([hidden])').length"), 0, name)
             page.evaluate("closeAllSides()")
 
+    def test_a_site_in_the_app_is_a_webview_of_its_own(self):
+        """In the app a site beside is not a frame but a webview the app lays over the page's place for it (nativeweb.js,
+        app/src/browser.rs): the page asks it open there (its rect), hides it while a menu is over it, moves it back,
+        sends Back, and says where the site went and its title. (The app's bridge is replaced here.)"""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 1400, "height": 860})
+            asks = []
+            def shell(r, *_):
+                from urllib.parse import urlparse, parse_qs
+                u = urlparse(r.request.url)
+                asks.append((u.path.replace("/browser-", ""), {k: v[0] for k, v in parse_qs(u.query).items()}))
+                r.abort()
+            ctx.route("http://orbit-shell.invalid/**", shell)
+            ctx.add_init_script("window.__ORBIT_APP__ = true")
+            try:
+                page = ctx.new_page()
+                self.open(page)
+                page.evaluate("closeAllSides(); openSide({kind: 'web', url: 'https://www.google.com', title: 'Google'}, {focus: false})")
+                page.wait_for_timeout(700)
+                self.assertEqual(page.evaluate("document.querySelectorAll('#sideframes iframe:not([hidden])').length"), 0, name)
+                r = page.evaluate("(() => { const b = document.querySelector('#sideframes .nativeweb').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()")
+                op, q = asks[-1]
+                self.assertEqual((op, q["url"], [int(q[k]) for k in "xywh"]), ("open", "https://www.google.com", r), name)
+                sid = q["id"]
+                page.evaluate(f"deskBrowser({{id: {json.dumps(sid)}, url: 'https://www.google.com/search?q=x', title: 'x - Google Search', loading: false}})")
+                self.assertIn("x - Google Search", page.inner_text("#sideweb"), name)
+                n = len(asks)
+                page.evaluate("menu([{label: 'x', run: () => {}}], {at: {x: %d, y: %d}})" % (r[0] + 40, r[1] + 40)); page.wait_for_timeout(500)
+                self.assertEqual([a[0] for a in asks[n:]], ["hide"], name)
+                page.keyboard.press("Escape"); page.wait_for_timeout(500)
+                self.assertEqual(asks[-1][0], "bounds", name)
+                page.click("#sideweb [data-sw=back]"); page.wait_for_timeout(200)
+                self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
+                page.evaluate("closeAllSides()")
+            finally:
+                ctx.close()
+
     def test_folder_fields_complete_and_pick(self):
         """A folder field (Add a folder to Places, New session, a schedule's) completes as typed, and its folder button
         opens the system's picker (the server's, on this Mac: replaced here) and takes the folder it gives, ~ for the

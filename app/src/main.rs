@@ -16,6 +16,8 @@
 //!   to the page first and gives the menu only what no page took (no `preventDefault`): the page's own handler runs
 //!   them as ever, and they still work while a site in a side tab has the keyboard (another origin: its keys never
 //!   reach Orbit's page).
+//! - A site beside (a web side tab, a web tab) is a webview of its own over the page's place for it (browser.rs): any
+//!   site shows there, Google's too (a frame shows only those that allow it), signed in as in Safari's store here.
 //! - Shows the page's unread count on the Dock icon and remembers the window's frame.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -31,6 +33,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use std::io::Write;
+
+mod browser;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -480,11 +484,17 @@ fn connect(app: &AppHandle, raw: &str) {
 }
 
 /// Navigations to http://orbit-shell.invalid/… are the page's requests to the shell; everything else proceeds.
-fn shell_request(app: &AppHandle, url: &Url) -> bool {
+fn shell_request(app: &AppHandle, win: &str, url: &Url) -> bool {
     if url.host_str() != Some("orbit-shell.invalid") {
         return true;
     }
     let arg = url.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.to_string()).unwrap_or_default();
+    if url.path().starts_with("/browser-") {  // a site beside, in a webview of its own (browser.rs)
+        let (app, win, what) = (app.clone(), win.to_string(), url.path()[9..].to_string());
+        let q: std::collections::HashMap<String, String> = url.query_pairs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        thread::spawn(move || browser::request(&app, &win, &what, &q));  // (add_child waits for the main thread: not on it)
+        return false;
+    }
     match url.path() {
         "/connect" => {
             let app = app.clone();
@@ -644,8 +654,8 @@ fn make_window(app: &AppHandle, label: &str, url: WebviewUrl, frame: Option<(f64
         Some((x, y, w, h)) => win.position(x, y).inner_size(w, h),
         None => win.inner_size(1280.0, 860.0).center(),
     };
-    let nav = app.clone();
-    win = win.on_navigation(move |url| shell_request(&nav, url));
+    let (nav, lbl) = (app.clone(), label.to_string());
+    win = win.on_navigation(move |url| shell_request(&nav, &lbl, url));
     // Tells the page it runs in the app (links go to the system browser via the server). Every frame gets Orbit's keys
     // (web/src/framekeys.js: it acts only in a side tab's page of another origin, whose keys never reach Orbit's page).
     win.initialization_script("window.__ORBIT_APP__ = true;")

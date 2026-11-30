@@ -105,7 +105,9 @@ const ICONS = {
   resend: '<path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v3h3"/>',
   undo: '<path d="M5.5 3L2.5 6l3 3"/><path d="M2.5 6H10a3.5 3.5 0 0 1 0 7H7"/>',
   caret: '<path d="M5 6.5h6L8 10z" fill="currentColor" stroke="none"/>',  // ▾ of a dropdown
-  caretr: '<path d="M6.5 5v6L10 8z" fill="currentColor" stroke="none"/>',  // ▸ of a folded list
+  caretr: '<path d="M6.5 5v6L10 8z" fill="currentColor" stroke="none"/>',
+  back: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',  // a site's Back (nativeweb.js)
+  fwd: '<path d="M6 3.5 10.5 8 6 12.5"/>',  // ▸ of a folded list
   zap: '<path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/>',
   gear: '<circle cx="8" cy="8" r="2.3"/><path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M3.5 12.5l1.3-1.3M11.2 4.8l1.3-1.3"/>',
   keyboard: '<rect x="1.75" y="4" width="12.5" height="8" rx="1.5"/><path d="M4.5 6.6h.01M7 6.6h.01M9.5 6.6h.01M12 6.6h.01M5 9.4h6"/>',

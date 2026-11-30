@@ -23,6 +23,10 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- In the Mac app a site beside or as a tab is a webview of its own (app/src/browser.rs, web/src/nativeweb.js), laid
+  by the app over the page's place for it: any site shows, Google's and sign-in pages too (a frame shows only sites
+  that allow being framed), signed in as the app's store has it. Its bar has Back, Forward, Reload and says the page's
+  title; it hides while a menu or a dialog is over it. In a browser and on the iPad a site stays a frame.
 - PDFs are drawn by PDF.js (web/vendor/pdfjs, Apache-2.0; web/src/pdfview.js) in Orbit's own page: a PDF file, and
   a PDF on the web beside or as a tab (an arXiv paper, a .pdf link: through the server, GET /api/webpdf, only a PDF,
   never sniffed; GET /api/webkind says what an address serves). Its text is selectable: ⌘L / ❝ Quote quote it with

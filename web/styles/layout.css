@@ -120,6 +120,8 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
 #sideframes { flex:1; min-height:0; display:flex; flex-direction:column; }
 #side iframe { flex:1; border:0; width:100%; background:var(--bg); }
 #side iframe[hidden] { display:none; }
+#side .nativeweb, #webframes .nativeweb { flex:1; min-height:0; outline:none; background:var(--bg); }  /* the app's webview lies over it (nativeweb.js) */
+#side .nativeweb[hidden], #webframes .nativeweb[hidden] { display:none; }
 
 /* dragging a tab (drag.js): it follows the pointer, lifted; the others slide aside */
 #tabs { position:relative; }

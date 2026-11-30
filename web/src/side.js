@@ -98,7 +98,12 @@ function sideIcon(spec) {
 function ensureFrame(spec) {
   let fr = FRAMES.get(spec.id);
   const src = sideSrc(spec);
-  if (!fr && spec.kind === "web" && webExternal(spec) && looksPdf(spec.url)) {  // a PDF: drawn here (pdfview.js)
+  if (!fr && spec.kind === "web" && webExternal(spec) && !looksPdf(spec.url) && SITEVIEW.on) {  // the app: a webview of its own
+    fr = nativePlace(spec.id, spec.url); fr.dataset.src = src;  // (nativeweb.js: any site shows, Google's too)
+    swapToPdf(fr, spec.url, true, d => { FRAMES.set(spec.id, d); renderSide(); });  // (a site that serves a PDF)
+    $("#sideframes").appendChild(fr);
+    FRAMES.set(spec.id, fr);
+  } else if (!fr && spec.kind === "web" && webExternal(spec) && looksPdf(spec.url)) {  // a PDF: drawn here (pdfview.js)
     fr = pdfHost(spec.url, true); fr.dataset.src = src;
     fr.addEventListener("focusin", () => { LAST_PANE.side = true; renderSide(); });
     $("#sideframes").appendChild(fr);
@@ -169,8 +174,19 @@ function renderSideWeb(sp) {
   const bar = $("#sideweb"), on = webExternal(sp);
   bar.hidden = !on;
   if (!on) return;
-  let host = sp.url; try { host = new URL(sp.url).host; } catch {}
+  const nv = SITEVIEW.views.get(sp.id);  // (the app: a webview of its own, where it went, its title)
+  const url = nv ? nv.cur : sp.url;
+  let host = url; try { host = new URL(url).host; } catch {}
   const mixed = location.protocol === "https:" && /^http:/i.test(sp.url);  // (an https page frames no http one)
+  if (nv) {
+    const html = `<button class="ibtn sm" data-sw="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-sw="forward" title="Forward">${I("fwd", 12)}</button>` +
+      `<span class="sw-host" title="${esc(url)}">${esc(host)}</span><span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
+      `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
+      `<button class="ibtn sm" data-sw="copy" title="Copy link">${I("copy", 12)}</button>` +
+      `<button class="btn sm quiet" data-sw="open" title="Open in the browser">Open in browser</button>`;
+    if (bar.innerHTML !== html) bar.innerHTML = html;
+    return;
+  }
   const html = `<span class="sw-host" title="${esc(sp.url)}">${esc(host)}</span>` +
     ((FRAMES.get(sp.id) || {}).dataset?.pdf ? `<span class="sw-note">PDF</span>` : mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
     `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
@@ -180,8 +196,10 @@ function renderSideWeb(sp) {
 }
 $("#sideweb").addEventListener("click", e => {
   const b = e.target.closest("[data-sw]"), sp = S.side; if (!b || !webExternal(sp)) return;
-  if (b.dataset.sw === "open") openUrl(sp.url);
-  else if (b.dataset.sw === "copy") copyText(sp.url);
+  const nv = SITEVIEW.views.get(sp.id);
+  if (nv && ["back", "forward", "reload"].includes(b.dataset.sw)) { nativeNav(sp.id, b.dataset.sw); return; }
+  if (b.dataset.sw === "open") openUrl(nv ? nv.cur : sp.url);
+  else if (b.dataset.sw === "copy") copyText(nv ? nv.cur : sp.url);
   else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
 });
 /* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
@@ -219,7 +237,7 @@ async function openTypedPath(q, beside) {
   openFile(d.path, { pinned: true });
   if (line && S.file === d.path) applyReveal(d.path);
 }
-function dropFrame(id) { const fr = FRAMES.get(id); if (fr) { fr.remove(); FRAMES.delete(id); } }
+function dropFrame(id) { const fr = FRAMES.get(id); if (fr) { if (fr.dataset.native) nativeDrop(id); fr.remove(); FRAMES.delete(id); } }
 const eachFrame = fn => { for (const fr of FRAMES.values()) { try { fn(fr.contentWindow); } catch {} } };
 function applySideWidth() { document.documentElement.style.setProperty("--sidew", Math.round(S.sideW * 100) + "%"); }
 function renderSide() {

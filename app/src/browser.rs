@@ -1,0 +1,127 @@
+//! A site beside (web/src/nativeweb.js): a webview of its own, a child of the page's window, laid over the place the
+//! page keeps for it. A frame shows only a site that allows being framed (X-Frame-Options, frame-ancestors: Google,
+//! many sign-in pages); a webview of its own shows any, signed in as the app's store has it (the page's store too).
+//!
+//! The page asks through its bridge (http://orbit-shell.invalid/browser-<what>?win=&id=&…, main.rs shell_request):
+//!   open    url x y w h   the site there: made, or moved and shown (another url: it goes there)
+//!   bounds  x y w h       moved and shown (its place moved: a resize, the panel's width, the zoom)
+//!   hide                  out of sight (another tab, the panel put away, a menu or a dialog over it)
+//!   close                 gone (its tab closed)
+//!   nav     op            back · forward · reload · stop
+//! x y w h are the page's CSS px in its viewport, which are the window's logical points. The page is told where the
+//! site went, its title and when it loads: window.deskBrowser({id, url, title, loading}). A link that would open a
+//! window opens in the same webview.
+
+use std::collections::HashMap;
+
+use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
+
+fn label(win: &str, id: &str) -> String {
+    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(48).collect();
+    format!("{win}-site-{id}")
+}
+
+fn num(q: &HashMap<String, String>, k: &str) -> f64 {
+    q.get(k).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0)
+}
+
+fn js(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
+}
+
+/// Tell the page about its site: what changed, as the fields of the object deskBrowser gets.
+fn tell(app: &AppHandle, win: &str, id: &str, fields: &str) {
+    if let Some(w) = app.get_webview_window(win) {
+        let _ = w.eval(format!("window.deskBrowser && window.deskBrowser({{id: {}, {fields}}})", js(id)));
+    }
+}
+
+/// $ORBIT_BROWSER_LOG: what the page asked and what the webviews did, on stderr (a check from a terminal).
+fn log(what: &str) {
+    if std::env::var_os("ORBIT_BROWSER_LOG").is_some() {
+        eprintln!("browser: {what}");
+    }
+}
+
+fn web_url(s: &str) -> Option<Url> {
+    Url::parse(s).ok().filter(|u| u.scheme() == "http" || u.scheme() == "https")
+}
+
+pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, String>) {
+    let id = q.get("id").cloned().unwrap_or_default();
+    if id.is_empty() {
+        return;
+    }
+    let lbl = label(win, &id);
+    let (x, y, w, h) = (num(q, "x"), num(q, "y"), num(q, "w").max(1.0), num(q, "h").max(1.0));
+    let have = app.get_webview(&lbl);
+    log(&format!("{what} {lbl} x={x} y={y} w={w} h={h} have={}", have.is_some()));
+    match what {
+        "open" => {
+            let Some(url) = q.get("url").and_then(|u| web_url(u)) else { return };
+            if let Some(v) = have {
+                if v.url().map(|u| u != url).unwrap_or(true) && q.get("go").map(|g| g == "1").unwrap_or(false) {
+                    let _ = v.navigate(url);
+                }
+                let _ = v.set_position(LogicalPosition::new(x, y));
+                let _ = v.set_size(LogicalSize::new(w, h));
+                let _ = v.show();
+                return;
+            }
+            let Some(window) = app.get_window(win) else { return };
+            let (a1, a2, a3, w1, w2, w3, i1, i2, i3) = (app.clone(), app.clone(), app.clone(), win.to_string(), win.to_string(),
+                                                        win.to_string(), id.clone(), id.clone(), id.clone());
+            let nav_lbl = lbl.clone();
+            let builder = WebviewBuilder::new(&lbl, WebviewUrl::External(url))
+                .on_page_load(move |v, p| {
+                    let loading = matches!(p.event(), PageLoadEvent::Started);
+                    let u = v.url().map(|u| u.to_string()).unwrap_or_default();
+                    log(&format!("page {} loading={loading} {u}", v.label()));
+                    tell(&a1, &w1, &i1, &format!("url: {}, loading: {loading}", js(&u)));
+                })
+                .on_document_title_changed(move |_, title| { log(&format!("title {title}")); tell(&a2, &w2, &i2, &format!("title: {}", js(&title))) })
+                .on_new_window(move |url, _| {  // (a link to a new window: this webview goes there)
+                    if let Some(v) = a3.get_webview(&nav_lbl) {
+                        if web_url(url.as_str()).is_some() {
+                            let _ = v.navigate(url.clone());
+                            tell(&a3, &w3, &i3, &format!("url: {}, loading: true", js(url.as_str())));
+                        }
+                    }
+                    NewWindowResponse::Deny
+                });
+            if let Err(e) = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)).inspect(|_| log("made")) {
+                log(&format!("add_child failed: {e}"));
+                tell(app, win, &id, &format!("error: {}", js(&e.to_string())));
+            }
+        }
+        "bounds" => {
+            if let Some(v) = have {
+                let _ = v.set_position(LogicalPosition::new(x, y));
+                let _ = v.set_size(LogicalSize::new(w, h));
+                let _ = v.show();
+            }
+        }
+        "hide" => {
+            if let Some(v) = have {
+                let _ = v.hide();
+            }
+        }
+        "close" => {
+            if let Some(v) = have {
+                let _ = v.close();
+            }
+        }
+        "nav" => {
+            let Some(v) = have else { return };
+            match q.get("op").map(String::as_str) {
+                Some("back") => { let _ = v.eval("history.back()"); }
+                Some("forward") => { let _ = v.eval("history.forward()"); }
+                Some("reload") => { let _ = v.reload(); }
+                Some("stop") => { let _ = v.eval("window.stop()"); }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
