@@ -39,6 +39,8 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
   ⌘= ⌘− zoom it, ⌘0 resets (a PDF: the page's width); the keyboard stays in it. Elsewhere ⌘R, ⌘− ⌘= stay Orbit's.
 - ⌘L with a selection in a site quotes it with the page's title and address ("Title — https://…"), as in a file or a
   PDF: a site beside into the main input, a site as a main tab into the session beside it.
+- A site's address on its bar is editable, as in a browser: ⌘L (nothing selected in it) goes there, ⏎ loads what was
+  typed (a bare host: https; words: a Google search) and gives the site the keyboard, Esc puts the address back.
 - A dialog is modal: its keys are its own wherever the keyboard was (a site's webview in the Mac app gives it back, a
   key the app's menu took goes to it: ⌘⇧[ ] switch the Open window's tabs, not the main tabs), and a click outside a
   dialog closes it as Cancel (the Open window and Settings already did).

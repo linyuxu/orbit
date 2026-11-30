@@ -105,13 +105,50 @@ const SITE_ZOOM_KEYS = { "M:Equal": 1, "MS:Equal": 1, "M:Minus": -1, "M:Digit0":
    title and address, as a PDF's is. A site beside quotes into the main input; a site as a main tab into the session
    beside it (as a file does). */
 function siteQuote(el, { text = "", url = "", title = "" } = {}) {
-  text = String(text).trim(); if (!text) return;
+  text = String(text).trim(); if (!text) return focusUrlField(el);  // (none selected: ⌘L goes to its address, as in a browser)
   url = /^https?:\/\//i.test(url) ? String(url) : "";
   const t = String(title || "").trim(), ref = t && url ? `${t} — ${url}` : t || url || "a web page";
   const beside = S.side && sideFrame() === el;
   const r = el.getBoundingClientRect();
   quoteTo({ text, ref, at: () => ({ left: r.left + 40, bottom: r.top + 40 }), file: !beside });
 }
+/* A site's address on its bar, editable as a browser's: ⌘L (nothing selected in it) goes there, ⏎ loads what was typed
+   (an address; a bare host: https; words: a search) and gives the site the keyboard, Esc puts the address back. */
+const urlField = url => `<input class="sw-url" spellcheck="false" autocomplete="off" value="${esc(url)}" title="${esc(url)} (⌘L)">`;
+function urlTyped(s) {
+  s = s.trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^(localhost|127\.0\.0\.1|\[[0-9a-f:]+\])(:\d+)?(\/|$)/i.test(s)) return "http://" + s;
+  if (!/\s/.test(s) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return "https://" + s;
+  return "https://www.google.com/search?q=" + encodeURIComponent(s);
+}
+function siteOfBar(f) {  // the site a bar's address field is for: {el, side} (beside, or the main tab's)
+  if (f.closest("#sideweb")) { const el = S.side && sideFrame(); return el ? { el, side: true } : null; }
+  const el = isWebTab(S.file) && WEB_FRAMES.get(S.file); return el ? { el, side: false } : null;
+}
+function focusUrlField(el) {
+  const f = $(S.side && sideFrame() === el ? "#sideweb .sw-url" : "#webbar .sw-url");
+  if (!f) return;
+  if (el.dataset.native) nativeAsk("page", {});  // (the keyboard from the site's webview to the page: typing goes here)
+  f.focus(); f.select();
+}
+function urlFieldKey(e, combo) {  // keys.js asks first: ⏎ and Esc in an address field
+  const f = e.target; if (!f || !f.matches || !f.matches(".sw-url")) return false;
+  if (combo !== "Enter" && combo !== "Escape") return false;
+  const at = siteOfBar(f); if (!at) return false;
+  const { el } = at, v = el.dataset.native ? SITEVIEW.views.get(el.dataset.native) : null;
+  if (combo === "Enter") {
+    const url = urlTyped(f.value); if (!url) return true;
+    if (v) { v.cur = url; v.loading = true; nativeAsk("go", { id: el.dataset.native, url }); }
+    else if (el.tagName === "IFRAME") { el.setAttribute("src", url); if (at.side && S.side) { S.side.url = url; saveUi(); } }
+    f.value = url;
+  } else f.value = v ? v.cur : at.side ? S.side.url : (el.getAttribute("src") || webTabUrl(S.file));  // (Esc: where it is)
+  f.blur(); el.focus();  // (the site has the keyboard: a webview's, the app gives it)
+  siteBars();
+  return true;
+}
+document.addEventListener("focusout", e => { if (e.target.matches && e.target.matches(".sw-url")) setTimeout(siteBars, 0); });  // (what changed while typing)
 /* The page focused something of its own (a dialog's field, the input) while the keyboard is in a site: it comes back
    (a dialog is modal: its keys are its own). */
 document.addEventListener("focusin", e => {

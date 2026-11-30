@@ -178,21 +178,22 @@ function renderSideWeb(sp) {
   const url = nv ? nv.cur : sp.url;
   let host = url; try { host = new URL(url).host; } catch {}
   const mixed = location.protocol === "https:" && /^http:/i.test(sp.url);  // (an https page frames no http one)
+  if (bar.contains(document.activeElement) && document.activeElement.matches(".sw-url")) return;  // (its address being typed)
   if (nv) {
     const html = `<button class="ibtn sm" data-sw="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-sw="forward" title="Forward">${I("fwd", 12)}</button>` +
-      `<span class="sw-host" title="${esc(url)}">${esc(host)}</span><span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
+      urlField(url) + `<span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
       zoomButton(sp.id, "data-sw") + `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
       `<button class="ibtn sm" data-sw="copy" title="Copy link">${I("copy", 12)}</button>` +
       `<button class="btn sm quiet" data-sw="open" title="Open in the browser">Open in browser</button>`;
-    if (bar.innerHTML !== html) bar.innerHTML = html;
+    if (bar._html !== html) { bar.innerHTML = html; bar._html = html; }  // (only when it changed: a click on it is not lost)
     return;
   }
-  const html = `<span class="sw-host" title="${esc(sp.url)}">${esc(host)}</span>` +
+  const html = urlField(sp.url) +
     ((FRAMES.get(sp.id) || {}).dataset?.pdf ? `<span class="sw-note">PDF</span>` : mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
     `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
     `<button class="ibtn sm" data-sw="copy" title="Copy link">${I("copy", 12)}</button>` +
     `<button class="btn sm quiet" data-sw="open" title="Open in the browser">Open in browser</button>`;
-  if (bar.innerHTML !== html) bar.innerHTML = html;
+  if (bar._html !== html) { bar.innerHTML = html; bar._html = html; }  // (only when it changed: a click on it is not lost)
 }
 $("#sideweb").addEventListener("click", e => {
   const b = e.target.closest("[data-sw]"), sp = S.side; if (!b || !webExternal(sp)) return;

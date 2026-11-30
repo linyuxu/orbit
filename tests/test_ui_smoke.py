@@ -407,7 +407,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate("[S.file, !document.querySelector('#webtab').hidden, document.querySelector('#webframes iframe').getAttribute('src')]"),
                              ["web:http://ml-docker:8765/#/home", True, "http://ml-docker:8765/#/home"], name)
             self.assertIn("ml-docker:8765", page.inner_text("#tabs"))
-            self.assertIn("ml-docker:8765", page.inner_text("#webbar"))
+            self.assertEqual(page.input_value("#webbar .sw-url"), "http://ml-docker:8765/#/home", name)  # (its address, editable)
             page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
             self.assertEqual(page.evaluate("[S.file, document.querySelectorAll('#webframes iframe').length]"), [None, 0], name)
             # ⌘⌃O: beside first
@@ -756,16 +756,29 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("allow-same-origin", fr.get_attribute("sandbox"))  # (a site keeps its own origin: its sign-in)
             self.assertEqual(fr.get_attribute("referrerpolicy"), "no-referrer")
             self.assertTrue(page.is_visible("#sideweb"))
-            self.assertIn(f"localhost:{self.port}", page.inner_text("#sideweb .sw-host"))
+            self.assertEqual(page.input_value("#sideweb .sw-url"), site)
+            # Its address is editable as a browser's: ⏎ loads what was typed (a bare host: https; words: a search)
+            self.assertEqual(page.evaluate("[urlTyped('example.com/a'), urlTyped('localhost:8080/x'), urlTyped('two words')]"),
+                             ["https://example.com/a", "http://localhost:8080/x", "https://www.google.com/search?q=two%20words"], name)
+            other = f"http://localhost:{self.port}/api/version?x=1"
+            page.fill("#sideweb .sw-url", other); page.press("#sideweb .sw-url", "Enter"); page.wait_for_timeout(800)
+            self.assertEqual((page.evaluate("document.querySelector('#sideframes iframe:not([hidden])').getAttribute('src')"), page.evaluate("S.side.url")), (other, other), name)
+            self.assertEqual(page.evaluate("document.activeElement.tagName"), "IFRAME", name)  # (the site has the keyboard)
+            page.fill("#sideweb .sw-url", "junk"); page.press("#sideweb .sw-url", "Escape"); page.wait_for_timeout(200)
+            self.assertEqual(page.input_value("#sideweb .sw-url"), other, name)  # (Esc: the address back)
+            sub = next(f for f in page.frames if f.url.startswith(f"http://localhost:{self.port}/api/version"))
+            sub.evaluate("parent.postMessage({orbit: 'web-key', combo: 'M:KeyL', text: '', url: location.href, title: ''}, '*')")
+            page.wait_for_timeout(200)  # ⌘L with nothing selected in it: to its address, selected
+            self.assertEqual(page.evaluate("[document.activeElement.className, document.activeElement.selectionEnd - document.activeElement.selectionStart]"), ["sw-url", len(other)], name)
+            page.keyboard.press("Escape")
             page.evaluate("window.__copied = null; copyText = t => { window.__copied = t; }")
             page.click("#sideweb [data-sw=copy]")
-            self.assertEqual(page.evaluate("window.__copied"), site)
+            self.assertEqual(page.evaluate("window.__copied"), other, (name, page.evaluate("[document.activeElement.className, S.side && S.side.url, !!document.querySelector('.menu')]")))  # (where it is now)
             # ⌘L with a selection in the site (framekeys.js in it sends it): quoted with its title and address, into the main input
             page.evaluate("window.__q = null; quoteTo = q => { window.__q = [q.text, q.ref, !!q.file]; }; 0")
-            sub = next(f for f in page.frames if f.url.startswith(site))
             sub.evaluate("parent.postMessage({orbit: 'web-key', combo: 'M:KeyL', text: 'the version', url: location.href, title: 'Version'}, '*')")
             page.wait_for_timeout(200)
-            self.assertEqual(page.evaluate("window.__q"), ["the version", f"Version — {site}", False], name)
+            self.assertEqual(page.evaluate("window.__q"), ["the version", f"Version — {other}", False], name)
             page.evaluate("closeAllSides()")
             page.evaluate("openSide({kind: 'web', url: 'https://example.invalid/pdf/2410.24210', title: 'Paper'}, {focus: false})")  # a PDF:
             page.wait_for_timeout(500)  # (drawn here by PDF.js, through the server: no frame)
@@ -899,17 +912,23 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.evaluate("window.__q = null; quoteTo = q => { window.__q = [q.text, q.ref, !!q.file]; }; 0")
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyL', {{text: ' Hello world ', url: 'https://www.google.com/search?q=x', title: 'x - Google Search'}})")
                 self.assertEqual(page.evaluate("window.__q"), ["Hello world", "x - Google Search — https://www.google.com/search?q=x", False], name)  # ⌘L in it: quoted
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyL', {{text: ''}})"); page.wait_for_timeout(100)  # ⌘L, none selected: its address
+                self.assertEqual(page.evaluate("document.activeElement.className"), "sw-url", name)
+                self.assertIn("page", [a[0] for a in asks[-3:]], name)  # (the keyboard to the page: typing goes there)
+                page.keyboard.type("example.org/x"); page.keyboard.press("Enter"); page.wait_for_timeout(200)
+                self.assertIn(("go", "https://example.org/x"), [(a[0], a[1].get("url")) for a in asks[-3:]], name)
+                self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks[-3:]], name)  # (then the site has it)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyR')"); page.wait_for_timeout(100)  # ⌘R in it: it reloads
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "reload"), name)
                 n = len(asks)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:Minus')"); page.wait_for_timeout(100)
                 self.assertEqual([(a[0], a[1].get("z")) for a in asks[n:]], [("zoom", "0.9")], name)  # (the keyboard stays in the site: no "page")
                 self.assertIn("90%", page.inner_text("#sideweb"), name)
-                self.assertEqual(page.evaluate("LS.get('siteZoom', {})['www.google.com']"), 0.9, name)
+                self.assertEqual(page.evaluate("LS.get('siteZoom', {})['example.org']"), 0.9, name)  # (its host now)
                 page.click("#sideweb [data-sw=zoom]"); page.wait_for_selector(".menu")
                 page.click(".menu .row:has-text('100%')"); page.wait_for_timeout(100)
                 self.assertEqual((asks[-1][0], asks[-1][1].get("z")), ("zoom", "1"), name)
-                self.assertEqual(page.evaluate("'www.google.com' in LS.get('siteZoom', {})"), False, name)
+                self.assertEqual(page.evaluate("'example.org' in LS.get('siteZoom', {})"), False, name)
                 # The keyboard: into the site when the page focuses its place; Orbit's keys in it come back as from beside
                 page.evaluate("focusMain(); focusSide()"); page.wait_for_timeout(200)
                 self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks], name)

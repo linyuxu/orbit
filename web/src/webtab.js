@@ -52,14 +52,14 @@ function showWebTab(path, focus = true) {
   const fr = webFrame(path), nv = fr.dataset.native ? SITEVIEW.views.get(fr.dataset.native) : null;
   const url = nv ? nv.cur : webTabUrl(path);
   for (const [p, f] of WEB_FRAMES) f.hidden = p !== path;
-  let host = url; try { host = new URL(url).host; } catch {}
   const mixed = location.protocol === "https:" && /^http:/i.test(url);
-  $("#webbar").innerHTML = nv ? `<button class="ibtn sm" data-ww="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-ww="forward" title="Forward">${I("fwd", 12)}</button>` +
-    `<span class="sw-host" title="${esc(url)}">${esc(host)}</span><span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
+  const typing = document.activeElement && document.activeElement.matches(".sw-url") && $("#webbar").contains(document.activeElement);
+  if (!typing) $("#webbar").innerHTML = nv ? `<button class="ibtn sm" data-ww="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-ww="forward" title="Forward">${I("fwd", 12)}</button>` +
+    urlField(url) + `<span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
     `<button class="ibtn sm" data-ww="beside" title="Open beside instead">${I("panel", 12)}</button>` + zoomButton(fr.dataset.native, "data-ww") +
     `<button class="ibtn sm" data-ww="reload" title="Reload">${I("refresh", 12)}</button>` +
     `<button class="ibtn sm" data-ww="copy" title="Copy link">${I("copy", 12)}</button>` +
-    `<button class="btn sm quiet" data-ww="open" title="Open in the browser">Open in browser</button>` : `<span class="sw-host" title="${esc(url)}">${esc(host)}</span>` +
+    `<button class="btn sm quiet" data-ww="open" title="Open in the browser">Open in browser</button>` : urlField(url) +
     (fr.dataset.pdf ? `<span class="sw-note">PDF</span>` : mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
     `<button class="ibtn sm" data-ww="beside" title="Open beside instead">${I("panel", 12)}</button>` +
     `<button class="ibtn sm" data-ww="reload" title="Reload">${I("refresh", 12)}</button>` +

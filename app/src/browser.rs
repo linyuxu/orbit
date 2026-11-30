@@ -8,6 +8,7 @@
 //!   hide                  out of sight (another tab, the panel put away, a menu or a dialog over it)
 //!   close                 gone (its tab closed)
 //!   nav     op            back · forward · reload · stop
+//!   go      url           there (an address typed on its bar)
 //!   zoom    z             its zoom (open takes z too): the site's own times the page's, kept by the page per host
 //!   focus                 the keyboard into the site (⌘⇧O to it, a click on its tab)
 //!   page                  the keyboard back to the page (no id: it focused something of its own, a dialog opened)
@@ -171,6 +172,11 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
             if let Some(v) = have {
                 let _ = v.hide();
                 page();
+            }
+        }
+        "go" => {
+            if let (Some(v), Some(u)) = (have, q.get("url").and_then(|u| web_url(u))) {
+                let _ = v.navigate(u);
             }
         }
         "zoom" => {

@@ -6,7 +6,8 @@
    - Moving about is Orbit's everywhere (interaction.md: one keyboard): ⌃N ⌃P ⌃F ⌃B scroll as ↓ ↑ → ←, ⌃V ⌥V a page,
      ⌥⇧, ⌥⇧. the top and the end; in a text field they stay the field's (macOS's own ⌃N ⌃P ⌃F ⌃B move its caret).
    - Orbit's ⌘ keys below go to Orbit (⌘⇧O back to the main panel, ⌘W, ⌘\ …); the page's own (⌘C, ⌘F …) stay its own.
-   - ⌘L with a selection quotes it into Orbit with the page's address (as ⌘L in a file or a PDF).
+   - ⌘L with a selection quotes it into Orbit with the page's address (as ⌘L in a file or a PDF); with none it goes to
+     the site's address on its bar, as in a browser.
    It acts only in a frame directly in Orbit's page and of another origin (Orbit's own frames have keys.js), once (the
    app's copy runs first, at the document's start; a key it takes stops there: an older server's copy in the page never
    sees it, nor does the site). */
@@ -69,9 +70,8 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
       else el.scrollBy(x ? { left: d } : { top: d === "pg" ? pg : d === "-pg" ? -pg : d });
       return;
     }
-    if (c === "M:KeyL") {  // ⌘L: the selection quoted into Orbit, with where it is (none: the page's own)
+    if (c === "M:KeyL") {  // ⌘L: the selection quoted into Orbit, with where it is (none: to the site's address on its bar)
       var sel = String(getSelection() || "").trim();
-      if (!sel) return;
       e.preventDefault(); e.stopImmediatePropagation();
       toOrbit(c, { text: sel.slice(0, 20000), url: location.href, title: document.title });
       return;

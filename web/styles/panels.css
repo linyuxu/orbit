@@ -268,6 +268,10 @@ body.dragsort, body.dragsort * { cursor:grabbing !important; -webkit-user-select
   font-size:calc(11.5px * var(--ui-k)); color:var(--ink-2); }
 #sideweb[hidden], #webbar[hidden] { display:none; }
 #sideweb .sw-host, #webbar .sw-host { font-weight:calc(600 + var(--wd)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+#sideweb .sw-url, #webbar .sw-url { flex:0 1 46%; min-width:80px; height:20px; padding:0 6px; border:1px solid transparent; border-radius:5px; background:transparent;
+  color:var(--ink); font:inherit; font-weight:calc(500 + var(--wd)); text-overflow:ellipsis; outline:none; }
+#sideweb .sw-url:hover, #webbar .sw-url:hover { border-color:var(--line); }
+#sideweb .sw-url:focus, #webbar .sw-url:focus { flex-basis:100%; border-color:var(--accent); background:var(--bg); }
 #sideweb .sw-note, #webbar .sw-note { color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
 #sideweb .btn, #webbar .btn { height:20px; }
 /* the Files tab's roots (left.js filesTabRows): a section head (the group in front, Other groups (folds), Places),
