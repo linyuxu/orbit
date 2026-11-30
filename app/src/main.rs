@@ -17,7 +17,9 @@
 //!   them as ever, and they still work while a site in a side tab has the keyboard (another origin: its keys never
 //!   reach Orbit's page).
 //! - A site beside (a web side tab, a web tab) is a webview of its own over the page's place for it (browser.rs): any
-//!   site shows there, Google's too (a frame shows only those that allow it), signed in as in Safari's store here.
+//!   site shows there, Google's too (a frame shows only those that allow it), signed in as the app's own store has it
+//!   (WKWebView's default store for dev.orbit.desk: ~/Library/WebKit/dev.orbit.desk, ~/Library/HTTPStorages; not
+//!   Safari's, not Chrome's: a site is signed in to once here and stays so).
 //! - Shows the page's unread count on the Dock icon and remembers the window's frame.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
