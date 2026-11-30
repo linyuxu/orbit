@@ -156,7 +156,7 @@ function webIsPdf(url) {
 }
 /* A web PDF drawn by PDF.js (pdfview.js) in a block of Orbit's own page, in place of a frame: its text selectable and
    quoted with its page. quoteHere: quoted into the main input (beside), not to a session beside it. */
-const pdfRef = url => { try { const u = new URL(url); return u.host + u.pathname; } catch { return url; } };
+const pdfRef = url => url;  // (the whole address: the agent the quote goes to can fetch the PDF it names)
 function pdfHost(url, quoteHere) {
   const d = document.createElement("div"); d.className = "pdfhost"; d.tabIndex = -1; d.dataset.pdf = "1";
   pdfView(d, webPdfSrc(url), { ref: pdfRef(url), quoteHere });
