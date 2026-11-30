@@ -78,7 +78,7 @@ $("#webbar").addEventListener("click", e => {
   const url = nv ? nv.cur : webTabUrl(p);
   if (b.dataset.ww === "open") openUrl(url);
   else if (b.dataset.ww === "copy") copyText(url);
-  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(url), { ref: pdfRef(url) }); else fr.setAttribute("src", url); }
+  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (!fr) return; if (fr.dataset.pdf) { if (fr._pdf) pdfReload(fr._pdf); else pdfView(fr, webPdfSrc(url), { ref: pdfRef(url) }); } else fr.setAttribute("src", url); }
   else if (b.dataset.ww === "beside") { closeFile(p); openSide({ kind: "web", url, title: webTabInfo(p).title }); }
 });
 /* Its frame's keys (framekeys.js): Orbit's, run as in the main pane (⌘W closes this tab, ⌘⇧O goes beside). */

@@ -201,7 +201,7 @@ $("#sideweb").addEventListener("click", e => {
   if (nv && b.dataset.sw === "zoom") { siteZoomMenu(sp.id, b); return; }
   if (b.dataset.sw === "open") openUrl(nv ? nv.cur : sp.url);
   else if (b.dataset.sw === "copy") copyText(nv ? nv.cur : sp.url);
-  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
+  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) { if (fr._pdf) pdfReload(fr._pdf); else pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); } else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
 });
 /* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
    the browser, a folder in the Files panel. A path is absolute, ~/…, ./… ../… (from the session's folder) or a file://

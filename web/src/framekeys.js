@@ -65,7 +65,7 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
       else el.scrollBy(x ? { left: d } : { top: d === "pg" ? pg : d === "-pg" ? -pg : d });
       return;
     }
-    if (ORBIT_FRAME_KEYS.indexOf(c) < 0 && !(site && /^MS?:(Equal|Minus|Digit0)$/.test(c))) return;  // (a site's zoom: Orbit keeps it)
+    if (ORBIT_FRAME_KEYS.indexOf(c) < 0 && !(site && /^(MS?:(Equal|Minus|Digit0)|M:KeyR)$/.test(c))) return;  // (a site's zoom, ⌘R: Orbit's)
     e.preventDefault(); e.stopImmediatePropagation();
     toOrbit(c);
   }, true);

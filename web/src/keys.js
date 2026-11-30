@@ -99,6 +99,7 @@ function onKey(e) {
   if (MENTION.open && document.activeElement === input && !modal && mentionKey(combo)) { consume(); return; }
   if (combo === "ArrowUp" && document.activeElement === input && !input.value && !modal) { consume(); inputHistory(); return; }
   if (combo === "Escape" && document.activeElement === input && S.editing && !input.value && !modal) { consume(); stopEdit(); return; }
+  if (!modal && typeof pdfKey === "function" && pdfKey(combo)) { consume(); return; }  // (a PDF with the keyboard: zoom, reload)
   if (modal) {
     // The key that opened it closes it; any other shortcut closes a menu and runs.
     if (modal.opener && combo === modal.opener && modal.kind !== "finder") { consume(); closeModal(); return; }

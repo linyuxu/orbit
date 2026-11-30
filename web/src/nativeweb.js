@@ -11,7 +11,7 @@
    The keyboard: the page focusing the place (⌘⇧O to it, its tab shown) puts the keyboard into the site; Orbit's keys
    in the site (framekeys.js there) come back through the app (deskSiteKey), the keyboard back in the page, and run as
    from beside (⌘W closes that side tab or main tab, ⌘⇧[ ] go to the next tab).
-   Its zoom is its own, kept per host (⌘− ⌘= ⌘0 in it, the % on its bar), times the page's: a site shows at 100% as
+   ⌘R in it reloads it. Its zoom is its own, kept per host (⌘− ⌘= ⌘0 in it, the % on its bar), times the page's: a site shows at 100% as
    Safari would, which a narrow side panel may want smaller. */
 const SITEVIEW = { on: false, views: new Map() };  // id → {el, url, shown, rect, cur, title, loading}
 SITEVIEW.on = !EMBED && typeof inApp === "function" && inApp();
@@ -111,6 +111,7 @@ document.addEventListener("focusin", e => {
 window.deskSiteKey = (id, combo) => {
   const v = SITEVIEW.views.get(String(id));
   if (v && combo in SITE_ZOOM_KEYS) { stepSiteZoom(String(id), SITE_ZOOM_KEYS[combo]); return; }  // (the keyboard stays in it)
+  if (v && combo === "M:KeyR") { nativeNav(String(id), "reload"); return; }  // ⌘R: the site reloads, as in a browser
   if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;
   if (modal) {  // (a dialog is up: its key, as typed in it; the keyboard is the page's again)
     nativeAsk("page", {}); modalKey(combo, "site"); return;
