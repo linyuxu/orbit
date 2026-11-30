@@ -872,6 +872,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual(asks[-1][0], "bounds", name)
                 page.click("#sideweb [data-sw=back]"); page.wait_for_timeout(200)
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
+                # Its zoom: its own, per host (⌘− in it, the bar's %), times the page's
+                self.assertEqual(q.get("z"), "1", name)
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:Minus')"); page.wait_for_timeout(100)
+                self.assertEqual((asks[-1][0], asks[-1][1].get("z")), ("zoom", "0.9"), name)
+                self.assertIn("90%", page.inner_text("#sideweb"), name)
+                self.assertEqual(page.evaluate("LS.get('siteZoom', {})['www.google.com']"), 0.9, name)
+                page.click("#sideweb [data-sw=zoom]"); page.wait_for_selector(".menu")
+                page.click(".menu .row:has-text('100%')"); page.wait_for_timeout(100)
+                self.assertEqual((asks[-1][0], asks[-1][1].get("z")), ("zoom", "1"), name)
+                self.assertEqual(page.evaluate("'www.google.com' in LS.get('siteZoom', {})"), False, name)
                 # The keyboard: into the site when the page focuses its place; Orbit's keys in it come back as from beside
                 page.evaluate("focusMain(); focusSide()"); page.wait_for_timeout(200)
                 self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks], name)

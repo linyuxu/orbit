@@ -33,6 +33,8 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
   another window.)
 - A site's webview in the Mac app sends Safari's user agent (this Mac's Safari version): Google's sign-in refuses what
   looks like an app's embedded webview.
+- A site's zoom in the Mac app is its own, kept per host: ⌘− ⌘= ⌘0 in it, or the % on its bar (50%–200%), times the
+  page's zoom. A site shows at 100% as in Safari; Drive in a narrow side panel may want 80%.
 - A dialog is modal: its keys are its own wherever the keyboard was (a site's webview in the Mac app gives it back, a
   key the app's menu took goes to it: ⌘⇧[ ] switch the Open window's tabs, not the main tabs), and a click outside a
   dialog closes it as Cancel (the Open window and Settings already did).

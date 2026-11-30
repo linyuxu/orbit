@@ -56,7 +56,7 @@ function showWebTab(path, focus = true) {
   const mixed = location.protocol === "https:" && /^http:/i.test(url);
   $("#webbar").innerHTML = nv ? `<button class="ibtn sm" data-ww="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-ww="forward" title="Forward">${I("fwd", 12)}</button>` +
     `<span class="sw-host" title="${esc(url)}">${esc(host)}</span><span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
-    `<button class="ibtn sm" data-ww="beside" title="Open beside instead">${I("panel", 12)}</button>` +
+    `<button class="ibtn sm" data-ww="beside" title="Open beside instead">${I("panel", 12)}</button>` + zoomButton(fr.dataset.native, "data-ww") +
     `<button class="ibtn sm" data-ww="reload" title="Reload">${I("refresh", 12)}</button>` +
     `<button class="ibtn sm" data-ww="copy" title="Copy link">${I("copy", 12)}</button>` +
     `<button class="btn sm quiet" data-ww="open" title="Open in the browser">Open in browser</button>` : `<span class="sw-host" title="${esc(url)}">${esc(host)}</span>` +
@@ -74,6 +74,7 @@ $("#webbar").addEventListener("click", e => {
   const b = e.target.closest("[data-ww]"), p = S.file; if (!b || !isWebTab(p)) return;
   const fr = WEB_FRAMES.get(p), nv = fr && fr.dataset.native ? SITEVIEW.views.get(fr.dataset.native) : null;
   if (nv && ["back", "forward", "reload"].includes(b.dataset.ww)) { nativeNav(fr.dataset.native, b.dataset.ww); return; }
+  if (nv && b.dataset.ww === "zoom") { siteZoomMenu(fr.dataset.native, b); return; }
   const url = nv ? nv.cur : webTabUrl(p);
   if (b.dataset.ww === "open") openUrl(url);
   else if (b.dataset.ww === "copy") copyText(url);

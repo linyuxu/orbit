@@ -8,6 +8,7 @@
 //!   hide                  out of sight (another tab, the panel put away, a menu or a dialog over it)
 //!   close                 gone (its tab closed)
 //!   nav     op            back · forward · reload · stop
+//!   zoom    z             its zoom (open takes z too): the site's own times the page's, kept by the page per host
 //!   focus                 the keyboard into the site (⌘⇧O to it, a click on its tab)
 //!   page                  the keyboard back to the page (no id: it focused something of its own, a dialog opened)
 //! A site hidden gives the keyboard back to the page too: a hidden webview keeps it otherwise (a dialog over it would
@@ -65,6 +66,10 @@ fn safari_ua() -> &'static str {
             .unwrap_or_else(|| "18.0".into());
         format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{v} Safari/605.1.15")
     })
+}
+
+fn zoom(q: &HashMap<String, String>) -> Option<f64> {
+    q.get("z").and_then(|v| v.parse::<f64>().ok()).filter(|z| z.is_finite() && (0.25..=5.0).contains(z))
 }
 
 fn web_url(s: &str) -> Option<Url> {
@@ -138,9 +143,17 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                     }
                     NewWindowResponse::Deny
                 });
-            if let Err(e) = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)).inspect(|_| log("made")) {
-                log(&format!("add_child failed: {e}"));
-                tell(app, win, &id, &format!("error: {}", js(&e.to_string())));
+            match window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)) {
+                Ok(v) => {
+                    log("made");
+                    if let Some(z) = zoom(q) {
+                        let _ = v.set_zoom(z);
+                    }
+                }
+                Err(e) => {
+                    log(&format!("add_child failed: {e}"));
+                    tell(app, win, &id, &format!("error: {}", js(&e.to_string())));
+                }
             }
         }
         "bounds" => {
@@ -154,6 +167,11 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
             if let Some(v) = have {
                 let _ = v.hide();
                 page();
+            }
+        }
+        "zoom" => {
+            if let (Some(v), Some(z)) = (have, zoom(q)) {
+                let _ = v.set_zoom(z);
             }
         }
         "focus" => {

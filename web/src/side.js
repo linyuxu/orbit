@@ -181,7 +181,7 @@ function renderSideWeb(sp) {
   if (nv) {
     const html = `<button class="ibtn sm" data-sw="back" title="Back">${I("back", 12)}</button><button class="ibtn sm" data-sw="forward" title="Forward">${I("fwd", 12)}</button>` +
       `<span class="sw-host" title="${esc(url)}">${esc(host)}</span><span class="sw-note" title="${esc(nv.title)}">${esc(nv.loading ? "loading…" : nv.title)}</span>` +
-      `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
+      zoomButton(sp.id, "data-sw") + `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
       `<button class="ibtn sm" data-sw="copy" title="Copy link">${I("copy", 12)}</button>` +
       `<button class="btn sm quiet" data-sw="open" title="Open in the browser">Open in browser</button>`;
     if (bar.innerHTML !== html) bar.innerHTML = html;
@@ -198,6 +198,7 @@ $("#sideweb").addEventListener("click", e => {
   const b = e.target.closest("[data-sw]"), sp = S.side; if (!b || !webExternal(sp)) return;
   const nv = SITEVIEW.views.get(sp.id);
   if (nv && ["back", "forward", "reload"].includes(b.dataset.sw)) { nativeNav(sp.id, b.dataset.sw); return; }
+  if (nv && b.dataset.sw === "zoom") { siteZoomMenu(sp.id, b); return; }
   if (b.dataset.sw === "open") openUrl(nv ? nv.cur : sp.url);
   else if (b.dataset.sw === "copy") copyText(nv ? nv.cur : sp.url);
   else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }

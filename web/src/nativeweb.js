@@ -10,7 +10,9 @@
    The app tells where the site went, its title and when it loads (deskBrowser): the bar above it says so.
    The keyboard: the page focusing the place (⌘⇧O to it, its tab shown) puts the keyboard into the site; Orbit's keys
    in the site (framekeys.js there) come back through the app (deskSiteKey), the keyboard back in the page, and run as
-   from beside (⌘W closes that side tab or main tab, ⌘⇧[ ] go to the next tab). */
+   from beside (⌘W closes that side tab or main tab, ⌘⇧[ ] go to the next tab).
+   Its zoom is its own, kept per host (⌘− ⌘= ⌘0 in it, the % on its bar), times the page's: a site shows at 100% as
+   Safari would, which a narrow side panel may want smaller. */
 const SITEVIEW = { on: false, views: new Map() };  // id → {el, url, shown, rect, cur, title, loading}
 SITEVIEW.on = !EMBED && typeof inApp === "function" && inApp();
 function nativeAsk(what, params) {
@@ -50,17 +52,55 @@ function nativeSync() {
     const r = v.el.getBoundingClientRect();
     const see = !v.el.hidden && v.el.offsetParent !== null && r.width > 4 && r.height > 4 && !covered(r);  // (a hidden window hides its webviews)
     if (!see) { if (v.shown) { v.shown = false; nativeAsk("hide", { id }); } continue; }
+    if (v.made) nativeZoom(id);  // (another host, the page's zoom changed)
     const rect = [r.left, r.top, r.width, r.height].map(n => Math.round(n)).join(",");
     if (v.shown && rect === v.rect) continue;
     v.shown = true; v.rect = rect;
     const [x, y, w, h] = rect.split(",");
-    if (!v.made) { v.made = true; nativeAsk("open", { id, url: v.url, x, y, w, h }); }
+    if (!v.made) { v.made = true; v.z = siteZoom(v) * (S.zoom || 1); nativeAsk("open", { id, url: v.url, x, y, w, h, z: v.z }); }
     else nativeAsk("bounds", { id, x, y, w, h });
   }
 }
 setInterval(() => { if (SITEVIEW.views.size) nativeSync(); }, 250);  // (a menu opening over it, the panel moving)
 addEventListener("resize", nativeSync);
 function nativeNav(id, op) { nativeAsk("nav", { id, op }); }
+const SITE_ZOOM = LS.get("siteZoom", {});  // host → zoom (1 left out)
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const hostOf = u => { try { return new URL(u).host; } catch { return ""; } };
+const siteZoom = v => SITE_ZOOM[hostOf(v.cur)] || 1;
+function nativeZoom(id) {
+  const v = SITEVIEW.views.get(id); if (!v || !v.made) return;
+  const z = Math.round(siteZoom(v) * (S.zoom || 1) * 1000) / 1000;
+  if (v.z !== z) { v.z = z; nativeAsk("zoom", { id, z }); }
+}
+function setSiteZoom(id, z) {
+  const v = SITEVIEW.views.get(id), h = v && hostOf(v.cur); if (!h) return;
+  z = Math.max(ZOOM_STEPS[0], Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], z));
+  if (Math.abs(z - 1) < 0.001) delete SITE_ZOOM[h]; else SITE_ZOOM[h] = z;
+  LS.set("siteZoom", SITE_ZOOM);
+  for (const k of SITEVIEW.views.keys()) nativeZoom(k);  // (its other tabs on that host too)
+  siteBars();
+}
+function stepSiteZoom(id, d) {  // ⌘= ⌘− ⌘0
+  const v = SITEVIEW.views.get(id); if (!v) return;
+  const z = siteZoom(v);
+  setSiteZoom(id, d === 0 ? 1 : d > 0 ? (ZOOM_STEPS.find(s => s > z + 0.001) || z) : ([...ZOOM_STEPS].reverse().find(s => s < z - 0.001) || z));
+}
+function siteZoomMenu(id, btn) {
+  const v = SITEVIEW.views.get(id); if (!v) return;
+  const z = siteZoom(v), r = btn.getBoundingClientRect(), k = rectScale();
+  menu(ZOOM_STEPS.map(s => ({ label: Math.round(s * 100) + "%", iconHtml: Math.abs(s - z) < 0.001 ? I("check", 12) : "", run: () => setSiteZoom(id, s) })),
+    { at: { x: r.left / k, y: r.bottom / k } });
+}
+const zoomButton = (id, attr) => {
+  const v = SITEVIEW.views.get(id), z = v ? siteZoom(v) : 1;
+  return `<button class="btn sm quiet" ${attr}="zoom" title="This site's zoom (⌘− ⌘= ⌘0 in it)">${Math.round(z * 100)}%</button>`;
+};
+function siteBars() {
+  if (typeof renderSideWeb === "function" && S.side && S.side.kind === "web") renderSideWeb(S.side);
+  if (typeof showWebBar === "function") showWebBar();
+}
+const SITE_ZOOM_KEYS = { "M:Equal": 1, "MS:Equal": 1, "M:Minus": -1, "M:Digit0": 0 };
 /* The page focused something of its own (a dialog's field, the input) while the keyboard is in a site: it comes back
    (a dialog is modal: its keys are its own). */
 document.addEventListener("focusin", e => {
@@ -70,6 +110,7 @@ document.addEventListener("focusin", e => {
 /* One of Orbit's keys in a site (the app gave the page the keyboard back): as from a frame beside, or as a main tab's. */
 window.deskSiteKey = (id, combo) => {
   const v = SITEVIEW.views.get(String(id));
+  if (v && combo in SITE_ZOOM_KEYS) { stepSiteZoom(String(id), SITE_ZOOM_KEYS[combo]); return; }
   if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;
   if (modal) {  // (a dialog is up: its key, as typed in it; the keyboard is the page's again)
     nativeAsk("page", {}); modalKey(combo, "site"); return;
