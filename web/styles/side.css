@@ -117,8 +117,8 @@
 .xrow.mrow.next .tm { color:var(--accent); font-weight:calc(600 + var(--wd)); }  /* the meeting now (or next): its time, nothing louder */
 .xrow.mrow.past .nm, .xrow.mrow.past .tm, .xrow.mrow.past .mt { color:var(--ink-3); font-weight:calc(500 + var(--wd)); }
 .xrow.mrow.block .nm { font-weight:calc(400 + var(--wd)); color:var(--ink-3); font-style:italic; }
-.mopen { margin:0 0 4px; padding:8px 12px 10px 138px; display:flex; flex-direction:column; gap:8px; font-size:calc(12px * var(--ui-k));
-  background:color-mix(in srgb, var(--hover) 45%, transparent); border-bottom:1px solid var(--hover); }  /* its body starts under the title */
+.cal-open { margin:0 0 4px; padding:8px 12px 10px 138px; display:flex; flex-direction:column; gap:8px; font-size:calc(12px * var(--ui-k));
+  background:color-mix(in srgb, var(--hover) 45%, transparent); border-bottom:1px solid var(--hover); }  /* its body starts under the title (cal-: KaTeX owns .mopen .mrel) */
 .mline { color:var(--ink-3); }
 .mpeople { display:flex; flex-wrap:wrap; gap:6px; }
 .mpeople .mchip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px 2px 3px; border-radius:12px; background:var(--surface); border:1px solid var(--line); color:var(--ink-2); }
@@ -127,8 +127,8 @@
 .mdesc summary { cursor:pointer; color:var(--ink-2); }
 .mdesc > div { margin-top:6px; white-space:pre-wrap; color:var(--ink-2); max-height:220px; overflow:auto; overflow-wrap:anywhere; }
 .mdesc a { color:var(--link, #2563eb); }
-.mrel { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
-.mrel .ml { color:var(--ink-3); margin-right:2px; }
+.cal-rel { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.cal-rel .cal-rl { color:var(--ink-3); margin-right:2px; }
 .mses { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:6px; background:var(--hover); cursor:pointer; }
 .mses:hover { background:var(--sel); }
 .macts { display:flex; gap:6px; }

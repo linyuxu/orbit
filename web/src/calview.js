@@ -61,7 +61,7 @@ function calPluginRelated(ev) {
       CAL_REL.set(k, d.items || []);
       if (!(d.items || []).length || xKind() !== "calendar" || !XV.opened.has(k)) return;
       renderX();
-      const box = XV.cur === k && $(`#xbody .mopen[data-for="${CSS.escape(k)}"]`); if (box) box.scrollIntoView({ block: "nearest" });
+      const box = XV.cur === k && $(`#xbody .cal-open[data-for="${CSS.escape(k)}"]`); if (box) box.scrollIntoView({ block: "nearest" });
     }).catch(() => CAL_REL.set(k, []));
   }
   return CAL_REL.get(k) || [];
@@ -139,11 +139,11 @@ function calOpenHtml(ev, k) {
   const rel = calRelated(ev), prel = calPluginRelated(ev);
   const relHtml = rel.map(s => `<span class="mses" data-ses="${esc(s.id)}" title="Open beside (the side pane)">${sessionMark(s, 12)}${esc(s.name)}</span>`).join("")
     + prel.map((x, i) => `<span class="mses mprel" data-prel="${esc(k)}:${i}" title="${esc([x.detail, x.url || (x.path && tilde(x.path)), "from " + x.plugin].filter(Boolean).join(" · "))}">${I(x.url ? "external" : x.path ? "file" : "link", 12)}${esc(x.title)}</span>`).join("");
-  return `<div class="mopen" data-for="${esc(k)}">` +
+  return `<div class="cal-open" data-for="${esc(k)}">` +
     `<div class="mline">${esc([dayLabel(ev.start), calRange(ev), ev.calendar, ev.location, ev.recurring ? "repeats" : ""].filter(Boolean).join(" · "))}</div>` +
     people +
     (desc ? `<details class="mdesc"><summary>Invitation</summary><div>${calLinkify(desc)}</div></details>` : "") +
-    (relHtml ? `<div class="mrel"><span class="ml">Related</span>${relHtml}</div>` : "") +
+    (relHtml ? `<div class="cal-rel"><span class="cal-rl">Related</span>${relHtml}</div>` : "") +
     `<div class="macts"><button class="btn sm" data-ma="prep" title="An agent prepares you, into the note (P)">Prep</button>` +
     `${ev.link ? `<button class="btn sm" data-ma="copy" title="Copy the meeting link (C)">Copy link</button>` : ""}</div></div>`;
 }
@@ -152,7 +152,7 @@ function calOpen(k, on = !XV.opened.has(k)) {
   if (on) XV.opened.add(k);
   else XV.opened.delete(k);
   XV.cur = k; renderX();
-  const box = on && $(`#xbody .mopen[data-for="${CSS.escape(k)}"]`), row = $("#xbody .xrow.kc");  // what opened, in view
+  const box = on && $(`#xbody .cal-open[data-for="${CSS.escape(k)}"]`), row = $("#xbody .xrow.kc");  // what opened, in view
   if (box) { box.scrollIntoView({ block: "nearest" }); if (row) row.scrollIntoView({ block: "nearest" }); }
 }
 function calCopyLink(ev) { if (ev.link) copyText(ev.link).then(() => toast("Copied the meeting link")); else toast("No meeting link in this event"); }
@@ -231,7 +231,7 @@ $("#xview").addEventListener("click", e => {
   const act = t.closest("[data-ma]");
   if (act) {
     done();
-    const k = act.closest(".mopen").dataset.for, r = XV.rows.find(x => x.k === k); if (!r) return;
+    const k = act.closest(".cal-open").dataset.for, r = XV.rows.find(x => x.k === k); if (!r) return;
     XV.cur = k;
     if (act.dataset.ma === "prep") { renderX(); prepMeeting(r.ev); }
     else if (act.dataset.ma === "copy") calCopyLink(r.ev);

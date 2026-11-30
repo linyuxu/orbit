@@ -82,7 +82,7 @@ body.offline .offline-bar { display:flex; }
 /* ===================================================================== Sessions */
 .bigtitle { margin:4px var(--pr) 6px var(--pl); font:600 30px/36px var(--font); letter-spacing:-.01em; }
 .scroll.haspull { position:relative; }
-#lscroll .inner { padding-bottom:24px; min-height:100%; }
+#lscroll > .inner { padding-bottom:24px; min-height:100%; }
 .pull { position:absolute; left:50%; top:0; margin-left:-11px; width:22px; height:22px; color:var(--ink-3); opacity:0; pointer-events:none; }
 .pull svg { display:block; transition:transform .1s; }
 .pull.armed { color:var(--ink-2); }
@@ -420,7 +420,7 @@ body.kb #tabbar, body.unpaired #tabbar { display:none; }
 .pnav .nside.r > .nbtn:nth-last-child(1 of :not([hidden])) { margin-right:calc(var(--pr) - 14px); }
 .pnav .nside.r > .txt:nth-last-child(1 of :not([hidden])) { margin-right:calc(var(--pr) - 8px); }
 .pnav .nside.r > .nbtn:is([data-nav=new], [data-nav=refresh]):nth-last-child(1 of :not([hidden])) { margin-right:calc(var(--pr) - 15px); }
-.page .scroll .inner { padding-bottom:24px; min-height:100%; }
+.page .scroll > .inner { padding-bottom:24px; min-height:100%; }
 .page:not(.root) .pbody2 { padding-top:4px; }
 .empty .eacts { margin-top:16px; display:flex; justify-content:center; gap:10px; }
 a.pill { display:inline-flex; align-items:center; text-decoration:none; }
@@ -558,7 +558,7 @@ body.kb .edta { padding-bottom:12px; }
 .srow.irow .l1 { grid-area:1/1; }
 .srow.irow .l2 { grid-area:2/1; }
 .srow.irow::after { left:var(--pl); }
-.pthread .scroll .inner { padding-bottom:0; }
+.pthread .scroll > .inner { padding-bottom:0; }
 .tcards { padding:16px var(--pr) 20px var(--pl); }
 .page:not(.root) .tcards { padding-top:16px; }
 .tmsg { margin-bottom:22px; }

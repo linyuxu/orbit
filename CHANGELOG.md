@@ -8,6 +8,9 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
+- Formulas are KaTeX's own again: the Calendar's meeting panel named its rules .mopen / .mrel, KaTeX's names for an
+  opening delimiter and a relation, so every ( and = of a formula was a grey flex box 138 px in (answers, notes, views).
+  The Calendar's are .cal-open / .cal-rel now; the phone's .inner rules (KaTeX's \\rlap) take only a page's own.
 - The editors' ⌃P (↑) keeps the column in the Mac app, Safari and the iPad: CodeMirror 6.36 put it at the line's end
   there (WebKit's caretPositionFromPoint), so a region grown with ⌃Space ⌃P went wrong too. @codemirror/view 6.44.2,
   @codemirror/state 6.7.6 (web/cm; also Safari 26's stale selection fragments and scroll on focus).

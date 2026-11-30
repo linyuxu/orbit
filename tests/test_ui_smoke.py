@@ -1829,6 +1829,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"openWiki('missing-{name}.png', {json.dumps(n)})"); page.wait_for_timeout(300)
             self.assertFalse(any(vault.rglob(f"missing-{name}.png.md")), name)
 
+    def test_a_formula_is_not_styled_by_orbit(self):
+        """KaTeX names its atoms .mopen .mrel .mbin …: no rule of Orbit's styles them (the Calendar's meeting panel was
+        .mopen / .mrel: every ( and = of a formula became a grey flex box, 138 px in)."""
+        for name, page in self.each():
+            self.open(page)
+            got = page.evaluate("""() => {
+              const d = document.createElement('div'); d.className = 'md'; document.querySelector('#conv').append(d);
+              d.innerHTML = renderMd('$$mix = \\text{RMSNorm}(\\text{shuffle}(tokens) + tokens)$$');
+              const out = [...d.querySelectorAll('.mopen, .mrel, .mbin, .mclose')].map(e => { const c = getComputedStyle(e); return [e.className, c.display, c.paddingLeft, c.flexDirection]; });
+              d.remove(); return out; }""")
+            self.assertTrue(got, name)
+            for cls, display, pad, _ in got:
+                self.assertEqual((display == "flex", pad), (False, "0px"), (name, cls, display))
+
     def test_cat_theme(self):
         """Settings → Appearance → Theme: Default or the cat's (named after it once it has a name). The cat's colours stay
         light whatever the system's scheme (and so does the code's highlighting), the logo is the cat; it is there from
