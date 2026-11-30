@@ -31,6 +31,8 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
   main tab, ⌘⇧[ ] and ⌥⇧[ ] go to the next tab, ⌘⇧O back to the main panel; focusing it gives it the keyboard. (The
   app finds its windows by their own webview: Tauri's list leaves out a window that holds one more, so ⌘W went to
   another window.)
+- A site's webview in the Mac app sends Safari's user agent (this Mac's Safari version): Google's sign-in refuses what
+  looks like an app's embedded webview.
 - A dialog is modal: its keys are its own wherever the keyboard was (a site's webview in the Mac app gives it back, a
   key the app's menu took goes to it: ⌘⇧[ ] switch the Open window's tabs, not the main tabs), and a click outside a
   dialog closes it as Cancel (the Open window and Settings already did).

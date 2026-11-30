@@ -15,6 +15,8 @@
 //! x y w h are the page's CSS px in its viewport, which are the window's logical points. The page is told where the
 //! site went, its title and when it loads: window.deskBrowser({id, url, title, loading}). A link that would open a
 //! window opens in the same webview.
+//! The site sees Safari's user agent (this Mac's Safari version): WKWebView's own lacks "Version/… Safari/…", and some
+//! sites (Google's sign-in) refuse what looks like an app's embedded webview.
 //! Orbit's keys in the site (web/src/framekeys.js, as in a frame) come back to the page: the script asks to open
 //! http://orbit-shell.invalid/browser-key?combo=… (a window: no load in the site stops), denied here, and the page
 //! runs the key as from beside (window.deskSiteKey(id, combo)), the keyboard back in the page.
@@ -51,6 +53,20 @@ fn log(what: &str) {
     }
 }
 
+/// Safari's user agent, its version this Mac's Safari's (read once).
+fn safari_ua() -> &'static str {
+    static UA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    UA.get_or_init(|| {
+        let v = std::process::Command::new("/usr/bin/defaults")
+            .args(["read", "/Applications/Safari.app/Contents/Info", "CFBundleShortVersionString"])
+            .output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .unwrap_or_else(|| "18.0".into());
+        format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{v} Safari/605.1.15")
+    })
+}
+
 fn web_url(s: &str) -> Option<Url> {
     Url::parse(s).ok().filter(|u| u.scheme() == "http" || u.scheme() == "https")
 }
@@ -73,6 +89,9 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
     let (x, y, w, h) = (num(q, "x"), num(q, "y"), num(q, "w").max(1.0), num(q, "h").max(1.0));
     let have = app.get_webview(&lbl);
     log(&format!("{what} {lbl} x={x} y={y} w={w} h={h} have={}", have.is_some()));
+    if what == "open" && have.is_none() {
+        log(&format!("ua {}", safari_ua()));
+    }
     match what {
         "open" => {
             let Some(url) = q.get("url").and_then(|u| web_url(u)) else { return };
@@ -90,6 +109,7 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                                                         win.to_string(), id.clone(), id.clone(), id.clone());
             let nav_lbl = lbl.clone();
             let builder = WebviewBuilder::new(&lbl, WebviewUrl::External(url))
+                .user_agent(safari_ua())
                 .initialization_script(format!("window.__ORBIT_SITE__ = true;\n{}", include_str!("../../web/src/framekeys.js")))
                 .on_page_load(move |v, p| {
                     let loading = matches!(p.event(), PageLoadEvent::Started);
