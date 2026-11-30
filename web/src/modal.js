@@ -102,7 +102,7 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
       else if (e.target.closest("[data-cancel]")) finish(false);
       else if (e.target.closest("[data-ok]")) finish(true);
     });
-    back.addEventListener("mousedown", e => { e.preventDefault(); });
+    back.addEventListener("mousedown", e => { e.preventDefault(); finish(false); });  // (a click outside it: as Cancel)
     const trap = e => { if (!box.contains(e.target) && !e.target.closest(".menu")) { e.stopPropagation(); (focusables()[0] || box).focus(); } };
     document.addEventListener("focusin", trap, true);
     openModal({

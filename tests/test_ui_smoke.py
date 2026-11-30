@@ -875,10 +875,26 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 # The keyboard: into the site when the page focuses its place; Orbit's keys in it come back as from beside
                 page.evaluate("focusMain(); focusSide()"); page.wait_for_timeout(200)
                 self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks], name)
+                # A dialog is modal: ⌘O over the site hides it, the keyboard back to the page (hidden, a webview keeps
+                # it), and a key still coming from the site is the finder's (⌘⇧] its next tab, not the main tabs')
+                f0, n = page.evaluate("S.file"), len(asks)
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyO')"); page.wait_for_selector(".finder"); page.wait_for_timeout(500)
+                self.assertIn("hide", [a[0] for a in asks[n:]], name)
+                t0 = page.evaluate("document.querySelector('.finder [data-t].cur').dataset.t")
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'MS:BracketRight')"); page.wait_for_timeout(200)
+                self.assertIn("page", [a[0] for a in asks[n:]], name)
+                self.assertEqual(page.evaluate("S.file"), f0, name)
+                self.assertNotEqual(page.evaluate("document.querySelector('.finder [data-t].cur').dataset.t"), t0, name)
+                t1 = page.evaluate("document.querySelector('.finder [data-t].cur').dataset.t")
+                page.evaluate("deskKey('MS:BracketRight')"); page.wait_for_timeout(200)  # (the app's menu took it: the finder's too)
+                self.assertNotEqual(page.evaluate("document.querySelector('.finder [data-t].cur').dataset.t"), t1, name)
+                self.assertEqual(page.evaluate("S.file"), f0, name)
+                page.mouse.click(5, 400); page.wait_for_timeout(300)  # (a click outside it: gone)
+                self.assertEqual(page.evaluate("!!document.querySelector('.finder')"), False, name)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyQ')")  # (not one of Orbit's: nothing)
                 self.assertTrue(page.evaluate("!!S.side"), name)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyW')"); page.wait_for_timeout(300)
-                self.assertEqual((page.evaluate("S.side"), asks[-1][0]), (None, "close"), name)  # ⌘W in the site: its side tab closed
+                self.assertEqual((page.evaluate(f"(S.side || {{}}).id === {json.dumps(sid)}"), asks[-1][0]), (False, "close"), name)  # ⌘W in the site: its side tab closed
                 # A site as a main tab: ⌘W in it closes that tab
                 page.evaluate("openWebTab('https://example.org/')"); page.wait_for_timeout(700)
                 self.assertEqual(page.evaluate("S.file"), "web:https://example.org/", name)
@@ -903,7 +919,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn(self.work + "/", page.inner_text("body"), name)  # (its completion)
             page.click(".dialog .pickbtn"); page.wait_for_timeout(300)
             self.assertEqual(page.input_value(".dialog .field input"), "~/picked/here", name)
-            page.keyboard.press("Escape"); page.keyboard.press("Escape"); page.wait_for_timeout(200)
+            page.mouse.click(5, 400); page.wait_for_timeout(200)  # (a click outside a dialog: as Cancel)
+            self.assertEqual(page.evaluate("!!document.querySelector('.dialog')"), False, name)
             page.evaluate("newSession(); 0"); page.wait_for_selector(".dialog .field.pick .pickbtn")
             page.click(".dialog .field.pick .pickbtn"); page.wait_for_timeout(300)
             self.assertEqual(page.input_value(".dialog .field.pick input"), "~/picked/here", name)

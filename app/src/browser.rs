@@ -9,6 +9,9 @@
 //!   close                 gone (its tab closed)
 //!   nav     op            back · forward · reload · stop
 //!   focus                 the keyboard into the site (⌘⇧O to it, a click on its tab)
+//!   page                  the keyboard back to the page (no id: it focused something of its own, a dialog opened)
+//! A site hidden gives the keyboard back to the page too: a hidden webview keeps it otherwise (a dialog over it would
+//! not get its keys).
 //! x y w h are the page's CSS px in its viewport, which are the window's logical points. The page is told where the
 //! site went, its title and when it loads: window.deskBrowser({id, url, title, loading}). A link that would open a
 //! window opens in the same webview.
@@ -53,6 +56,15 @@ fn web_url(s: &str) -> Option<Url> {
 }
 
 pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, String>) {
+    let page = || {
+        if let Some(p) = app.get_webview(win) {
+            let _ = p.set_focus();
+        }
+    };
+    if what == "page" {
+        log("page");
+        return page();
+    }
     let id = q.get("id").cloned().unwrap_or_default();
     if id.is_empty() {
         return;
@@ -121,6 +133,7 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
         "hide" => {
             if let Some(v) = have {
                 let _ = v.hide();
+                page();
             }
         }
         "focus" => {

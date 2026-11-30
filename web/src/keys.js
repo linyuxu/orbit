@@ -166,9 +166,18 @@ window.addEventListener("keydown", onKey, true);
 window.addEventListener("keydown", e => { if (e.key === "Escape") e.preventDefault(); });  // Esc never leaves macOS full screen
 // Keys the app shell owns natively arrive here, routed like typed keys.
 window.deskEsc = () => handleEsc();
+/* A key the app hands the page while a dialog is up (its menu took it: the page did not have the keyboard; a site's
+   webview had it): the dialog's, as if typed in it (⌘⇧[ ] its tabs, the key that opened it closes it). */
+function modalKey(combo, via) {
+  logPage("key via app", { combo, via, modal: modal.kind });
+  const fake = { metaKey: /^[^:]*M/.test(combo), ctrlKey: /^[^:]*C/.test(combo), altKey: /^[^:]*A/.test(combo), shiftKey: /^[^:]*S/.test(combo),
+                 key: "", target: document.activeElement, preventDefault() {}, stopPropagation() {} };
+  if (modal.opener && combo === modal.opener && modal.kind !== "finder") { closeModal(); return; }
+  if (!modal.onKey(fake, combo) && combo === "Escape") modal.close();
+}
 window.deskKey = combo => {
   const fake = { metaKey: /^[^:]*M/.test(combo), ctrlKey: false, altKey: false, key: "", preventDefault() {}, stopPropagation() {} };
-  if (modal) { if (combo === "Escape") modal.close(); return; }
+  if (modal) { modalKey(combo, "menu"); return; }
   if (window.deskModal()) return;  // a dialog in the side tab
   if (combo === "CX:1") return onlyMain();
   if (panelFocused() && panelKey(fake, combo)) return;

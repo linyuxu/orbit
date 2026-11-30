@@ -61,10 +61,19 @@ function nativeSync() {
 setInterval(() => { if (SITEVIEW.views.size) nativeSync(); }, 250);  // (a menu opening over it, the panel moving)
 addEventListener("resize", nativeSync);
 function nativeNav(id, op) { nativeAsk("nav", { id, op }); }
+/* The page focused something of its own (a dialog's field, the input) while the keyboard is in a site: it comes back
+   (a dialog is modal: its keys are its own). */
+document.addEventListener("focusin", e => {
+  if (SITEVIEW.on && SITEVIEW.views.size && !SITEVIEW.quiet && !document.hasFocus() && !(e.target.classList && e.target.classList.contains("nativeweb")))
+    nativeAsk("page", {});
+}, true);
 /* One of Orbit's keys in a site (the app gave the page the keyboard back): as from a frame beside, or as a main tab's. */
 window.deskSiteKey = (id, combo) => {
   const v = SITEVIEW.views.get(String(id));
   if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;
+  if (modal) {  // (a dialog is up: its key, as typed in it; the keyboard is the page's again)
+    nativeAsk("page", {}); modalKey(combo, "site"); return;
+  }
   SITEVIEW.quiet = true; v.el.focus({ preventScroll: true }); SITEVIEW.quiet = false;  // (the key acts on what has it)
   if (S.side && sideFrame() === v.el) runForwarded(combo);
   else { const fn = BINDINGS.get(combo); if (fn) fn(); }

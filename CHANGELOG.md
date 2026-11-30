@@ -31,6 +31,9 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
   main tab, ⌘⇧[ ] and ⌥⇧[ ] go to the next tab, ⌘⇧O back to the main panel; focusing it gives it the keyboard. (The
   app finds its windows by their own webview: Tauri's list leaves out a window that holds one more, so ⌘W went to
   another window.)
+- A dialog is modal: its keys are its own wherever the keyboard was (a site's webview in the Mac app gives it back, a
+  key the app's menu took goes to it: ⌘⇧[ ] switch the Open window's tabs, not the main tabs), and a click outside a
+  dialog closes it as Cancel (the Open window and Settings already did).
 - PDFs are drawn by PDF.js (web/vendor/pdfjs, Apache-2.0; web/src/pdfview.js) in Orbit's own page: a PDF file, and
   a PDF on the web beside or as a tab (an arXiv paper, a .pdf link: through the server, GET /api/webpdf, only a PDF,
   never sniffed; GET /api/webkind says what an address serves). Its text is selectable: ⌘L / ❝ Quote quote it with
