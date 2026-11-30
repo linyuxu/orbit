@@ -101,6 +101,17 @@ function siteBars() {
   if (typeof showWebBar === "function") showWebBar();
 }
 const SITE_ZOOM_KEYS = { "M:Equal": 1, "MS:Equal": 1, "M:Minus": -1, "M:Digit0": 0 };
+/* ⌘L in a site (a webview of its own, or a frame beside: framekeys.js sends its selection): quoted with the page's
+   title and address, as a PDF's is. A site beside quotes into the main input; a site as a main tab into the session
+   beside it (as a file does). */
+function siteQuote(el, { text = "", url = "", title = "" } = {}) {
+  text = String(text).trim(); if (!text) return;
+  url = /^https?:\/\//i.test(url) ? String(url) : "";
+  const t = String(title || "").trim(), ref = t && url ? `${t} — ${url}` : t || url || "a web page";
+  const beside = S.side && sideFrame() === el;
+  const r = el.getBoundingClientRect();
+  quoteTo({ text, ref, at: () => ({ left: r.left + 40, bottom: r.top + 40 }), file: !beside });
+}
 /* The page focused something of its own (a dialog's field, the input) while the keyboard is in a site: it comes back
    (a dialog is modal: its keys are its own). */
 document.addEventListener("focusin", e => {
@@ -108,8 +119,9 @@ document.addEventListener("focusin", e => {
     nativeAsk("page", {});
 }, true);
 /* One of Orbit's keys in a site (the app gave the page the keyboard back): as from a frame beside, or as a main tab's. */
-window.deskSiteKey = (id, combo) => {
+window.deskSiteKey = (id, combo, more = {}) => {
   const v = SITEVIEW.views.get(String(id));
+  if (v && combo === "M:KeyL") { siteQuote(v.el, more); return; }
   if (v && combo in SITE_ZOOM_KEYS) { stepSiteZoom(String(id), SITE_ZOOM_KEYS[combo]); return; }  // (the keyboard stays in it)
   if (v && combo === "M:KeyR") { nativeNav(String(id), "reload"); return; }  // ⌘R: the site reloads, as in a browser
   if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;

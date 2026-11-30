@@ -760,6 +760,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("window.__copied = null; copyText = t => { window.__copied = t; }")
             page.click("#sideweb [data-sw=copy]")
             self.assertEqual(page.evaluate("window.__copied"), site)
+            # ⌘L with a selection in the site (framekeys.js in it sends it): quoted with its title and address, into the main input
+            page.evaluate("window.__q = null; quoteTo = q => { window.__q = [q.text, q.ref, !!q.file]; }; 0")
+            sub = next(f for f in page.frames if f.url.startswith(site))
+            sub.evaluate("parent.postMessage({orbit: 'web-key', combo: 'M:KeyL', text: 'the version', url: location.href, title: 'Version'}, '*')")
+            page.wait_for_timeout(200)
+            self.assertEqual(page.evaluate("window.__q"), ["the version", f"Version — {site}", False], name)
             page.evaluate("closeAllSides()")
             page.evaluate("openSide({kind: 'web', url: 'https://example.invalid/pdf/2410.24210', title: 'Paper'}, {focus: false})")  # a PDF:
             page.wait_for_timeout(500)  # (drawn here by PDF.js, through the server: no frame)
@@ -890,6 +896,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
                 # Its zoom: its own, per host (⌘− in it, the bar's %), times the page's
                 self.assertEqual(q.get("z"), "1", name)
+                page.evaluate("window.__q = null; quoteTo = q => { window.__q = [q.text, q.ref, !!q.file]; }; 0")
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyL', {{text: ' Hello world ', url: 'https://www.google.com/search?q=x', title: 'x - Google Search'}})")
+                self.assertEqual(page.evaluate("window.__q"), ["Hello world", "x - Google Search — https://www.google.com/search?q=x", False], name)  # ⌘L in it: quoted
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyR')"); page.wait_for_timeout(100)  # ⌘R in it: it reloads
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "reload"), name)
                 n = len(asks)

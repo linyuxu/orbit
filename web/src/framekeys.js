@@ -6,6 +6,7 @@
    - Moving about is Orbit's everywhere (interaction.md: one keyboard): ⌃N ⌃P ⌃F ⌃B scroll as ↓ ↑ → ←, ⌃V ⌥V a page,
      ⌥⇧, ⌥⇧. the top and the end; in a text field they stay the field's (macOS's own ⌃N ⌃P ⌃F ⌃B move its caret).
    - Orbit's ⌘ keys below go to Orbit (⌘⇧O back to the main panel, ⌘W, ⌘\ …); the page's own (⌘C, ⌘F …) stay its own.
+   - ⌘L with a selection quotes it into Orbit with the page's address (as ⌘L in a file or a PDF).
    It acts only in a frame directly in Orbit's page and of another origin (Orbit's own frames have keys.js), once (the
    app's copy runs first, at the document's start; a key it takes stops there: an older server's copy in the page never
    sees it, nor does the site). */
@@ -23,9 +24,12 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
     try { if (window.parent.document) return; } catch (e) { /* another origin: ours to do */ }
   }
   window.__orbitFrameKeys = true;
-  var toOrbit = function (c) {
-    if (site) open0.call(window, "http://orbit-shell.invalid/browser-key?combo=" + encodeURIComponent(c), "_blank");
-    else parent.postMessage({ orbit: "web-key", combo: c }, "*");
+  var toOrbit = function (c, more) {
+    if (site) {
+      var q = "combo=" + encodeURIComponent(c);
+      for (var k in more || {}) q += "&" + k + "=" + encodeURIComponent(more[k]);
+      open0.call(window, "http://orbit-shell.invalid/browser-key?" + q, "_blank");
+    } else parent.postMessage({ orbit: "web-key", combo: c, text: more && more.text, url: more && more.url, title: more && more.title }, "*");
   };
   var lastAt = null;
   addEventListener("pointerdown", function (e) { lastAt = e.target; }, true);
@@ -63,6 +67,13 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
       if (d === "top") el.scrollTo({ top: 0 });
       else if (d === "end") el.scrollTo({ top: el.scrollHeight });
       else el.scrollBy(x ? { left: d } : { top: d === "pg" ? pg : d === "-pg" ? -pg : d });
+      return;
+    }
+    if (c === "M:KeyL") {  // ⌘L: the selection quoted into Orbit, with where it is (none: the page's own)
+      var sel = String(getSelection() || "").trim();
+      if (!sel) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      toOrbit(c, { text: sel.slice(0, 20000), url: location.href, title: document.title });
       return;
     }
     if (ORBIT_FRAME_KEYS.indexOf(c) < 0 && !(site && /^(MS?:(Equal|Minus|Digit0)|M:KeyR)$/.test(c))) return;  // (a site's zoom, ⌘R: Orbit's)

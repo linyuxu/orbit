@@ -20,7 +20,7 @@
 //! sites (Google's sign-in) refuse what looks like an app's embedded webview.
 //! Orbit's keys in the site (web/src/framekeys.js, as in a frame) come back to the page: the script asks to open
 //! http://orbit-shell.invalid/browser-key?combo=… (a window: no load in the site stops), denied here, and the page
-//! runs the key as from beside (window.deskSiteKey(id, combo)). The keyboard stays in the site (⌘− ⌘= zoom it) unless
+//! runs the key as from beside (window.deskSiteKey(id, combo, {text, url, title}: ⌘L's)). The keyboard stays in the site (⌘− ⌘= zoom it) unless
 //! the key moves it (⌘W, ⌘O: the page asks for it, `page`).
 
 use std::collections::HashMap;
@@ -128,9 +128,13 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                     if url.host_str() == Some("orbit-shell.invalid") {  // (one of Orbit's keys: the page runs it)
                         if url.path() == "/browser-key" {
                             let combo = url.query_pairs().find(|(k, _)| k == "combo").map(|(_, v)| v.to_string()).unwrap_or_default();
+                            // (what goes with it: ⌘L's selection, the page's address and title)
+                            let more: serde_json::Map<String, serde_json::Value> = url.query_pairs().filter(|(k, _)| k != "combo")
+                                .map(|(k, v)| (k.to_string(), serde_json::Value::String(v.to_string()))).collect();
                             log(&format!("key {combo}"));
                             if let Some(p) = a3.get_webview(&w3) {  // (the keyboard stays: the page takes it if the key moves it)
-                                let _ = p.eval(format!("window.deskSiteKey && deskSiteKey({}, {})", js(&i3), js(&combo)));
+                                let more = serde_json::to_string(&more).unwrap_or_else(|_| "{}".into());
+                                let _ = p.eval(format!("window.deskSiteKey && deskSiteKey({}, {}, {more})", js(&i3), js(&combo)));
                             }
                         }
                         return NewWindowResponse::Deny;

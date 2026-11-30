@@ -456,8 +456,13 @@ const WEB_KEYS = new Set(ORBIT_FRAME_KEYS);
 addEventListener("message", e => {
   if (!EMBED && e.data && e.data.orbit === "web-key") {
     const combo = String(e.data.combo);
-    if (!WEB_KEYS.has(combo)) return;
     const fr = [...FRAMES.values()].find(f => f.contentWindow === e.source && f.hasAttribute("sandbox"));
+    if (combo === "M:KeyL") {  // ⌘L with a selection in a site (beside, or as a main tab)
+      const el = fr || [...WEB_FRAMES.values()].find(f => f.contentWindow === e.source);
+      if (el) siteQuote(el, { text: e.data.text, url: e.data.url, title: e.data.title });
+      return;
+    }
+    if (!WEB_KEYS.has(combo)) return;
     if (fr) runForwarded(combo);
     else if (fromWebTab(e.source)) { const fn = BINDINGS.get(combo); if (fn) fn(); }  // (a site as a main tab: the main pane's keys)
     return;
