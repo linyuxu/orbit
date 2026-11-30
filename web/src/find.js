@@ -4,6 +4,7 @@ const FIND = { open: false, target: null, ranges: [], i: -1, lastQ: null, back: 
 const findq = $("#findq");
 const hasHighlights = () => !!(window.CSS && CSS.highlights && window.Highlight);
 function findTarget() {
+  const pd = pdfShown(); if (pd) return { kind: "pdf", pd };  // a PDF (pdfview.js): PDF.js finds in it
   if (isPluginTab(S.file)) { const v = pviewShown(); return v && v.root ? { kind: "dom", root: v.root, box: v.box, list: v.list } : null; }  // a plugin's view
   if (S.file) { const ed = EDITORS.get(S.file); return ed && ed.ed ? { kind: "editor", ed: ed.ed } : null; }
   if (EMBED_REVIEW) return { kind: "dom", root: $("#rvbody"), box: $("#rvbody") };
@@ -32,6 +33,7 @@ function closeFind(restore = true) {
   FIND.open = false;
   $("#findbar").hidden = true;
   if (FIND.target && FIND.target.kind === "editor") { FIND.target.ed.clearFind(); if (restore) { FIND.target.ed.focus(); return; } }
+  if (FIND.target && FIND.target.kind === "pdf") { pdfFindClose(FIND.target.pd); if (restore) { FIND.target.pd.host.querySelector(".pdfscroll").focus({ preventScroll: true }); return; } }
   if (hasHighlights()) { CSS.highlights.delete("orbit-find"); CSS.highlights.delete("orbit-find-cur"); }
   FIND.ranges = [];
   if (restore) { const b = FIND.back; if (b && document.contains(b) && b !== findq) b.focus({ preventScroll: true }); else focusMain(); }
@@ -69,6 +71,11 @@ function findStep(dir) {
   const q = findq.value;
   if (!EMBED) LS.set("findq", q);
   const t = FIND.target;
+  if (t.kind === "pdf") {
+    t.pd.onCount = c => { $("#findn").textContent = c && c.total ? `${c.current}/${c.total}` : q ? "no match" : ""; };
+    if (q) pdfFind(t.pd, q, dir); else { pdfFindClose(t.pd); $("#findn").textContent = ""; }
+    return;
+  }
   if (t.kind === "editor") {
     const r = t.ed.find(q, dir);
     $("#findn").textContent = r.count ? `${r.index + 1}/${r.count}` : q ? "no match" : "";

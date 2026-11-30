@@ -132,8 +132,8 @@ function mountFile(path, ed, f) {
   } else if (f.kind === "image") {
     ed.host.innerHTML = `<div class="imgview"><img src="/api/raw?path=${encodeURIComponent(path)}&v=${f.mtime}" alt=""></div>`;
     ed.host.querySelector("img").addEventListener("click", e => openLightbox(e.target.src));
-  } else if (f.kind === "pdf") {
-    ed.host.innerHTML = `<iframe class="pdf" src="/api/raw?path=${encodeURIComponent(path)}"></iframe>`;
+  } else if (f.kind === "pdf") {  // (PDF.js: its text selectable, quoted with its page; pdfview.js)
+    pdfView(ed.host, `/api/raw?path=${encodeURIComponent(path)}&v=${f.mtime || ""}`, { ref: agentPath(path) });
   } else {
     ed.host.innerHTML = `<div class="empty"><h2>${f.kind === "too large" ? "Too large to edit here" : "Binary file"}</h2>${bytes(f.size)} · <a href="#" data-ext>Open in the default app</a></div>`;
     ed.host.querySelector("[data-ext]").addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openExternal(path, "default"); });

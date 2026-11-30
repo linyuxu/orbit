@@ -68,6 +68,8 @@ function selectedCardText() {
 function quoteSource() {
   const pq = pviewQuote();  // a plugin's thread or doc (pviews.js)
   if (pq !== undefined) return pq;
+  const pdq = pdfQuote();  // a PDF drawn here (pdfview.js): with its page
+  if (pdq !== undefined) return pdq;
   if (S.file) {
     const ed = EDITORS.get(S.file);
     if (!ed || !ed.ed) return null;

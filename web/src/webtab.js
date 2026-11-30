@@ -22,12 +22,19 @@ function openWebTab(url, { title = "" } = {}) {
 function webFrame(path) {
   let fr = WEB_FRAMES.get(path);
   if (fr) return fr;
+  if (looksPdf(webTabUrl(path))) {  // a PDF: drawn here by PDF.js (pdfview.js), quoted with its page
+    fr = pdfHost(webTabUrl(path), false);
+    $("#webframes").appendChild(fr);
+    WEB_FRAMES.set(path, fr);
+    return fr;
+  }
   fr = document.createElement("iframe");
   fr.title = webTabInfo(path).title;
   fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms allow-same-origin allow-popups-to-escape-sandbox allow-downloads allow-modals");
   fr.setAttribute("referrerpolicy", "no-referrer");
   fr.setAttribute("allow", "clipboard-write; fullscreen");
-  if (!framePdf(fr, webTabUrl(path), () => { if (S.file === path) showWebTab(path); })) fr.setAttribute("src", webTabUrl(path));  // (a PDF: through the server, side.js)
+  fr.setAttribute("src", webTabUrl(path));
+  swapToPdf(fr, webTabUrl(path), false, d => { WEB_FRAMES.set(path, d); if (S.file === path) showWebTab(path); });  // (a site that serves a PDF)
   $("#webframes").appendChild(fr);
   WEB_FRAMES.set(path, fr);
   return fr;
@@ -52,7 +59,7 @@ $("#webbar").addEventListener("click", e => {
   const url = webTabUrl(p);
   if (b.dataset.ww === "open") openUrl(url);
   else if (b.dataset.ww === "copy") copyText(url);
-  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (fr) fr.setAttribute("src", fr.dataset.pdf ? webPdfSrc(url) : url); }
+  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(url), { ref: pdfRef(url) }); else fr.setAttribute("src", url); }
   else if (b.dataset.ww === "beside") { closeFile(p); openSide({ kind: "web", url, title: webTabInfo(p).title }); }
 });
 /* Its frame's keys (framekeys.js): Orbit's, run as in the main pane (⌘W closes this tab, ⌘⇧O goes beside). */

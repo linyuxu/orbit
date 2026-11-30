@@ -35,6 +35,25 @@ def png(path, w, h):
 READY = "() => typeof S !== 'undefined' && S.groups && S.groups.length > 0"  # (the groups come with the sessions)
 
 
+def text_pdf(path, pages):
+    """A small PDF with a line of text on each page (Helvetica): PDF.js lays it over the page, selectable."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        body = f"BT /F1 18 Tf 72 700 Td ({text}) Tj ET".encode()
+        objs.append(f"<< /Length {len(body)} >>\nstream\n{body.decode()}\nendstream")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    out += f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    Path(path).write_bytes(bytes(out))
+
+
 @unittest.skipIf(sync_playwright is None, "Playwright is not installed (uv run --with playwright …)")
 class UiSmokeTest(test_skeleton.SkeletonTest):
     @classmethod
@@ -743,10 +762,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate("window.__copied"), site)
             page.evaluate("closeAllSides()")
             page.evaluate("openSide({kind: 'web', url: 'https://example.invalid/pdf/2410.24210', title: 'Paper'}, {focus: false})")  # a PDF:
-            page.wait_for_timeout(500)  # (its own frame, no sandbox: the browser's PDF viewer; through the server)
-            fr = page.locator("#sideframes iframe:not([hidden])")
-            self.assertIsNone(fr.get_attribute("sandbox"), name)
-            self.assertEqual(fr.get_attribute("src"), "/api/webpdf?url=" + quote("https://example.invalid/pdf/2410.24210", safe=""), name)
+            page.wait_for_timeout(500)  # (drawn here by PDF.js, through the server: no frame)
+            self.assertEqual(page.evaluate("document.querySelectorAll('#sideframes iframe:not([hidden])').length"), 0, name)
+            self.assertTrue(page.is_visible("#sideframes .pdfhost .pdfbar"), name)
             self.assertEqual(page.inner_text("#sideweb .sw-note"), "PDF", name)
             page.evaluate("closeAllSides()")
             code = self.req("POST", "/api/show", {"html": "<p>mine</p>", "title": "Mine"})[1]  # (an agent's page: the strict sandbox, no bar)
@@ -793,6 +811,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click(".menu .row >> nth=1"); page.wait_for_timeout(200)
             self.assertEqual(rows()[-5:], ["low", "medium", "high", "xhigh", "max"], name)
             page.keyboard.press("Escape"); page.keyboard.press("Escape")
+
+    def test_a_pdf_is_drawn_selectable_quoted_and_found(self):
+        """A PDF (a file; a site serving one, beside) is drawn by PDF.js in Orbit's page: its text selectable, quoted with
+        its page (path p.N), found by ⌘F; a site that turns out to serve a PDF beside gets the PDF's block."""
+        pdf = os.path.join(self.work, "paper.pdf")
+        text_pdf(pdf, ["Hello quoting world on page one", "Attention lives on page two"])
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("document.querySelectorAll('#fbody .textLayer span').length >= 1", timeout=20000)
+            page.wait_for_timeout(500)
+            self.assertIn("p. 1 / 2", page.inner_text("#fbody .pdfbar"), name)
+            q = page.evaluate("""() => { const s = [...document.querySelectorAll('#fbody .page[data-page-number="1"] .textLayer span')].find(x => x.textContent.includes('quoting'));
+              const r = document.createRange(); r.selectNodeContents(s); getSelection().removeAllRanges(); getSelection().addRange(r);
+              const q = quoteSource(); return q && [q.ref, q.text, q.file]; }""")
+            self.assertTrue(q[0].endswith("paper.pdf p.1"), (name, q))
+            self.assertIn("quoting world", q[1], name)
+            page.evaluate("getSelection().removeAllRanges(); openFind('attention')")
+            page.wait_for_function("document.querySelector('#findn').textContent === '1/1'", timeout=10000)
+            if os.environ.get("ORBIT_SHOT"):
+                page.screenshot(path=f"/tmp/pdf_{name}.png")
+            page.evaluate("closeFind(false); closeFile(S.file)")
+            url = f"http://127.0.0.1:{self.port}/api/raw?path={quote(pdf)}"  # (an address not named .pdf: asked)
+            page.evaluate(f"openSide({{kind: 'web', url: {json.dumps(url)}, title: 'Paper'}}, {{focus: false}}); 0")
+            page.wait_for_function("document.querySelectorAll('#sideframes .pdfhost .textLayer span').length >= 1", timeout=20000)
+            self.assertEqual(page.evaluate("document.querySelectorAll('#sideframes iframe:not([hidden])').length"), 0, name)
+            page.evaluate("closeAllSides()")
 
     def test_folder_fields_complete_and_pick(self):
         """A folder field (Add a folder to Places, New session, a schedule's) completes as typed, and its folder button

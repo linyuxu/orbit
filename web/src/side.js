@@ -98,22 +98,26 @@ function sideIcon(spec) {
 function ensureFrame(spec) {
   let fr = FRAMES.get(spec.id);
   const src = sideSrc(spec);
-  if (!fr) {
+  if (!fr && spec.kind === "web" && webExternal(spec) && looksPdf(spec.url)) {  // a PDF: drawn here (pdfview.js)
+    fr = pdfHost(spec.url, true); fr.dataset.src = src;
+    fr.addEventListener("focusin", () => { LAST_PANE.side = true; renderSide(); });
+    $("#sideframes").appendChild(fr);
+    FRAMES.set(spec.id, fr);
+  } else if (!fr) {
     fr = document.createElement("iframe");
     fr.title = "Side tab";
     // An agent's page (orbit-agent show FILE.html: served here) runs sandboxed: scripts yes, Orbit's origin no. A site
     // (orbit-agent show URL, ⌘O a URL) is another origin anyway: it keeps its own (its cookies, its sign-in), its
     // links open new windows outside the sandbox, and it is told nothing of where Orbit is.
-    let pdf = false;
     if (spec.kind === "web" && webExternal(spec)) {
       fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms allow-same-origin allow-popups-to-escape-sandbox allow-downloads allow-modals");
       fr.setAttribute("referrerpolicy", "no-referrer");
       fr.setAttribute("allow", "clipboard-write; fullscreen");
-      pdf = framePdf(fr, spec.url, () => renderSideWeb(S.side));  // (a PDF: its own frame, through the server)
+      swapToPdf(fr, spec.url, true, d => { FRAMES.set(spec.id, d); renderSide(); });  // (a site that serves a PDF)
     } else if (spec.kind === "web") fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms");
     fr.addEventListener("focus", () => { LAST_PANE.side = true; renderSide(); followSoon(); });  // (the keyboard went beside: follow follows it)
     fr.addEventListener("load", () => { fr.dataset.loaded = "1"; sideLoaded(spec, fr); });
-    if (!pdf) fr.setAttribute("src", src);
+    fr.setAttribute("src", src);
     fr.dataset.src = src;
     $("#sideframes").appendChild(fr);
     FRAMES.set(spec.id, fr);
@@ -145,13 +149,21 @@ function webIsPdf(url) {
   if (!WEBKIND.has(url)) WEBKIND.set(url, api("GET", "/api/webkind?url=" + encodeURIComponent(url)).then(d => d.type === "application/pdf").catch(() => false));
   return WEBKIND.get(url);
 }
-function asPdf(fr, url) {  // (the frame becomes the PDF's own: no sandbox, through the server)
-  fr.removeAttribute("sandbox"); fr.dataset.pdf = "1"; fr.setAttribute("src", webPdfSrc(url));
+/* A web PDF drawn by PDF.js (pdfview.js) in a block of Orbit's own page, in place of a frame: its text selectable and
+   quoted with its page. quoteHere: quoted into the main input (beside), not to a session beside it. */
+const pdfRef = url => { try { const u = new URL(url); return u.host + u.pathname; } catch { return url; } };
+function pdfHost(url, quoteHere) {
+  const d = document.createElement("div"); d.className = "pdfhost"; d.tabIndex = -1; d.dataset.pdf = "1";
+  pdfView(d, webPdfSrc(url), { ref: pdfRef(url), quoteHere });
+  return d;
 }
-function framePdf(fr, url, then) {
-  if (looksPdf(url)) { asPdf(fr, url); return true; }
-  webIsPdf(url).then(pdf => { if (pdf && fr.isConnected && !fr.dataset.pdf) { asPdf(fr, url); if (then) then(); } });
-  return false;
+/* A frame whose site turns out to serve a PDF (not known by its address): the PDF's block takes its place. */
+function swapToPdf(fr, url, quoteHere, put) {
+  webIsPdf(url).then(pdf => {
+    if (!pdf || !fr.isConnected) return;
+    const d = pdfHost(url, quoteHere); d.hidden = fr.hidden; d.dataset.src = fr.dataset.src || "";
+    fr.replaceWith(d); put(d);
+  });
 }
 function renderSideWeb(sp) {
   const bar = $("#sideweb"), on = webExternal(sp);
@@ -170,7 +182,7 @@ $("#sideweb").addEventListener("click", e => {
   const b = e.target.closest("[data-sw]"), sp = S.side; if (!b || !webExternal(sp)) return;
   if (b.dataset.sw === "open") openUrl(sp.url);
   else if (b.dataset.sw === "copy") copyText(sp.url);
-  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (fr) { fr.dataset.loaded = ""; fr.setAttribute("src", fr.dataset.pdf ? webPdfSrc(sp.url) : sp.url); } }
+  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
 });
 /* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
    the browser, a folder in the Files panel. A path is absolute, ~/…, ./… ../… (from the session's folder) or a file://

@@ -73,7 +73,7 @@ The active line's background is translucent: an opaque one hides the selection l
 | `@@` | the other sessions (title, key, group); see `interaction.md` §11 |
 | ↑ in the empty input | the input history (searchable) |
 | Drafts | per session, kept across tab switches, ⌘⇧R and restarts |
-| Quote | ❝ Quote from a card, a file or a side tab inserts `> path:lines` + the text into the right input |
+| Quote | ❝ Quote (or ⌘L) from a card, a file or a side tab inserts `> path:lines` + the text into the right input; from a PDF (drawn by PDF.js, its text selectable) `> path p.N` |
 
 ## 6. File tabs only
 
