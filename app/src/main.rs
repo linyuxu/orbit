@@ -193,10 +193,39 @@ fn window_url(label: &str, first: bool, group: &str) -> Url {
     u
 }
 
+/// A window and its page: the webview labelled as the window, not a site laid over it (browser.rs). Tauri's
+/// webview_windows() and get_webview_window() leave out a window once it holds a site's webview too, so the app finds
+/// its windows this way (a menu key, ⌘W, the badge would go to another window, or nowhere).
+#[derive(Clone)]
+struct Page {
+    win: tauri::Window,
+    view: tauri::Webview,
+}
+
+impl Page {
+    fn label(&self) -> &str { self.view.label() }
+    fn url(&self) -> tauri::Result<Url> { self.view.url() }
+    fn navigate(&self, url: Url) -> tauri::Result<()> { self.view.navigate(url) }
+    fn eval(&self, js: impl Into<String>) -> tauri::Result<()> { self.view.eval(js) }
+    fn show(&self) -> tauri::Result<()> { self.win.show() }
+    fn close(&self) -> tauri::Result<()> { self.win.close() }
+    /// The window in front, the keyboard in its page (not in a site beside it).
+    fn set_focus(&self) -> tauri::Result<()> { self.win.set_focus()?; self.view.set_focus() }
+}
+
+fn pages(app: &AppHandle) -> std::collections::BTreeMap<String, Page> {
+    app.webviews().into_iter().filter(|(l, v)| v.window().label() == l)
+        .map(|(l, view)| (l, Page { win: view.window(), view })).collect()
+}
+
+fn page(app: &AppHandle, label: &str) -> Option<Page> {
+    app.get_webview(label).filter(|v| v.window().label() == label).map(|view| Page { win: view.window(), view })
+}
+
 /// The window the user works in: the focused one, else the first.
-fn front(app: &AppHandle) -> Option<WebviewWindow> {
-    let ws = app.webview_windows();
-    ws.values().find(|w| w.is_focused().unwrap_or(false)).cloned().or_else(|| ws.get("main").cloned())
+fn front(app: &AppHandle) -> Option<Page> {
+    let ws = pages(app);
+    ws.values().find(|w| w.win.is_focused().unwrap_or(false)).cloned().or_else(|| ws.get("main").cloned())
 }
 
 /// This Mac's port (the server the app may start and stop).
@@ -412,7 +441,7 @@ fn js_string(s: &str) -> String {
 }
 
 fn show_failure(app: &AppHandle, msg: &str) {
-    let ws: Vec<WebviewWindow> = app.webview_windows().into_values().collect();
+    let ws: Vec<Page> = pages(app).into_values().collect();
     for w in &ws {
         let _ = w.navigate("tauri://localhost/index.html".parse().expect("url"));
     }
@@ -424,7 +453,7 @@ fn show_failure(app: &AppHandle, msg: &str) {
 
 /// Every window to its page (the server is up).
 fn open_pages(app: &AppHandle) {
-    for (label, w) in app.webview_windows() {
+    for (label, w) in pages(app) {
         let _ = w.navigate(window_url(&label, true, ""));
     }
 }
@@ -607,7 +636,7 @@ fn saved_windows(app: &AppHandle) -> Vec<(String, Option<(f64, f64, f64, f64)>)>
         .collect()
 }
 
-fn frame_of(w: &WebviewWindow) -> Option<(f64, f64, f64, f64)> {
+fn frame_of(w: &tauri::Window) -> Option<(f64, f64, f64, f64)> {
     if w.is_fullscreen().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
         return None;
     }
@@ -619,18 +648,17 @@ fn frame_of(w: &WebviewWindow) -> Option<(f64, f64, f64, f64)> {
 fn save_frame(app: &AppHandle, gone: Option<&str>) {
     let _ = fs::create_dir_all(state_dir());
     let mut others = String::new();
-    let mut ws: Vec<(String, WebviewWindow)> = app.webview_windows().into_iter().collect();
-    ws.sort_by(|a, b| a.0.cmp(&b.0));
+    let ws = pages(app);  // (in label order)
     for (label, w) in ws {
         if Some(label.as_str()) == gone {
             continue;
         }
-        let f = frame_of(&w);
+        let f = frame_of(&w.win);
         if label == "main" {
             if let Some((x, y, wd, h)) = f {
                 let _ = fs::write(frame_path(), format!("{x} {y} {wd} {h}\n"));
             }
-        } else if w.is_visible().unwrap_or(true) {
+        } else if w.win.is_visible().unwrap_or(true) {
             let (x, y, wd, h) = f.unwrap_or((0.0, 0.0, 0.0, 0.0));
             others.push_str(&format!("{label} {x} {y} {wd} {h}\n"));
         }
@@ -666,9 +694,9 @@ fn make_window(app: &AppHandle, label: &str, url: WebviewUrl, frame: Option<(f64
 /// ⌘⇧N (the page asks with its group): another window beside the one in front, on that group. Each window looks at a
 /// group of its own; the tabs are the server's, shared. ⌘` (macOS) goes from one to the next.
 fn new_window(app: &AppHandle, group: &str) {
-    let ws = app.webview_windows();
+    let ws = pages(app);
     let Some(label) = (2..100).map(|n| format!("w{n}")).find(|l| !ws.contains_key(l)) else { return };
-    let frame = front(app).and_then(|w| frame_of(&w)).map(|(x, y, w, h)| (x + 28.0, y + 28.0, w, h));
+    let frame = front(app).and_then(|w| frame_of(&w.win)).map(|(x, y, w, h)| (x + 28.0, y + 28.0, w, h));
     let url = if target_open() { WebviewUrl::External(window_url(&label, false, group)) } else { WebviewUrl::App("index.html".into()) };
     if let Ok(w) = make_window(app, &label, url, frame) {
         let _ = w.set_focus();
@@ -699,8 +727,8 @@ fn badge_loop(app: AppHandle) {
                 .and_then(|x| x.parse::<i64>().ok())
                 .unwrap_or(0);
             if last != Some(n) {
-                if let Some(w) = app.webview_windows().into_values().next() {  // (the Dock's: one for the app)
-                    let _ = w.set_badge_count(if n > 0 { Some(n) } else { None });
+                if let Some(w) = pages(&app).into_values().next() {  // (the Dock's: one for the app)
+                    let _ = w.win.set_badge_count(if n > 0 { Some(n) } else { None });
                 }
                 last = Some(n);
             }
@@ -719,7 +747,7 @@ fn restart_server(app: &AppHandle) {
         if !ours && server_pid().is_none() {
             return reload(&app);  // a server started elsewhere (no pid file): not ours to restart
         }
-        for w in app.webview_windows().into_values() {
+        for w in pages(&app).into_values() {
             let _ = w.eval("window.saveDraft && saveDraft()");
         }
         stop_any_server(&app);  // ours, or one an earlier launch left running
@@ -836,7 +864,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn drag_drop(window: &tauri::Window, e: &tauri::DragDropEvent) {
-    let Some(w) = window.app_handle().get_webview_window(window.label()) else { return };  // (the window dropped on)
+    let Some(w) = page(window.app_handle(), window.label()) else { return };  // (the window dropped on)
     let k = window.scale_factor().unwrap_or(1.0);
     let paths = |ps: &Vec<std::path::PathBuf>| {
         ps.iter().map(|p| js_string(&p.to_string_lossy())).collect::<Vec<_>>().join(",")
@@ -954,7 +982,7 @@ fn main() {
         // The Dock icon (or opening the app again) brings the hidden first window back when none is shown.
         RunEvent::Reopen { has_visible_windows, .. } => {
             if !has_visible_windows {
-                if let Some(w) = app.get_webview_window("main") {
+                if let Some(w) = page(app, "main") {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }

@@ -872,6 +872,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual(asks[-1][0], "bounds", name)
                 page.click("#sideweb [data-sw=back]"); page.wait_for_timeout(200)
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
+                # The keyboard: into the site when the page focuses its place; Orbit's keys in it come back as from beside
+                page.evaluate("focusMain(); focusSide()"); page.wait_for_timeout(200)
+                self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks], name)
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyQ')")  # (not one of Orbit's: nothing)
+                self.assertTrue(page.evaluate("!!S.side"), name)
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyW')"); page.wait_for_timeout(300)
+                self.assertEqual((page.evaluate("S.side"), asks[-1][0]), (None, "close"), name)  # ⌘W in the site: its side tab closed
+                # A site as a main tab: ⌘W in it closes that tab
+                page.evaluate("openWebTab('https://example.org/')"); page.wait_for_timeout(700)
+                self.assertEqual(page.evaluate("S.file"), "web:https://example.org/", name)
+                tid = page.evaluate("webTabId('web:https://example.org/')")
+                self.assertIn(("open", tid), [(a[0], a[1].get("id")) for a in asks], name)
+                page.evaluate(f"deskSiteKey({json.dumps(tid)}, 'M:KeyW')"); page.wait_for_timeout(300)
+                self.assertNotEqual(page.evaluate("S.file"), "web:https://example.org/", name)
                 page.evaluate("closeAllSides()")
             finally:
                 ctx.close()

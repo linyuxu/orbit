@@ -8,9 +8,13 @@
 //!   hide                  out of sight (another tab, the panel put away, a menu or a dialog over it)
 //!   close                 gone (its tab closed)
 //!   nav     op            back · forward · reload · stop
+//!   focus                 the keyboard into the site (⌘⇧O to it, a click on its tab)
 //! x y w h are the page's CSS px in its viewport, which are the window's logical points. The page is told where the
 //! site went, its title and when it loads: window.deskBrowser({id, url, title, loading}). A link that would open a
 //! window opens in the same webview.
+//! Orbit's keys in the site (web/src/framekeys.js, as in a frame) come back to the page: the script asks to open
+//! http://orbit-shell.invalid/browser-key?combo=… (a window: no load in the site stops), denied here, and the page
+//! runs the key as from beside (window.deskSiteKey(id, combo)), the keyboard back in the page.
 
 use std::collections::HashMap;
 
@@ -32,7 +36,7 @@ fn js(s: &str) -> String {
 
 /// Tell the page about its site: what changed, as the fields of the object deskBrowser gets.
 fn tell(app: &AppHandle, win: &str, id: &str, fields: &str) {
-    if let Some(w) = app.get_webview_window(win) {
+    if let Some(w) = app.get_webview(win) {
         let _ = w.eval(format!("window.deskBrowser && window.deskBrowser({{id: {}, {fields}}})", js(id)));
     }
 }
@@ -74,6 +78,7 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                                                         win.to_string(), id.clone(), id.clone(), id.clone());
             let nav_lbl = lbl.clone();
             let builder = WebviewBuilder::new(&lbl, WebviewUrl::External(url))
+                .initialization_script(format!("window.__ORBIT_SITE__ = true;\n{}", include_str!("../../web/src/framekeys.js")))
                 .on_page_load(move |v, p| {
                     let loading = matches!(p.event(), PageLoadEvent::Started);
                     let u = v.url().map(|u| u.to_string()).unwrap_or_default();
@@ -82,6 +87,17 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                 })
                 .on_document_title_changed(move |_, title| { log(&format!("title {title}")); tell(&a2, &w2, &i2, &format!("title: {}", js(&title))) })
                 .on_new_window(move |url, _| {  // (a link to a new window: this webview goes there)
+                    if url.host_str() == Some("orbit-shell.invalid") {  // (one of Orbit's keys: the page runs it)
+                        if url.path() == "/browser-key" {
+                            let combo = url.query_pairs().find(|(k, _)| k == "combo").map(|(_, v)| v.to_string()).unwrap_or_default();
+                            log(&format!("key {combo}"));
+                            if let Some(p) = a3.get_webview(&w3) {
+                                let _ = p.set_focus();
+                                let _ = p.eval(format!("window.deskSiteKey && deskSiteKey({}, {})", js(&i3), js(&combo)));
+                            }
+                        }
+                        return NewWindowResponse::Deny;
+                    }
                     if let Some(v) = a3.get_webview(&nav_lbl) {
                         if web_url(url.as_str()).is_some() {
                             let _ = v.navigate(url.clone());
@@ -105,6 +121,11 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
         "hide" => {
             if let Some(v) = have {
                 let _ = v.hide();
+            }
+        }
+        "focus" => {
+            if let Some(v) = have {
+                let _ = v.set_focus();
             }
         }
         "close" => {

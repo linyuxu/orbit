@@ -14,9 +14,19 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
   "M:Slash", "MS:KeyR", "M:Digit1", "M:Digit2", "M:Digit3", "M:Digit4", "M:Digit5", "M:Digit6", "M:Digit7", "M:Digit8",
   "M:Digit9"];
 (function () {
-  if (window.top === window || window.parent !== window.top || window.__orbitFrameKeys) return;
-  try { if (window.parent.document) return; } catch (e) { /* another origin: ours to do */ }
+  /* A site in the Mac app's webview of its own (app/src/browser.rs: __ORBIT_SITE__) is a page on its own: its keys go
+     to Orbit through the app (a window it asks for and denies), not to a parent. */
+  var site = window.__ORBIT_SITE__ === true && window.top === window, open0 = window.open;
+  if (window.__orbitFrameKeys) return;
+  if (!site) {
+    if (window.top === window || window.parent !== window.top) return;
+    try { if (window.parent.document) return; } catch (e) { /* another origin: ours to do */ }
+  }
   window.__orbitFrameKeys = true;
+  var toOrbit = function (c) {
+    if (site) open0.call(window, "http://orbit-shell.invalid/browser-key?combo=" + encodeURIComponent(c), "_blank");
+    else parent.postMessage({ orbit: "web-key", combo: c }, "*");
+  };
   var lastAt = null;
   addEventListener("pointerdown", function (e) { lastAt = e.target; }, true);
   var editable = function (el) {
@@ -57,6 +67,6 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
     }
     if (ORBIT_FRAME_KEYS.indexOf(c) < 0) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    parent.postMessage({ orbit: "web-key", combo: c }, "*");
+    toOrbit(c);
   }, true);
 })();

@@ -7,7 +7,10 @@
    The place is an empty block (.nativeweb) where the frame would be. Its rect goes to the app when it moves (a resize,
    the panel's width, the zoom) and the webview hides when the place is out of sight (another tab, the panel put away)
    or when a menu, a dialog or a finder is over it (the webview is drawn above the page: it would cover them).
-   The app tells where the site went, its title and when it loads (deskBrowser): the bar above it says so. */
+   The app tells where the site went, its title and when it loads (deskBrowser): the bar above it says so.
+   The keyboard: the page focusing the place (⌘⇧O to it, its tab shown) puts the keyboard into the site; Orbit's keys
+   in the site (framekeys.js there) come back through the app (deskSiteKey), the keyboard back in the page, and run as
+   from beside (⌘W closes that side tab or main tab, ⌘⇧[ ] go to the next tab). */
 const SITEVIEW = { on: false, views: new Map() };  // id → {el, url, shown, rect, cur, title, loading}
 SITEVIEW.on = !EMBED && typeof inApp === "function" && inApp();
 function nativeAsk(what, params) {
@@ -22,6 +25,7 @@ function nativeAsk(what, params) {
 function nativePlace(id, url) {
   const el = document.createElement("div"); el.className = "nativeweb"; el.tabIndex = -1; el.dataset.native = id;
   SITEVIEW.views.set(id, { el, url, shown: false, rect: "", cur: url, title: "", loading: true, made: false });
+  el.addEventListener("focus", () => { if (!SITEVIEW.quiet) nativeAsk("focus", { id }); });  // (the keyboard into the site)
   new ResizeObserver(nativeSync).observe(el);
   setTimeout(nativeSync, 0);
   return el;
@@ -57,6 +61,14 @@ function nativeSync() {
 setInterval(() => { if (SITEVIEW.views.size) nativeSync(); }, 250);  // (a menu opening over it, the panel moving)
 addEventListener("resize", nativeSync);
 function nativeNav(id, op) { nativeAsk("nav", { id, op }); }
+/* One of Orbit's keys in a site (the app gave the page the keyboard back): as from a frame beside, or as a main tab's. */
+window.deskSiteKey = (id, combo) => {
+  const v = SITEVIEW.views.get(String(id));
+  if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;
+  SITEVIEW.quiet = true; v.el.focus({ preventScroll: true }); SITEVIEW.quiet = false;  // (the key acts on what has it)
+  if (S.side && sideFrame() === v.el) runForwarded(combo);
+  else { const fn = BINDINGS.get(combo); if (fn) fn(); }
+};
 /* The app: the site went somewhere, has a title, loads. */
 window.deskBrowser = d => {
   const v = d && SITEVIEW.views.get(String(d.id)); if (!v) return;
