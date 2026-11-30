@@ -874,8 +874,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
                 # Its zoom: its own, per host (⌘− in it, the bar's %), times the page's
                 self.assertEqual(q.get("z"), "1", name)
+                n = len(asks)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:Minus')"); page.wait_for_timeout(100)
-                self.assertEqual((asks[-1][0], asks[-1][1].get("z")), ("zoom", "0.9"), name)
+                self.assertEqual([(a[0], a[1].get("z")) for a in asks[n:]], [("zoom", "0.9")], name)  # (the keyboard stays in the site: no "page")
                 self.assertIn("90%", page.inner_text("#sideweb"), name)
                 self.assertEqual(page.evaluate("LS.get('siteZoom', {})['www.google.com']"), 0.9, name)
                 page.click("#sideweb [data-sw=zoom]"); page.wait_for_selector(".menu")
@@ -903,8 +904,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual(page.evaluate("!!document.querySelector('.finder')"), False, name)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyQ')")  # (not one of Orbit's: nothing)
                 self.assertTrue(page.evaluate("!!S.side"), name)
+                n = len(asks)
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyW')"); page.wait_for_timeout(300)
-                self.assertEqual((page.evaluate(f"(S.side || {{}}).id === {json.dumps(sid)}"), asks[-1][0]), (False, "close"), name)  # ⌘W in the site: its side tab closed
+                self.assertEqual(page.evaluate(f"(S.side || {{}}).id === {json.dumps(sid)}"), False, name)
+                self.assertIn("close", [a[0] for a in asks[n:]], name)
+                self.assertIn("page", [a[0] for a in asks[n:]], name)  # (the keyboard back to the page: the site is gone)  # ⌘W in the site: its side tab closed
                 # A site as a main tab: ⌘W in it closes that tab
                 page.evaluate("openWebTab('https://example.org/')"); page.wait_for_timeout(700)
                 self.assertEqual(page.evaluate("S.file"), "web:https://example.org/", name)

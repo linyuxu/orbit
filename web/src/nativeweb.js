@@ -110,7 +110,7 @@ document.addEventListener("focusin", e => {
 /* One of Orbit's keys in a site (the app gave the page the keyboard back): as from a frame beside, or as a main tab's. */
 window.deskSiteKey = (id, combo) => {
   const v = SITEVIEW.views.get(String(id));
-  if (v && combo in SITE_ZOOM_KEYS) { stepSiteZoom(String(id), SITE_ZOOM_KEYS[combo]); return; }
+  if (v && combo in SITE_ZOOM_KEYS) { stepSiteZoom(String(id), SITE_ZOOM_KEYS[combo]); return; }  // (the keyboard stays in it)
   if (!v || !ORBIT_FRAME_KEYS.includes(combo)) return;
   if (modal) {  // (a dialog is up: its key, as typed in it; the keyboard is the page's again)
     nativeAsk("page", {}); modalKey(combo, "site"); return;
@@ -118,6 +118,10 @@ window.deskSiteKey = (id, combo) => {
   SITEVIEW.quiet = true; v.el.focus({ preventScroll: true }); SITEVIEW.quiet = false;  // (the key acts on what has it)
   if (S.side && sideFrame() === v.el) runForwarded(combo);
   else { const fn = BINDINGS.get(combo); if (fn) fn(); }
+  setTimeout(() => {  // (the key moved the keyboard to the page's own: the app gives it the keyboard)
+    const a = document.activeElement;
+    if (!(a && a.classList && a.classList.contains("nativeweb") && SITEVIEW.views.has(a.dataset.native))) nativeAsk("page", {});
+  }, 0);
 };
 /* The app: the site went somewhere, has a title, loads. */
 window.deskBrowser = d => {

@@ -20,7 +20,8 @@
 //! sites (Google's sign-in) refuse what looks like an app's embedded webview.
 //! Orbit's keys in the site (web/src/framekeys.js, as in a frame) come back to the page: the script asks to open
 //! http://orbit-shell.invalid/browser-key?combo=… (a window: no load in the site stops), denied here, and the page
-//! runs the key as from beside (window.deskSiteKey(id, combo)), the keyboard back in the page.
+//! runs the key as from beside (window.deskSiteKey(id, combo)). The keyboard stays in the site (⌘− ⌘= zoom it) unless
+//! the key moves it (⌘W, ⌘O: the page asks for it, `page`).
 
 use std::collections::HashMap;
 
@@ -128,8 +129,7 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
                         if url.path() == "/browser-key" {
                             let combo = url.query_pairs().find(|(k, _)| k == "combo").map(|(_, v)| v.to_string()).unwrap_or_default();
                             log(&format!("key {combo}"));
-                            if let Some(p) = a3.get_webview(&w3) {
-                                let _ = p.set_focus();
+                            if let Some(p) = a3.get_webview(&w3) {  // (the keyboard stays: the page takes it if the key moves it)
                                 let _ = p.eval(format!("window.deskSiteKey && deskSiteKey({}, {})", js(&i3), js(&combo)));
                             }
                         }
