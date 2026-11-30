@@ -8,6 +8,9 @@ offers is `API_VERSION` there, which a plugin's `requires_api` is checked agains
 
 Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
 
+- The editors' ⌃P (↑) keeps the column in the Mac app, Safari and the iPad: CodeMirror 6.36 put it at the line's end
+  there (WebKit's caretPositionFromPoint), so a region grown with ⌃Space ⌃P went wrong too. @codemirror/view 6.44.2,
+  @codemirror/state 6.7.6 (web/cm; also Safari 26's stale selection fragments and scroll on focus).
 - One keyboard in a site beside too: in the Mac app a site in a side tab (another origin) moves as everywhere in Orbit,
   ⌃N ⌃P ⌃F ⌃B, ⌃V ⌥V, ⌥⇧, ⌥⇧. (the page or its own scrolling box; in its text fields they stay the field's), and
   Orbit's ⌘ keys reach Orbit. web/src/framekeys.js is the one copy: the app puts it in every frame, the server in an

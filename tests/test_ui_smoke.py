@@ -1257,6 +1257,28 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_editor_vertical_motion_keeps_its_column(self):
+        """⌃N ⌃P (↓ ↑) in the editors keep the column, in WebKit too (CodeMirror before 6.38 put ↑ at the line's end
+        there: Safari's caretPositionFromPoint), in a Markdown note (its markup hidden) and in code; with the mark set
+        they extend the region."""
+        for ext in ["md", "txt"]:
+            f = Path(self.work) / f"vertical.{ext}"
+            f.write_text("Some **bold** words in a line\nsecond plain line here\nthird line of text\n")
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate(f"openFile({json.dumps(str(f))}, {{pinned: true}}); 0")
+                page.wait_for_selector("#fbody .cm-content"); page.wait_for_timeout(400)
+                V = f"EDITORS.get({json.dumps(str(f))}).ed.view"
+                where = lambda: page.evaluate(f"(() => {{ const v = {V}, r = v.state.selection.main, l = v.state.doc.lineAt(r.head); return [l.number, r.head - l.from, r.anchor]; }})()")
+                page.evaluate(f"(() => {{ const v = {V}; v.focus(); v.dispatch({{selection: {{anchor: v.state.doc.line(2).from + 3}}}}); }})()")
+                page.keyboard.press("Control+n"); self.assertEqual(where()[:2], [3, 3], (ext, name))
+                page.keyboard.press("Control+p"); self.assertEqual(where()[:2], [2, 3], (ext, name))  # (not the line's end)
+                page.keyboard.press("ArrowDown"); page.keyboard.press("ArrowUp"); self.assertEqual(where()[:2], [2, 3], (ext, name))
+                start = page.evaluate(f"{V}.state.selection.main.head")
+                page.keyboard.press("Control+Space"); page.keyboard.press("Control+n")
+                self.assertEqual(where(), [3, 3, start], (ext, name))  # (the region from the mark)
+                page.keyboard.press("Control+g"); page.evaluate("closeFile(S.file)")
+
     def test_emacs_motion_keys_are_arrows_everywhere(self):
         """⌃F ⌃B ⌃P ⌃N are → ← ↑ ↓ in the lists and trees (the left panel, Schedules); where text is edited they stay
         the editor's (the composer with text, the code editor); the empty composer's ⌃P is its ↑ (earlier requests)."""
