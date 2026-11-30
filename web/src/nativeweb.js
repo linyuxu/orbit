@@ -167,6 +167,7 @@ window.deskSiteKey = (id, combo, more = {}) => {
   }
   SITEVIEW.quiet = true; v.el.focus({ preventScroll: true }); SITEVIEW.quiet = false;  // (the key acts on what has it)
   if (S.side && sideFrame() === v.el) runForwarded(combo);
+  else if (combo === "CX:1") onlyMain();
   else { const fn = BINDINGS.get(combo); if (fn) fn(); }
   setTimeout(() => {  // (the key moved the keyboard to the page's own: the app gives it the keyboard)
     const a = document.activeElement;

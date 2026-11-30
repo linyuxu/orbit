@@ -465,7 +465,7 @@ addEventListener("message", e => {
     }
     if (!WEB_KEYS.has(combo)) return;
     if (fr) runForwarded(combo);
-    else if (fromWebTab(e.source)) { const fn = BINDINGS.get(combo); if (fn) fn(); }  // (a site as a main tab: the main pane's keys)
+    else if (fromWebTab(e.source)) { if (combo === "CX:1") onlyMain(); else { const fn = BINDINGS.get(combo); if (fn) fn(); } }  // (a site as a main tab: the main pane's keys)
     return;
   }
   if (e.origin !== location.origin || !e.data || !e.data.orbit) return;

@@ -2019,6 +2019,7 @@ name = "orbit-app"
 version = "0.2.0"
 dependencies = [
  "libc",
+ "objc2",
  "serde_json",
  "tauri",
  "tauri-build",

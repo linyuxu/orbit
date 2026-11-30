@@ -771,6 +771,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_timeout(200)  # ⌘L with nothing selected in it: to its address, selected
             self.assertEqual(page.evaluate("[document.activeElement.className, document.activeElement.selectionEnd - document.activeElement.selectionStart]"), ["sw-url", len(other)], name)
             page.keyboard.press("Escape")
+            # Orbit's panel keys work from inside the site (framekeys.js in it, as the app and the server put it there):
+            # ⌃⌥H ⌃⌥L move the side panel's edge, ⌃X 1 closes every panel beside the main one
+            sub = next(f for f in page.frames if f.url.startswith(f"http://localhost:{self.port}/api/version"))
+            sub.evaluate(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "src", "framekeys.js")).read() + "; 0")
+            page.evaluate("document.querySelector('#sideframes iframe:not([hidden])').focus()"); sub.evaluate("document.body.tabIndex = -1; document.body.focus()")
+            w0 = page.evaluate("S.sideW")
+            page.keyboard.press("Control+Alt+KeyH"); page.wait_for_timeout(200)
+            self.assertGreater(page.evaluate("S.sideW"), w0, name)  # (the edge moved left: the side panel wider)
+            page.keyboard.press("Control+Alt+KeyL"); page.wait_for_timeout(200)
+            self.assertAlmostEqual(page.evaluate("S.sideW"), w0, 3, name)
             page.evaluate("window.__copied = null; copyText = t => { window.__copied = t; }")
             page.click("#sideweb [data-sw=copy]")
             self.assertEqual(page.evaluate("window.__copied"), other, (name, page.evaluate("[document.activeElement.className, S.side && S.side.url, !!document.querySelector('.menu')]")))  # (where it is now)
@@ -779,7 +789,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             sub.evaluate("parent.postMessage({orbit: 'web-key', combo: 'M:KeyL', text: 'the version', url: location.href, title: 'Version'}, '*')")
             page.wait_for_timeout(200)
             self.assertEqual(page.evaluate("window.__q"), ["the version", f"Version — {other}", False], name)
-            page.evaluate("closeAllSides()")
+            page.evaluate("document.querySelector('#sideframes iframe:not([hidden])').focus()"); sub.evaluate("document.body.focus()")
+            page.keyboard.press("Control+KeyX"); page.keyboard.press("Digit1"); page.wait_for_timeout(300)  # ⌃X 1 in it
+            self.assertEqual(page.evaluate("S.side"), None, name)
             page.evaluate("openSide({kind: 'web', url: 'https://example.invalid/pdf/2410.24210', title: 'Paper'}, {focus: false})")  # a PDF:
             page.wait_for_timeout(500)  # (drawn here by PDF.js, through the server: no frame)
             self.assertEqual(page.evaluate("document.querySelectorAll('#sideframes iframe:not([hidden])').length"), 0, name)

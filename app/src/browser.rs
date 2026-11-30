@@ -25,6 +25,37 @@
 //! the key moves it (⌘W, ⌘O: the page asks for it, `page`).
 
 use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// Each site's WKWebView (its pointer, as a number), by its webview's label: which one has the keyboard is asked of
+/// the window (focused_site).
+static VIEWS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+
+/// The site of window `win` that has the keyboard (its id), if one does: the window's first responder is its WKWebView
+/// or inside it. A key the site's page did not take reaches the app's menu (its document still loading: framekeys.js
+/// not in it yet; a site that runs no script) and goes to the page as from the site (main.rs route). Main thread.
+pub fn focused_site(app: &AppHandle, win: &str) -> Option<String> {
+    let views: Vec<(String, usize)> = VIEWS.lock().ok()?.as_ref()?.iter()
+        .filter(|(l, _)| l.starts_with(&format!("{win}-site-"))).map(|(l, p)| (l.clone(), *p)).collect();
+    if views.is_empty() {
+        return None;
+    }
+    let ns = app.get_window(win)?.ns_window().ok()? as *mut objc2::runtime::AnyObject;
+    unsafe {
+        let mut r: *mut objc2::runtime::AnyObject = objc2::msg_send![ns, firstResponder];
+        while !r.is_null() {
+            if let Some((l, _)) = views.iter().find(|(_, p)| *p == r as usize) {
+                return Some(l[win.len() + 6..].to_string());
+            }
+            let view: bool = objc2::msg_send![r, respondsToSelector: objc2::sel!(superview)];
+            if !view {
+                break;
+            }
+            r = objc2::msg_send![r, superview];
+        }
+    }
+    None
+}
 
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
@@ -151,6 +182,12 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
             match window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w, h)) {
                 Ok(v) => {
                     log("made");
+                    let l = lbl.clone();
+                    let _ = v.with_webview(move |pv| {
+                        if let Ok(mut m) = VIEWS.lock() {
+                            m.get_or_insert_with(HashMap::new).insert(l, pv.inner() as usize);
+                        }
+                    });
                     if let Some(z) = zoom(q) {
                         let _ = v.set_zoom(z);
                     }
@@ -190,6 +227,11 @@ pub fn request(app: &AppHandle, win: &str, what: &str, q: &HashMap<String, Strin
             }
         }
         "close" => {
+            if let Ok(mut m) = VIEWS.lock() {
+                if let Some(m) = m.as_mut() {
+                    m.remove(&lbl);
+                }
+            }
             if let Some(v) = have {
                 let _ = v.close();
             }

@@ -563,6 +563,12 @@ fn reload(app: &AppHandle) {
 /// Run one of the page's shortcuts (a combo from its SHORTCUTS table, e.g. "M:KeyN"): menu items and native keys.
 fn route(app: &AppHandle, combo: &str) {
     if let Some(w) = front(app) {
+        // A site has the keyboard (its page did not take the key: still loading): the key is the site's, the keyboard
+        // stays there unless the key moves it (the page's deskSiteKey, as for a key framekeys.js passes on)
+        if let Some(id) = browser::focused_site(app, w.label()) {
+            let _ = w.eval(&format!("window.deskSiteKey && deskSiteKey({}, {}, {{}})", js_string(&id), js_string(combo)));
+            return;
+        }
         let _ = w.show();
         let _ = w.set_focus();
         let _ = w.eval(&format!("window.deskKey && deskKey({})", js_string(combo)));
@@ -591,6 +597,11 @@ const ROUTES: &[(&str, &str)] = &[
     ("go-side-next", "AS:BracketRight"),
     ("go-ask", "M:KeyK"),
     ("go-shell", "M:KeyJ"),
+    ("site-address", "M:KeyL"),
+    ("site-reload", "M:KeyR"),
+    ("site-zoom-in", "M:Equal"),
+    ("site-zoom-out", "M:Minus"),
+    ("site-zoom-reset", "M:Digit0"),
 ];
 
 // ------------------------------------------------------------------ window frame and Dock badge
@@ -859,6 +870,13 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &sep()?,
             &key("go-ask", "Quick Ask…", "CmdOrCtrl+K")?,
             &key("go-shell", "Shell", "CmdOrCtrl+J")?,
+            &sep()?,
+            // A site's keys (its page takes them once loaded; these: while it loads): with no site, the page's own
+            &key("site-address", "Quote, or a Site's Address", "CmdOrCtrl+L")?,
+            &key("site-reload", "Recent, or Reload the Site", "CmdOrCtrl+R")?,
+            &key("site-zoom-in", "Forward, or Zoom In the Site", "CmdOrCtrl+=")?,
+            &key("site-zoom-out", "Back, or Zoom Out the Site", "CmdOrCtrl+-")?,
+            &key("site-zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
         ],
     )?;
     let help = Submenu::with_items(app, "Help", true, &[&item("shortcuts", "Keyboard Shortcuts (⌘/)")?])?;

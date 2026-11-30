@@ -14,7 +14,10 @@
 var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight", "M:Backslash", "MS:BracketLeft",
   "MS:BracketRight", "M:KeyO", "MC:KeyO", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB", "MS:KeyP", "M:KeyI", "M:Comma",
   "M:Slash", "MS:KeyR", "M:Digit1", "M:Digit2", "M:Digit3", "M:Digit4", "M:Digit5", "M:Digit6", "M:Digit7", "M:Digit8",
-  "M:Digit9"];
+  "M:Digit9",
+  // the panels' (commands.js "Panels"): an edge ⌃⌥H ⌃⌥L ⌃⌥K ⌃⌥J, ⌘T, ⌘⇧I, ⌃X 1; moving tabs; the views; a voice call's
+  "CA:KeyH", "CA:KeyL", "CA:KeyK", "CA:KeyJ", "M:KeyT", "MS:KeyI", "CX:1", "MC:KeyH", "MC:KeyL", "MC:KeyS", "MC:KeyC",
+  "MS:KeyC", "MS:KeyD", "MS:KeyF", "MS:KeyV", "MS:KeyA"];
 (function () {
   /* A site in the Mac app's webview of its own (app/src/browser.rs: __ORBIT_SITE__) is a page on its own: its keys go
      to Orbit through the app (a window it asks for and denies), not to a parent. */
@@ -32,7 +35,7 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
       open0.call(window, "http://orbit-shell.invalid/browser-key?" + q, "_blank");
     } else parent.postMessage({ orbit: "web-key", combo: c, text: more && more.text, url: more && more.url, title: more && more.title }, "*");
   };
-  var lastAt = null;
+  var lastAt = null, chordX = false;
   addEventListener("pointerdown", function (e) { lastAt = e.target; }, true);
   var editable = function (el) {
     return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -59,8 +62,13 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
   addEventListener("keydown", function (e) {
     if (e.isComposing) return;
     var m = (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
+    if (chordX) {  // ⌃X then 1: every panel beside the main one closed (Emacs's C-x 1)
+      chordX = false;
+      if (!m && e.code === "Digit1") { e.preventDefault(); e.stopImmediatePropagation(); toOrbit("CX:1"); return; }
+    }
     if (!m) return;
     var c = m + ":" + e.code, mv = MOVE[c];
+    if (c === "C:KeyX" && !editable(e.target)) { chordX = true; e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (mv) {
       if (editable(e.target)) return;
       e.preventDefault(); e.stopImmediatePropagation();

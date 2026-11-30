@@ -41,6 +41,10 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
   PDF: a site beside into the main input, a site as a main tab into the session beside it.
 - A site's address on its bar is editable, as in a browser: ⌘L (nothing selected in it) goes there, ⏎ loads what was
   typed (a bare host: https; words: a Google search) and gives the site the keyboard, Esc puts the address back.
+- Orbit's keys are the same in a site as elsewhere: the panels' (⌃⌥H ⌃⌥L ⌃⌥K ⌃⌥J move an edge, ⌘T, ⌘⇧I, ⌃X 1), moving
+  tabs, the views, a voice call's. In the Mac app they work while the site still loads too: a key its page did not take
+  reaches the app's menu, which asks the window whether a site has the keyboard (its first responder) and gives the key
+  to the page as from the site (the Go menu holds ⌘L ⌘R ⌘= ⌘− ⌘0 for that).
 - A dialog is modal: its keys are its own wherever the keyboard was (a site's webview in the Mac app gives it back, a
   key the app's menu took goes to it: ⌘⇧[ ] switch the Open window's tabs, not the main tabs), and a click outside a
   dialog closes it as Cancel (the Open window and Settings already did).
