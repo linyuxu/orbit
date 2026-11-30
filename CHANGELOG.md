@@ -23,6 +23,9 @@ Plugins: Orbit can be extended without changing it, and updated with `git pull` 
 - The Mac app's keys work while a site in a side tab has the keyboard (another origin: its keys never reached Orbit's
   page): a Go menu holds ⌘⇧O (back to the main panel), ⌘\, ⌘W, ⌘⇧[ ⌘⇧], ⌥⇧[ ⌥⇧], ⌘K, ⌘J, and File ⌘N, ⌘O, ⌘⌃O, as
   accelerators. WKWebView gives the menu only a key no page took, so elsewhere the page runs them as before.
+- A PDF on the web (an arXiv paper, a .pdf link) beside or as a tab is no longer blank: a sandboxed frame has no
+  plugins, so the browser's PDF viewer never ran there. It is shown through the server (GET /api/webpdf: only a PDF,
+  never sniffed; GET /api/webkind says what an address serves) in a frame of Orbit's own, as a PDF file is.
 - The input's footer says the effort too ("effort: default" where the harness takes one), and a click on it offers
   Model and Effort (each a submenu, the current one marked); before, a click offered the model only.
 - A command an agent runs in the background shows above the input as a subagent does: shell · what it does · its

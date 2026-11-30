@@ -104,14 +104,17 @@ function ensureFrame(spec) {
     // An agent's page (orbit-agent show FILE.html: served here) runs sandboxed: scripts yes, Orbit's origin no. A site
     // (orbit-agent show URL, ⌘O a URL) is another origin anyway: it keeps its own (its cookies, its sign-in), its
     // links open new windows outside the sandbox, and it is told nothing of where Orbit is.
+    let pdf = false;
     if (spec.kind === "web" && webExternal(spec)) {
       fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms allow-same-origin allow-popups-to-escape-sandbox allow-downloads allow-modals");
       fr.setAttribute("referrerpolicy", "no-referrer");
       fr.setAttribute("allow", "clipboard-write; fullscreen");
+      pdf = framePdf(fr, spec.url, () => renderSideWeb(S.side));  // (a PDF: its own frame, through the server)
     } else if (spec.kind === "web") fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms");
     fr.addEventListener("focus", () => { LAST_PANE.side = true; renderSide(); followSoon(); });  // (the keyboard went beside: follow follows it)
     fr.addEventListener("load", () => { fr.dataset.loaded = "1"; sideLoaded(spec, fr); });
-    fr.setAttribute("src", src); fr.dataset.src = src;
+    if (!pdf) fr.setAttribute("src", src);
+    fr.dataset.src = src;
     $("#sideframes").appendChild(fr);
     FRAMES.set(spec.id, fr);
   } else if ((fr.dataset.src || fr.getAttribute("src")) !== src) {
@@ -131,6 +134,25 @@ function ensureFrame(spec) {
 /* A site in a side tab: its bar (where it is, Reload, Copy link, Open in the browser). A site that refuses to be framed
    (most sign-in pages, GitHub, Google) shows blank, and a page cannot tell: the bar is always there for it. */
 const webExternal = sp => !!sp && sp.kind === "web" && /^https?:\/\//i.test(sp.url || "");
+/* A site that is a PDF (an arXiv paper, a .pdf link) stays blank in a sandboxed frame (a sandbox has no plugins, and
+   the browser's PDF viewer is one): it is shown through the server (/api/webpdf, only a PDF, never sniffed) in a frame
+   of Orbit's own without a sandbox, as a PDF file is. Known by its address, else by what the site says it serves. */
+const WEBKIND = new Map();
+const looksPdf = url => { try { const p = new URL(url).pathname.toLowerCase(); return p.endsWith(".pdf") || p.includes("/pdf/"); } catch { return false; } };
+const webPdfSrc = url => "/api/webpdf?url=" + encodeURIComponent(url);
+function webIsPdf(url) {
+  if (looksPdf(url)) return Promise.resolve(true);
+  if (!WEBKIND.has(url)) WEBKIND.set(url, api("GET", "/api/webkind?url=" + encodeURIComponent(url)).then(d => d.type === "application/pdf").catch(() => false));
+  return WEBKIND.get(url);
+}
+function asPdf(fr, url) {  // (the frame becomes the PDF's own: no sandbox, through the server)
+  fr.removeAttribute("sandbox"); fr.dataset.pdf = "1"; fr.setAttribute("src", webPdfSrc(url));
+}
+function framePdf(fr, url, then) {
+  if (looksPdf(url)) { asPdf(fr, url); return true; }
+  webIsPdf(url).then(pdf => { if (pdf && fr.isConnected && !fr.dataset.pdf) { asPdf(fr, url); if (then) then(); } });
+  return false;
+}
 function renderSideWeb(sp) {
   const bar = $("#sideweb"), on = webExternal(sp);
   bar.hidden = !on;
@@ -138,7 +160,7 @@ function renderSideWeb(sp) {
   let host = sp.url; try { host = new URL(sp.url).host; } catch {}
   const mixed = location.protocol === "https:" && /^http:/i.test(sp.url);  // (an https page frames no http one)
   const html = `<span class="sw-host" title="${esc(sp.url)}">${esc(host)}</span>` +
-    (mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
+    ((FRAMES.get(sp.id) || {}).dataset?.pdf ? `<span class="sw-note">PDF</span>` : mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
     `<button class="ibtn sm" data-sw="reload" title="Reload">${I("refresh", 12)}</button>` +
     `<button class="ibtn sm" data-sw="copy" title="Copy link">${I("copy", 12)}</button>` +
     `<button class="btn sm quiet" data-sw="open" title="Open in the browser">Open in browser</button>`;
@@ -148,7 +170,7 @@ $("#sideweb").addEventListener("click", e => {
   const b = e.target.closest("[data-sw]"), sp = S.side; if (!b || !webExternal(sp)) return;
   if (b.dataset.sw === "open") openUrl(sp.url);
   else if (b.dataset.sw === "copy") copyText(sp.url);
-  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (fr) { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
+  else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (fr) { fr.dataset.loaded = ""; fr.setAttribute("src", fr.dataset.pdf ? webPdfSrc(sp.url) : sp.url); } }
 });
 /* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
    the browser, a folder in the Files panel. A path is absolute, ~/…, ./… ../… (from the session's folder) or a file://

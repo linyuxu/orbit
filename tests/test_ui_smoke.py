@@ -742,6 +742,13 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click("#sideweb [data-sw=copy]")
             self.assertEqual(page.evaluate("window.__copied"), site)
             page.evaluate("closeAllSides()")
+            page.evaluate("openSide({kind: 'web', url: 'https://example.invalid/pdf/2410.24210', title: 'Paper'}, {focus: false})")  # a PDF:
+            page.wait_for_timeout(500)  # (its own frame, no sandbox: the browser's PDF viewer; through the server)
+            fr = page.locator("#sideframes iframe:not([hidden])")
+            self.assertIsNone(fr.get_attribute("sandbox"), name)
+            self.assertEqual(fr.get_attribute("src"), "/api/webpdf?url=" + quote("https://example.invalid/pdf/2410.24210", safe=""), name)
+            self.assertEqual(page.inner_text("#sideweb .sw-note"), "PDF", name)
+            page.evaluate("closeAllSides()")
             code = self.req("POST", "/api/show", {"html": "<p>mine</p>", "title": "Mine"})[1]  # (an agent's page: the strict sandbox, no bar)
             page.evaluate(f"openSide({{kind: 'web', url: {json.dumps(code['url'])}, title: 'Mine'}}, {{focus: false}})")
             page.wait_for_timeout(800)

@@ -28,7 +28,7 @@ from orbit.machines import federation, https, remote
 from orbit.server.forward import FILE_ROUTES, Forward
 from orbit.server.streams import Streams
 from orbit.server.watch import Watch
-from orbit.server.support import UPLOAD_MAX, USAGE, append_log, choose_folder, complete_dir, font_families, save_upload
+from orbit.server.support import UPLOAD_MAX, USAGE, WEBPDF_MAX, append_log, choose_folder, complete_dir, font_families, save_upload, web_kind, web_url
 from orbit.services import schedule
 from orbit.services.shell import open_terminal_app
 from orbit.workspace import files, findfiles, notes, skills
@@ -608,6 +608,47 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         self.end_headers()
         self.wfile.write(data)
 
+    def _web_pdf(self, url: str) -> None:
+        """A PDF from the web, passed on as it comes (a site beside, a tab): only a PDF (anything else could run as
+        Orbit's page), never sniffed, at most WEBPDF_MAX bytes."""
+        import urllib.request
+        try:
+            web_url(url)
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) Orbit", "Accept": "application/pdf,*/*"})
+            r = urllib.request.urlopen(req, timeout=20)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:  # noqa: BLE001 - unreachable, refused, an HTTP error
+            return self._json({"error": f"could not fetch it: {e}"}, 502)
+        with r:
+            ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ct != "application/pdf":
+                return self._json({"error": f"not a PDF ({ct or 'unknown'})"}, 415)
+            n = int(r.headers.get("Content-Length") or 0)
+            if n > WEBPDF_MAX:
+                return self._json({"error": "too large"}, 413)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Disposition", "inline")
+            self.send_header("Cache-Control", "private, max-age=3600")
+            if n:
+                self.send_header("Content-Length", str(n))
+            else:
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            self.end_headers()
+            sent = 0
+            try:
+                while sent < WEBPDF_MAX:
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    sent += len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
     def _file(self, path: Path, cache: bool, headers: dict | None = None) -> None:
         try:
             data = path.read_bytes()
@@ -1003,6 +1044,13 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(found)
             if p == "/api/places":  # the folders added to the Files panel (desk/places.py)
                 return self._json({"places": self.desk.places()})
+            if p == "/api/webkind":  # what a web address serves (a site beside or as a tab: a PDF is shown through webpdf)
+                try:
+                    return self._json({"type": web_kind(q.get("url", ""))})
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+            if p == "/api/webpdf":  # a web PDF passed on, so the browser's own viewer shows it (no sandbox needed)
+                return self._web_pdf(q.get("url", ""))
             if p == "/api/search":
                 text = q.get("q", "")
                 terms = [t.lower() for t in text.split()]

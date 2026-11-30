@@ -95,6 +95,44 @@ def complete_dir(q: str) -> list[str]:
 
 
 
+WEBPDF_MAX = 200 * 1024 * 1024  # bytes of a web PDF passed on, at most
+_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
+
+def web_url(url: str) -> str:
+    """A web address Orbit fetches (an http(s) one); ValueError otherwise."""
+    from urllib.parse import urlparse
+    u = urlparse(url or "")
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ValueError("an http(s) address")
+    return url
+
+
+def looks_pdf(url: str) -> bool:
+    """A web address that names a PDF by its path (…/x.pdf, arXiv's /pdf/ID): no need to ask the site."""
+    from urllib.parse import urlparse
+    path = urlparse(url).path.lower()
+    return path.endswith(".pdf") or "/pdf/" in path
+
+
+def web_kind(url: str) -> str:
+    """What a web address serves, by its Content-Type (a HEAD, else the first byte); "" when the site does not say."""
+    import urllib.request
+    web_url(url)
+    if looks_pdf(url):
+        return "application/pdf"
+    for method, headers in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"})):
+        try:
+            req = urllib.request.Request(url, method=method, headers={"User-Agent": _UA, **headers})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if ct:
+                    return ct
+        except Exception:  # noqa: BLE001 - a site that refuses HEAD: the GET; neither: unknown
+            continue
+    return ""
+
+
 def choose_folder(prompt: str = "", start: str = "") -> dict:
     """The system's folder picker on this Mac (a folder field's 📁: the page is on this machine): {"path"}, or
     {"path": None} when cancelled; ValueError elsewhere. Blocks until the user picks (at most 10 minutes)."""

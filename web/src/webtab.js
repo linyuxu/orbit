@@ -27,7 +27,7 @@ function webFrame(path) {
   fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms allow-same-origin allow-popups-to-escape-sandbox allow-downloads allow-modals");
   fr.setAttribute("referrerpolicy", "no-referrer");
   fr.setAttribute("allow", "clipboard-write; fullscreen");
-  fr.setAttribute("src", webTabUrl(path));
+  if (!framePdf(fr, webTabUrl(path), () => { if (S.file === path) showWebTab(path); })) fr.setAttribute("src", webTabUrl(path));  // (a PDF: through the server, side.js)
   $("#webframes").appendChild(fr);
   WEB_FRAMES.set(path, fr);
   return fr;
@@ -39,7 +39,7 @@ function showWebTab(path) {
   let host = url; try { host = new URL(url).host; } catch {}
   const mixed = location.protocol === "https:" && /^http:/i.test(url);
   $("#webbar").innerHTML = `<span class="sw-host" title="${esc(url)}">${esc(host)}</span>` +
-    (mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
+    (fr.dataset.pdf ? `<span class="sw-note">PDF</span>` : mixed ? `<span class="sw-note">http: shown only in the browser</span>` : `<span class="sw-note" title="Some sites refuse to be shown inside another page: open those in the browser">blank? open it in the browser</span>`) +
     `<button class="ibtn sm" data-ww="beside" title="Open beside instead">${I("panel", 12)}</button>` +
     `<button class="ibtn sm" data-ww="reload" title="Reload">${I("refresh", 12)}</button>` +
     `<button class="ibtn sm" data-ww="copy" title="Copy link">${I("copy", 12)}</button>` +
@@ -52,7 +52,7 @@ $("#webbar").addEventListener("click", e => {
   const url = webTabUrl(p);
   if (b.dataset.ww === "open") openUrl(url);
   else if (b.dataset.ww === "copy") copyText(url);
-  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (fr) fr.setAttribute("src", url); }
+  else if (b.dataset.ww === "reload") { const fr = WEB_FRAMES.get(p); if (fr) fr.setAttribute("src", fr.dataset.pdf ? webPdfSrc(url) : url); }
   else if (b.dataset.ww === "beside") { closeFile(p); openSide({ kind: "web", url, title: webTabInfo(p).title }); }
 });
 /* Its frame's keys (framekeys.js): Orbit's, run as in the main pane (⌘W closes this tab, ⌘⇧O goes beside). */
