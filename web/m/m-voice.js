@@ -37,10 +37,9 @@ function micWhy(e) {
 /* ===================================================================== drawing */
 const callName = () => { const s = S.sessions.get(VOICE.sid); return s ? sessionTitle(s) : "the session"; };
 /* iOS lets no web page use the microphone in the background or with the screen locked, so the screen stays awake
-   while Orbit is in front (Misc → Keep the screen on; on by default) and always during a call (the Screen Wake Lock;
-   iOS 16.4+, gone by itself when the page is hidden, taken again on return or at the next tap). */
-const keepAwake = () => LS.get("keepAwake", true) !== false;
-function awakeWanted() { return keepAwake() || (VOICE.phase !== "idle" && VOICE.phase !== "ended" && !!VOICE.mic); }
+   during a call, and only then (the Screen Wake Lock; iOS 16.4+, gone by itself when the page is hidden, taken again on
+   return or at the next tap): otherwise the phone turns its screen off as it would. */
+function awakeWanted() { return VOICE.phase !== "idle" && VOICE.phase !== "ended" && !!VOICE.mic; }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) holdScreen(awakeWanted()); });
 document.addEventListener("pointerdown", () => { if (!VC.lock && awakeWanted()) holdScreen(true); }, true);  // (if it needs a gesture)
 async function holdScreen(on) {
@@ -56,6 +55,7 @@ function renderVoice() {
   const on = VOICE.phase !== "idle", live = on && VOICE.phase !== "ended", here = on && VOICE.sid === S.current;
   watchMic();
   holdScreen(awakeWanted());
+  setTimeout(dimSync);  // (a call begins: the minute starts; over: no dark screen. Later: DIM is declared below)
   /* The voice button: this session's call (its bars follow the sound; a tap shows the call view), else a new call. */
   const b = $("#callbtn");
   const busy = (live && !here) || (!on && voiceAway());  // (one call at a time: another session's or device's)
@@ -205,13 +205,13 @@ document.addEventListener("visibilitychange", () => {
   renderVoice();
 });
 renderVoice();
-holdScreen(awakeWanted());  // (Orbit open: the screen stays on, if Misc says so)
+holdScreen(awakeWanted());
 
 /* ===================================================================== the dark screen
-   The screen stays on (above), and after a minute untouched it goes nearly black — an OLED shows black for almost
+   In a call the screen stays on (above), and after a minute untouched it goes nearly black — an OLED shows black for almost
    nothing — with only the call's gyroscope (or the time) faintly in the middle; a tap brings Orbit back (that tap does
    nothing else). A web page cannot set the display's brightness: this is the closest it gets. */
-const DIM = { tm: 0, on: false, gyro: null, clock: 0, AFTER_MS: 60000 };
+const DIM = { tm: 0, on: false, gyro: null, clock: 0, want: false, AFTER_MS: 60000 };
 function dimArm() {
   clearTimeout(DIM.tm);
   if (document.hidden || !awakeWanted()) return;
@@ -235,6 +235,10 @@ function dimDraw() {
   const s = live && S.sessions.get(VOICE.sid);
   d.querySelector(".dword").textContent = live ? `${VOICE_WORD[VOICE.phase]}${VOICE.muted ? " · muted" : ""}${s ? ` · ${sessionTitle(s)}` : ""}` : "";
   d.querySelector(".dtime").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function dimSync() {  // a call began or ended
+  const w = awakeWanted(); if (w === DIM.want) return;
+  DIM.want = w; if (w) dimArm(); else { clearTimeout(DIM.tm); dimOff(); }
 }
 function dimOff() {
   if (!DIM.on) return;

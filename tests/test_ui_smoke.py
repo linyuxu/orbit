@@ -2135,6 +2135,30 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             time.sleep(0.1)
         self.assertFalse(Path(p).exists(), f"{p} is still there")
 
+    def test_phone_screen_is_held_and_darkened_only_in_a_call(self):
+        """The phone holds its screen on (and darkens it after a minute untouched) only during a voice call: otherwise
+        it sleeps as it would; the call over, the dark screen goes."""
+        self.new_session("awake")
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.sessions && S.sessions.size > 0", timeout=15000)
+                page.evaluate("DIM.AFTER_MS = 300; 0")
+                page.evaluate("document.dispatchEvent(new Event('pointerdown')); 0"); page.wait_for_timeout(700)  # (a touch, then untouched past the "minute", no call)
+                self.assertFalse(page.evaluate("awakeWanted()"), name)
+                self.assertTrue(page.evaluate("document.querySelector('#dimmer').hidden"), name)
+                self.assertTrue(page.evaluate("(() => { VOICE.phase = 'listening'; VOICE.mic = {}; const r = awakeWanted(); VOICE.phase = 'idle'; VOICE.mic = null; return r; })()"), name)  # (in a call)
+                page.evaluate("window.realAwake = awakeWanted; awakeWanted = () => true; dimSync(); 0")  # a call begins (no microphone here)
+                page.wait_for_timeout(700)
+                self.assertFalse(page.evaluate("document.querySelector('#dimmer').hidden"), name)
+                page.evaluate("awakeWanted = realAwake; dimSync(); 0")  # over
+                page.wait_for_timeout(400)
+                self.assertTrue(page.evaluate("document.querySelector('#dimmer').hidden"), name)
+            finally:
+                ctx.close()
+
     def test_phone_usage_has_openai(self):
         self.new_session("usage")
         code, e = self.req("POST", "/api/settings", {"live_budget": 10})

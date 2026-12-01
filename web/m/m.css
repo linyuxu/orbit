@@ -672,11 +672,6 @@ body.vcall #toast { bottom:calc(268px + var(--sab)); }  /* (over the call view, 
 /* One call at a time: while one is on (another session's, or another device's), the voice button waits. */
 #callbtn.vbusy { color:var(--ink-3); opacity:.45; }
 
-/* Misc → Keep the screen on */
-.mrow.awake { display:flex; align-items:center; gap:12px; padding:10px 16px; min-height:52px; }
-.mrow.awake .aw-t { flex:1; min-width:0; display:flex; flex-direction:column; }
-.mrow.awake .nm { font-size:16px; color:var(--ink); }
-.mrow.awake .sub { font-size:13px; color:var(--ink-3); margin-top:1px; }
 
 /* The dark screen (m-voice.js): nearly black, the call's gyroscope (or the time) faint in the middle. */
 #dimmer { position:fixed; inset:0; z-index:9999; background:#000; display:flex; flex-direction:column; align-items:center; justify-content:center;
