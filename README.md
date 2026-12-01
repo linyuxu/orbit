@@ -54,8 +54,8 @@ groups keep the work apart; the agents keep running when the window closes, and 
 
 | | |
 |---|---|
-| ![The Files panel filtered: still a tree; a file shown beside](docs/images/files.png) | ![⌘O: groups first, then every session with its status and agent](docs/images/open.png) |
-| **Files:** a filter keeps the tree; a click previews a file beside the conversation. | **⌘O:** jump to any group, session, file or note; search every session's history. |
+| ![The Files panel filtered: still a tree; a file shown beside](docs/images/files.png) | ![⌘P: groups first, then every session with its status and agent](docs/images/open.png) |
+| **Files:** a filter keeps the tree; a click previews a file beside the conversation. | **⌘P:** jump to any group, session, file or note; search every session's history. |
 | ![A group's home page](docs/images/home.png) | <img src="docs/images/phone.png" alt="Orbit on the phone" width="260"> |
 | **A group's home:** its sessions, what happened lately, pinned decisions, schedules. | **Phone:** the same sessions, live. |
 

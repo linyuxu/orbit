@@ -24,14 +24,14 @@ Every command lives in `cli/` (thin launchers that run the repository's own Pyth
 
 After `orbit tools install`, a `claude`, `codex`, `agy` or `opencode` started in any terminal knows `orbit-agent` and can
 send to, steer and read the agents the server runs; it signs as "a terminal session in <folder>" (`$ORBIT_AGENT_NAME` overrides). It
-cannot be written to (the server does not own its process): ⌘O → Terminal attaches it for two-way work.
+cannot be written to (the server does not own its process): ⌘P → Terminal attaches it for two-way work.
 
 ## Harnesses
 
 A session runs one coding agent, its **harness** (⌘N → Harness, `orbit-agent new --harness`): **Claude Code**
 (`claude`), **Codex** (`codex app-server`), **agy** and **OpenCode** (`opencode serve`: one per session, on 127.0.0.1
 with a password of its own; models are OpenCode's `provider/model`). Each offers the permission modes it can map; each one's own
-conversations are offered by ⌘O → Other sessions (Resume). OpenCode asks the user only what its config says to ask:
+conversations are offered by ⌘P → Other sessions (Resume). OpenCode asks the user only what its config says to ask:
 bypass answers those itself, accept edits the file edits, and anything else waits in OpenCode's own TUI, which ⌘T
 attaches to the session (the tab is marked until it is answered). Design: [builddoc/opencode.md](../builddoc/opencode.md).
 
@@ -200,7 +200,7 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
 - **Plan usage** in the status bar: `Used  Claude ▬ 94% 12h 25m · 86% Fable  Codex ▬ 40% 5d 8h  Antigravity ▬ 1% 6d
   OpenAI $5.54` (Claude and Antigravity from their `/usage`, no model call; Codex from its last turn's rate limits;
   every 5 min, Refresh in the popover; OpenAI: what Orbit's voice calls cost this month, or the balance left).
-- **Resume any other session**: ⌘O → Other sessions (or + in the Groups panel → Resume another session…) lists
+- **Resume any other session**: ⌘P → Other sessions (or + in the Groups panel → Resume another session…) lists
   everything that can be resumed and is not in the Sessions tab, newest first: closed unnamed Orbit sessions, and
   Claude Code and Codex conversations that are no Orbit session (a terminal, an IDE, anywhere), on every connected
   machine (tagged with its name). A conversation named there (Claude Code's /rename, a Codex thread name) shows and is

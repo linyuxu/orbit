@@ -155,7 +155,7 @@ class Driver:
 
     @classmethod
     def external_sessions(cls, limit: int, skip: set[str]) -> list[dict[str, Any]]:
-        """Conversations started outside Orbit that it can resume (⌘O → Other sessions), newest first:
+        """Conversations started outside Orbit that it can resume (⌘P → Other sessions), newest first:
         [{"harness", "id", "cwd", "first", "time", "name"?, "title"?, "live"?}]; skip: ids Orbit already has."""
         return []
 

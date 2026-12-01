@@ -1,5 +1,5 @@
 """Places: folders the user added to the Files panel (Files → Places: "Go to a folder…", a file opened outside every
-session's folder), kept by the server so every screen has the same ones, and searched by ⌘O → All Files with the
+session's folder), kept by the server so every screen has the same ones, and searched by ⌘P → All Files with the
 open sessions' folders (workspace/findfiles.py). A place is a path as typed: /…, ~/…, or /@MACHINE/… (another
 machine's: searched there). Kept in <state>/places.json, sent to every page as {"t": "places", "places"}.
 """

@@ -106,7 +106,7 @@ const inView = (s, gid = S.group) => s.group === gid;
 function tabIds(gid = S.group) { return [...S.sessions.values()].filter(s => inView(s, gid)).map(s => s.id); }
 const fileTabs = (gid = S.group) => (S.ftabs[gid] = S.ftabs[gid] || []);
 const tabKey = () => S.file ? "f:" + S.file : S.current ? "s:" + S.current : null;
-/* The folder the Files tree, ⌘O Files and ± Review work in: the session tab's folder. */
+/* The folder the Files tree, ⌘P Files and ± Review work in: the session tab's folder. */
 /* The tree follows what is in front: the session's folder, or, for a file outside it (a note, another repo), that
    file's own root: the vault for a note, its git repo, else its folder. */
 const FILE_ROOTS = new Map();  // folder → root, learned from the server

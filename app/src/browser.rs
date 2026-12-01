@@ -22,7 +22,7 @@
 //! Orbit's keys in the site (web/src/framekeys.js, as in a frame) come back to the page: the script asks to open
 //! http://orbit-shell.invalid/browser-key?combo=… (a window: no load in the site stops), denied here, and the page
 //! runs the key as from beside (window.deskSiteKey(id, combo, {text, url, title}: ⌘L's)). The keyboard stays in the site (⌘− ⌘= zoom it) unless
-//! the key moves it (⌘W, ⌘O: the page asks for it, `page`).
+//! the key moves it (⌘W, ⌘P: the page asks for it, `page`).
 
 use std::collections::HashMap;
 use std::sync::Mutex;

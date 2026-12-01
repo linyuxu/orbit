@@ -39,6 +39,7 @@ def tool_summary(name: str, inp: dict[str, Any]) -> str:
     return ""
 
 
+CMD_MAX = 4000  # a Bash step's whole command, at most (a step's input is not kept: a Write's file would ride along)
 AGENT_TOOLS = ("Agent", "Task")  # the tool that starts a subagent (its later name, and the earlier one)
 
 
@@ -48,6 +49,8 @@ def _step(b: dict) -> dict:
     st = {"id": b.get("id", ""), "kind": "tool", "name": name, "summary": tool_summary(name, inp), "done": False, "error": False}
     if name in AGENT_TOOLS:
         st.update(agent=str(inp.get("subagent_type") or "general-purpose"), sub=[], result="")
+    if name == "Bash" and isinstance(inp.get("command"), str) and inp["command"].strip():
+        st["cmd"] = inp["command"].strip()[:CMD_MAX]  # (the whole command: summary is its first line, for one-line rows)
     if name == "Bash" and isinstance(inp.get("description"), str) and inp["description"].strip():
         st["desc"] = inp["description"].strip()[:200]  # (what it does, in words: a background command's row says it)
     return st

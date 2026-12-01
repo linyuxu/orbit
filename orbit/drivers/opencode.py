@@ -788,7 +788,7 @@ def cards(path: str, sid: str) -> list[HistoryCard]:
 
 
 def conversations(limit: int, skip: set[str] | None = None) -> list[dict[str, Any]]:
-    """OpenCode's sessions to resume (⌘O → Other sessions), newest first: top-level ones (not a subagent's), not
+    """OpenCode's sessions to resume (⌘P → Other sessions), newest first: top-level ones (not a subagent's), not
     archived, with a request."""
     path = db_path()
     if not os.path.isfile(path):

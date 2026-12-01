@@ -121,7 +121,7 @@ function cursorToBest() {
   if (best) S.pcursor = best.k;
 }
 const hitName = (r, name) => r.hit && S.filter && typeof boldTerms === "function" ? boldTerms(name, S.filter.split(/\s+/)) : esc(name);
-/* A folder chosen in ⌘O (Files & Folders): the Files panel shows it open, its folders on the way open, the keyboard
+/* A folder chosen in ⌘P (Files & Folders): the Files panel shows it open, its folders on the way open, the keyboard
    on it (rel "": the session folder itself). */
 function revealFolder(root, rel) {
   if (!S.left.shown) { S.left.shown = true; applyLeft(); }
@@ -450,7 +450,7 @@ function sessionStatus(s) {  // {cls, icon, title}: what the session is doing, o
             cancelled: { cls: "quiet", icon: I("ban", 11), title: "Its last request was stopped" } })[l.state]
     || { cls: "idle", icon: "", title: "Ready: nothing asked yet" };
 }
-/* A session's mark wherever it is listed (the left panel, tabs, side tabs, its group's home, ⌘O, @@): its agent's
+/* A session's mark wherever it is listed (the left panel, tabs, side tabs, its group's home, ⌘P, @@): its agent's
    icon with its state on it, a dot at the top-left corner (only what calls for a look: working, needs you, failed,
    paused, a new answer not seen yet); a stopped agent's icon greyed. Its title says the state in words. */
 function sessionMark(s, size = 14) {
@@ -503,7 +503,7 @@ function filterPos() { return S.filter ? Math.min(S.filterPos ?? S.filter.length
    first time is open if it is the current one. Follow (the panel's eye) opens the current root at the open file. */
 const FILES = { open: new Set(LS.get("filesOpen", [])), seen: new Set(LS.get("filesSeen", [])), other: LS.get("filesOther", false),
                 places: LS.get("filesPlaces", []), dirs: new Map() };
-/* The places (folders added here) are the server's (orbit/desk/places.py): every screen has the same, and ⌘O → All
+/* The places (folders added here) are the server's (orbit/desk/places.py): every screen has the same, and ⌘P → All
    Files searches them with the sessions' folders. This page's earlier ones (kept only here) go there once. */
 function setPlaces(list) {
   FILES.places = list; LS.set("filesPlaces", list);
@@ -682,7 +682,7 @@ async function placeDirs(q) {
   return d.dirs.map(x => `/@${m[1]}` + (x.startsWith("/") ? x : "/" + x));
 }
 async function gotoFolder() {
-  const v = await dialog({ title: "Add a folder to Places", ok: "Add to Places", fields: [{ key: "p", label: "Folder (~/…, /…, or /@machine/…): shown here, and searched by ⌘O → All Files", value: "~/",
+  const v = await dialog({ title: "Add a folder to Places", ok: "Add to Places", fields: [{ key: "p", label: "Folder (~/…, /…, or /@machine/…): shown here, and searched by ⌘P → All Files", value: "~/",
     complete: placeDirs, pick: true, pickPrompt: "A folder for Places" }],
     validate: v => v.p.trim() ? null : "Which folder?" });
   if (!v) return;

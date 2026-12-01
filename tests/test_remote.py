@@ -386,7 +386,7 @@ class RemoteTest(test_skeleton.SkeletonTest):
             self.req("POST", "/api/remotes/sbox/delete", {})
 
     def test_federation_other_machines_conversations_to_resume(self):
-        """⌘O → Other sessions lists every machine's conversations; one of box's is resumed on box."""
+        """⌘P → Other sessions lists every machine's conversations; one of box's is resumed on box."""
         import uuid
         from orbit.machines.federation import wait_for
         url = f"http://127.0.0.1:{self.rport}/?token={self.token}"

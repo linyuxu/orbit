@@ -172,7 +172,7 @@ async function closeSession(sid = S.current) {
   // Always asked (⌘W, ×, the menu): a slip of the key must not close a session. ⏎ closes, Esc keeps it.
   const busy = s.state === "working" || s.queued, bg = !busy && (s.agents > 0 || s.bg_commands > 0);
   const ok = await confirmDialog({ title: `Close “${s.name}”?`, ok: "Close", danger: busy || bg,
-    body: (busy ? "It is working: closing it stops the running request. " : bg ? `Still working in the background: ${bgWord(s)}; closing it stops them. ` : "") + "Its conversation is kept: ⌘⇧T or ⌘O reopens it." });
+    body: (busy ? "It is working: closing it stops the running request. " : bg ? `Still working in the background: ${bgWord(s)}; closing it stops them. ` : "") + "Its conversation is kept: ⌘⇧T or ⌘P reopens it." });
   if (!ok) return;
   try { await api("POST", `/api/sessions/${sid}/close`); } catch (e) { toast("Close failed: " + e.message); }
 }
@@ -260,7 +260,7 @@ $("#tabs").addEventListener("contextmenu", e => {
   if (e.target.closest("#addtab")) {  // + : a new session (its click), or open a web address or a path as a tab
     e.preventDefault();
     menu([{ label: "New session", key: "⌘N", run: newSession },
-          { label: "Open a URL or path…", key: "⌘O", run: () => openFinder() }], { at: { x: e.clientX, y: e.clientY } });
+          { label: "Open a URL or path…", key: "⌘P", run: () => openFinder() }], { at: { x: e.clientX, y: e.clientY } });
     return;
   }
   const t = e.target.closest(".tab");
@@ -271,9 +271,15 @@ $("#tabs").addEventListener("contextmenu", e => {
 });
 $("#grouppill").addEventListener("click", e => {
   if (!e.target.closest(".gcaret")) { openHome(); return; }  // the pill is the group's home tab; its ▾: another group
-  menu([...groupMenuItems(gid => switchGroup(gid), { current: S.group }),
-        { sep: true }, { label: "New group…", run: () => newGroup() }], { anchor: $("#grouppill") });
+  groupSwitcher();
 });
+/* ⌘⇧E (and the pill's ▾): another group, every machine's under its heading; typing filters; ⌘⇧E again closes it. */
+function groupSwitcher() {
+  if (modal && modal.kind === "groups") { closeModal(); return; }
+  const pill = $("#grouppill"), shown = pill && pill.offsetParent;
+  menu([...groupMenuItems(gid => switchGroup(gid), { current: S.group }), { sep: true }, { label: "New group…", run: () => newGroup() }],
+       shown ? { anchor: pill } : { at: { x: innerWidth / 2 - 120, y: 60 } }, "groups");
+}
 
 /* card actions (delegated) */
 $("#cards").addEventListener("click", e => {
@@ -359,7 +365,7 @@ function openUrl(url) {
   const m = /^orbit:\/\/session\/([\w~-]+)(?:#(\d+))?/.exec(url);
   if (m) {
     if (EMBED) { window.parent.postMessage({ orbit: "open-card", sid: m[1], cid: m[2] ? +m[2] : null }, location.origin); return; }
-    if (!S.sessions.has(m[1])) { toast("That session is closed: ⌘O lists closed named sessions"); return; }
+    if (!S.sessions.has(m[1])) { toast("That session is closed: ⌘P lists closed named sessions"); return; }
     if (m[2]) openCard(m[1], +m[2]); else switchTo(m[1]);
     return;
   }

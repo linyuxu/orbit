@@ -171,7 +171,7 @@ def main() -> None:
             page.wait_for_timeout(2000)
             page.screenshot(path=str(OUT / "files.png"))
             page.evaluate("S.filter = ''; renderLeft(); closeAllSides(); 0")
-            # 3. ⌘O: groups first, then sessions with their status and agent
+            # 3. ⌘P: groups first, then sessions with their status and agent
             page.evaluate("setPanelTab('sessions'); openFinder('Sessions')"); page.wait_for_timeout(800)
             page.screenshot(path=str(OUT / "open.png"))
             page.keyboard.press("Escape")

@@ -12,7 +12,7 @@
 //! - The Edit menu gives WebKit its ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z.
 //! - Every frame gets web/src/framekeys.js: in a site beside, ⌃N ⌃P ⌃F ⌃B ⌃V ⌥V scroll as everywhere in Orbit and
 //!   Orbit's ⌘ keys go to the page.
-//! - The Go menu holds the page's moving-about keys (⌘⇧O, ⌘W, ⌘\, ⌘O, ⌘K, …) as accelerators. WKWebView offers a key
+//! - The Go menu holds the page's moving-about keys (⌘⇧O, ⌘W, ⌘\, ⌘P, ⌘K, …) as accelerators. WKWebView offers a key
 //!   to the page first and gives the menu only what no page took (no `preventDefault`): the page's own handler runs
 //!   them as ever, and they still work while a site in a side tab has the keyboard (another origin: its keys never
 //!   reach Orbit's page).
@@ -580,7 +580,9 @@ const ROUTES: &[(&str, &str)] = &[
     ("settings", "M:Comma"),
     ("left", "M:Digit1"),
     ("new-session", "M:KeyN"),
-    ("open", "M:KeyO"),
+    ("open", "M:KeyP"),
+    ("browse", "M:KeyO"),
+    ("groups", "MS:KeyE"),
     ("search", "MS:KeyF"),
     ("week", "MS:KeyD"),
     ("schedules", "MC:KeyS"),
@@ -590,7 +592,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("go-main", "MS:KeyO"),
     ("go-close", "M:KeyW"),
     ("go-side", "M:Backslash"),
-    ("go-beside", "MC:KeyO"),
+    ("go-beside", "MC:KeyP"),
     ("go-prev", "MS:BracketLeft"),
     ("go-next", "MS:BracketRight"),
     ("go-side-prev", "AS:BracketLeft"),
@@ -838,8 +840,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &key("new-session", "New Session", "CmdOrCtrl+N")?,
-            &key("open", "Open…", "CmdOrCtrl+O")?,
-            &key("go-beside", "Open Beside…", "CmdOrCtrl+Control+O")?,
+            &key("open", "Open…", "CmdOrCtrl+P")?,
+            &key("go-beside", "Open Beside…", "CmdOrCtrl+Control+P")?,
+            &key("browse", "Browse Folders…", "CmdOrCtrl+O")?,
+            &key("groups", "Switch Group…", "CmdOrCtrl+Shift+E")?,
             &item("search", "Search History and Notes (⌘⇧F)")?,
             &sep()?,
             &item("week", "This Week's Note (⌘⇧D)")?,

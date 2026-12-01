@@ -1,4 +1,4 @@
-"""Find files by name where the user works (⌘O → All Files): every open session's folder and the user's Places (the
+"""Find files by name where the user works (⌘P → All Files): every open session's folder and the user's Places (the
 folders added to the Files panel, desk/places.py). The home is searched only when it is one of those itself: a whole
 home is slow to look through (on a Linux server with a large home, seconds a query) and mostly not what is wanted.
 Every term of the query must be in the file's path below its root (case-insensitive); the ones with more terms in
@@ -6,7 +6,7 @@ their own name come first, then shorter paths, then the newest.
 
 - A folder: its listing as the Files panel has it (files.tree: git's files, or a walk). A listing is kept: fresh for
   TREE_TTL_S, then still answered from for up to TREE_STALE_S while a new one is made beside (a large folder takes
-  seconds to list: a query never waits for it again). warm() lists them ahead (⌘O opening).
+  seconds to list: a query never waits for it again). warm() lists them ahead (⌘P opening).
 - The home, when it is a root: on macOS Spotlight (`mdfind -onlyin HOME -name TERM`, the longest term, then every
   term checked here), else (and when Spotlight fails) a walk with a time budget that skips hidden folders, ~/Library,
   the build and dependency folders and the other roots; `truncated` when the budget or the cap cut it.
@@ -78,7 +78,7 @@ def _list(root: str) -> dict | None:
 
 
 def warm(roots: list[str]) -> None:
-    """List the folders not kept fresh, beside (⌘O opening: the first query does not wait for them)."""
+    """List the folders not kept fresh, beside (⌘P opening: the first query does not wait for them)."""
     home = os.path.realpath(home_root())
     for r in outermost(roots):
         if r == home:

@@ -141,7 +141,7 @@ def subagent_work(tid, sub_dir, background=False, slow=False, agent="x1", what="
 def bg_command(tid, task="bc1", what="Run the suite"):
     """A Bash call run in the background: its result names its task and output file at once; returns its run."""
     assistant([{"type": "tool_use", "id": tid, "name": "Bash",
-                "input": {"command": "pytest -q", "description": what, "run_in_background": True}}])
+                "input": {"command": "cd tests &&\n  pytest -q", "description": what, "run_in_background": True}}])
     path = os.path.join(root, "fake", sid, "tasks", f"{task}.output")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").close()

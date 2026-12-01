@@ -42,7 +42,7 @@ function homeSoon() {
 const groupStyleOf = gid => groupOf(gid) || {};
 /* Its icon: an emoji (or a few letters), or a picture; "" when it has none. */
 function groupIconHtml(gid, size = 16) { return iconHtml(groupStyleOf(gid).icon, size); }
-/* A group's mark wherever a group is listed (the title bar's pill, the Groups panel, the group menu, ⌘O, ⌘R): its own
+/* A group's mark wherever a group is listed (the title bar's pill, the Groups panel, the group menu, ⌘P, ⌘R): its own
    icon, else a folder in its colour (a subgroup: its parent's). One look tells a group anywhere. */
 function groupMark(gid, size = 14) {
   const g = groupStyleOf(gid), color = g.color || (g.parent && (groupOf(g.parent) || {}).color) || "";

@@ -157,6 +157,7 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 #agentbar .agdetail li .sm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); font-size:calc(11px * var(--ui-k)); }
 #agentbar .agdetail li.said { display:block; color:var(--ink-2); padding:3px 0; white-space:normal; user-select:text; }
 #agentbar .agempty { color:var(--ink-3); padding:3px 0; }
+#agentbar .bgcmdline { margin:0 0 6px; font:var(--code-size)/1.45 var(--mono); color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }  /* the command, whole */
 #agentbar .agfoot { display:flex; justify-content:flex-end; padding:0 4px 3px; }
 #agentbar .aglink { border:0; background:none; padding:2px 4px; border-radius:var(--r-s); color:var(--ink-3); font:inherit; font-size:calc(11px * var(--ui-k)); cursor:default; }
 #agentbar .aglink:hover { color:var(--ink); background:var(--hover); }

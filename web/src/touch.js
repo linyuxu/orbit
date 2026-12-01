@@ -3,7 +3,7 @@
    The page is made for a mouse and keys. A finger on iOS sends touch events and, for a tap only, the mouse events and
    a click; nothing for a finger that holds or moves. Here the gestures do what the mouse does (the Mac, with no touch
    events, never runs any of it):
-   - a long press is a right-click: the menu where one is (lists, tabs, side tabs, ⌘O rows, a home's widgets);
+   - a long press is a right-click: the menu where one is (lists, tabs, side tabs, ⌘P rows, a home's widgets);
      held, then moved: a press-and-move, so a tab or a row is dragged to its place as with the mouse;
    - on a handle (the panel splitters, a widget's header and its resize corners) a finger drags at once;
    - a second tap soon after the first, near it, is a double-click: the events a mouse sends (a click with detail 2,

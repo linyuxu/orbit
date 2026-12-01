@@ -253,8 +253,9 @@ if (EMBED) addEventListener("resize", fitEmbed);
 const SHORTCUTS = [
   ["Sessions and tabs", [
     ["⌘N", "New session (folder, model, permissions, group, name)", "M:KeyN", () => newSession()],
-    ["⌘O", "Open: finder with Sessions · Files & Folders (a folder: the Files panel on it) · All Files (every open session's folder and your Places, on every machine) · Notes · History (starts on Files in a file tab, on Notes in a note; ⌘⏎ opens pinned)", "M:KeyO", () => openFinder()],
-    ["⌘⌃O", "Open into the side tab", "MC:KeyO", () => openFinder(null, { side: true })],
+    ["⌘P", "Open: finder with Sessions · Files & Folders (a folder: the Files panel on it) · All Files (every open session's folder and your Places, on every machine) · Notes · History (starts on Files in a file tab, on Notes in a note; ⌘⏎ opens pinned)", "M:KeyP", () => openFinder()],
+    ["⌘⌃P", "Open into the side tab", "MC:KeyP", () => openFinder(null, { side: true })],
+    ["⌘⇧E", "Switch group: every machine's groups, as the title bar's group menu (type to filter, ⏎ goes there)", "MS:KeyE", () => groupSwitcher(), "Switch group"],
     ["⌘R", "Recent: sessions (with their last answer) and files, open or closed (in the Groups panel: rename the row: a group, a session, a file tab's file)", "M:KeyR", openRecent],
     ["⌘W", "Close what has the keyboard: the side tab, else the file tab, else the session tab", "M:KeyW", closeWhatHasKeyboard],
     ["⌘⇧T", "Reopen the last closed tab, in its group (again: the one before)", "MS:KeyT", reopenLast, "Reopen the last closed tab"],
@@ -298,11 +299,11 @@ const SHORTCUTS = [
     ["⌘F", "Find in what has the keyboard; ⏎ / ⇧⏎ or ⌘G / ⌘⇧G next / previous; Esc closes", ["M:KeyF", "M:KeyG", "MS:KeyG"],
       [() => openFind(), () => findNext(1), () => findNext(-1)], ["Find", "Find next", "Find previous"]],
     ["⌘⇧F", "Search every session's history and the notes (finder → History)", "MS:KeyF", () => openFinder("History", { opener: "MS:KeyF" }), "Search history and notes"],
-    ["⌘⇧E", "Browse the open file's folders (breadcrumb): ↑↓ ⏎, `..` goes up", "MS:KeyE", () => browseFolder()],
+    ["⌘O", "Browse the open file's folders (breadcrumb; no file open: the session's folder): ↑↓ ⏎, `..` goes up", "M:KeyO", () => browseFolder(), "Browse folders"],
     ["⌘⇧D", "Today's (or this week's) note: the journal (selected answer text goes under today, linked to its card)", "MS:KeyD", weekNote, "Today's note (the journal)"],
     ["⌘S · ⌃X ⌃S", "Save (also auto-save 1.5 s after the last edit and on window blur)", "M:KeyS", saveCurrent],
   ]],
-  ["Text fields (the left panel's filter, ⌘O, dialogs, the find bar)", [
+  ["Text fields (the left panel's filter, ⌘P, dialogs, the find bar)", [
     ["⌃A ⌃E · ⌃F ⌃B · ⌥F ⌥B", "Start / end of the line · a character · a word (as in the editors; ↑↓ ⌃N ⌃P still move in the list)"],
     ["⌃D ⌥D · ⌫ ⌃H · ⌥⌫ ⌃W", "Delete forward a character / a word · back a character · back a word"],
     ["⌃K · ⌃U · ⌃Y", "Kill to the end / to the start · yank what ⌃K ⌃U ⌃W ⌥D ⌥⌫ killed"],

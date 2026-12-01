@@ -1,5 +1,5 @@
 "use strict";
-/* ===================================================================== finders: ⌘O, ⌘R, ⌘⇧F, attach, browse */
+/* ===================================================================== finders: ⌘P, ⌘R, ⌘⇧F, attach, ⌘O browse */
 /* Escape text, then bold each search term in it. */
 function boldTerms(text, terms) {
   let h = esc(text);
@@ -153,7 +153,7 @@ function sessionItem(s, { detail, side } = {}) {
     menu: s.closed ? null : where => tabMenu(s.id, where),
   };
 }
-/* A group, as ⌘O's Sessions and ⌘R list it: chosen, the group in front, on the tab it was left on (its last session,
+/* A group, as ⌘P's Sessions and ⌘R list it: chosen, the group in front, on the tab it was left on (its last session,
    file or home: switchGroup). Groups are switched often; reached here by name like a session. */
 function groupItem(gid, { key = "" } = {}) {
   const n = tabIds(gid).length, last = String(S.lastTab[gid] || "");
@@ -229,7 +229,7 @@ async function noteSearch(text, signal, side) {
     run: () => side ? openFile(n.path, { side: true }) : openNoteAt(n.path, n.line_text), menu: where => fileMenu(n.path, where) }));
 }
 function openFinder(start, { side = false, opener } = {}) {
-  opener = opener || (side ? "MC:KeyO" : "M:KeyO");
+  opener = opener || (side ? "MC:KeyP" : "M:KeyP");
   if (modal && modal.kind === "finder" && modal.opener === opener) { closeModal(); return; }
   if (start == null) start = S.file && isNote(S.file) ? "Notes" : S.file ? "Files & Folders" : "Sessions";
   api("GET", "/api/findfiles?warm=1").catch(() => {});  // (All Files' folders listed ahead, here and on the other machines)  // starts on Files & Folders in a file tab, on Notes in a note
@@ -300,7 +300,7 @@ function openRecent() {
     }
     return [...groups, ...out];
     function item(r) {
-      if (r.id.startsWith("d:")) {  // a folder opened from ⌘O (Files & Folders): the Files panel on it again
+      if (r.id.startsWith("d:")) {  // a folder opened from ⌘P (Files & Folders): the Files panel on it again
         const p = r.id.slice(2), g = gname(r.g);
         return { label: basename(p.replace(/^\/@[^/]+/, "")) || p, iconHtml: folderIcon(false), detail: tilde(dirname(p.replace(/^\/@[^/]+/, ""))),
                  tag: [g, (/^\/@([^/]+)/.exec(p) || [])[1] || "folder"].filter(Boolean).join(" · "), match: `${p} ${g}`, key: ago(r.t),
@@ -347,12 +347,12 @@ async function openHit(r, text, side = false) {
   openCard(r.sid, r.cid);
 }
 
-/* ⌘⇧E: browse the open file's folders; `..` goes up. */
+/* ⌘O: browse the open file's folders (the session's folder when no file is open); `..` goes up. */
 function browseFolder(dir) {
   dir = dir || (S.file ? dirname(S.file) : ctxRoot());
   if (!dir) { toast("No folder to browse"); return; }
-  if (modal && modal.kind === "finder" && modal.opener === "MS:KeyE") closeModal();
-  finder({ title: tilde(dir), opener: "MS:KeyE", tabs: [{ name: "Folder", empty: "Empty folder.", items: async () => {
+  if (modal && modal.kind === "finder" && modal.opener === "M:KeyO") closeModal();
+  finder({ title: tilde(dir), opener: "M:KeyO", tabs: [{ name: "Folder", empty: "Empty folder.", items: async () => {
     const t0 = performance.now();
     const d = await api("GET", "/api/dirlist?path=" + encodeURIComponent(dir));
     const t1 = performance.now();

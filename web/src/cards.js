@@ -201,7 +201,7 @@ function cardHtml0(c) {
 }
 function emptyHtml() {
   if (EMBED) return `<div class="empty"><h2>This session is closed</h2>Close the side tab with <kbd>⌘W</kbd>.</div>`;
-  if (!S.sessions.size) return `<div class="empty"><h2>No session yet</h2>Press <kbd>⌘N</kbd> to start an agent session in a folder, or <kbd>⌘O</kbd> to reopen one.</div>`;
+  if (!S.sessions.size) return `<div class="empty"><h2>No session yet</h2>Press <kbd>⌘N</kbd> to start an agent session in a folder, or <kbd>⌘P</kbd> to reopen one.</div>`;
   if (!S.current) return `<div class="empty"><h2>No session in ${esc(groupPath(S.group))}</h2>Press <kbd>⌘N</kbd> to start one here, or <kbd>⌘\`</kbd> for every group.</div>`;
   const s = cur(), model = s && (s.model_seen || s.model);
   return `<div class="empty"><h2>Nothing asked yet</h2>Type a request below and press <kbd>⌘⏎</kbd> to send it.` +  // U14: where it runs, and what to try
@@ -236,6 +236,13 @@ function runningAgents(sid) {  // (and its commands running in the background: a
    row (its last lines) and every BG_IDLE_MS for a folded one (its last line). */
 const BGOUT = new Map(), BG_POLL_MS = 2000, BG_IDLE_MS = 5000;
 const bgLast = t => (String(t || "").replace(/\s+$/, "").split("\n").pop() || "").replace(/\x1b\[[0-9;]*m/g, "").slice(0, 200);
+/* Where a command sends its output when not to the screen (`> file`, `&> file`, `2>&1 | tee file`): the last such file,
+   not /dev/null; "" when none. Its row says so in place of "No output yet". */
+function bgRedirect(cmd) {
+  const m = [...String(cmd || "").matchAll(/(?:(?:^|[\s;|])(?:\d|&)?>>?|\btee(?:\s+-a)?)\s*(['"]?)([^\s'";|&<>]+)\1/g)]
+    .map(x => x[2]).filter(f => f !== "/dev/null" && !/^&?\d$/.test(f));
+  return m.length ? m[m.length - 1] : "";
+}
 function bgOutPath(sid, stid) {
   const s = S.sessions.get(sid), r = s && s.remote ? sid.split("~")[1] : sid;
   return (s && s.remote ? `/api/remote/${s.remote}` : "") + `/api/sessions/${encodeURIComponent(r)}/bgout?step=${encodeURIComponent(stid)}`;
@@ -273,7 +280,9 @@ function renderAgentBar() {
       return `<button class="agrow bgcmd${open ? " open" : ""}" data-agcard="${c.id}" data-agstep="${esc(st.id)}" aria-expanded="${open}" title="A command running in the background: ${esc(st.summary || "")}\nClick: ${open ? "fold" : "its output"}">` +
         `${I("caretr", 12)}<span class="cdot"></span><span class="agtype">shell</span><span class="agtask">${esc(st.desc || st.summary || "")}</span>` +
         `<span class="agnow">${esc(last || "running")}</span><span class="agn"><span class="el" data-t0="${st.t0 || ""}">${st.t0 ? dur(Date.now() / 1000 - st.t0) : ""}</span></span></button>` +
-        (open ? `<div class="agdetail">${lines ? `<pre class="bgtail">${esc(lines)}</pre>` : `<div class="agempty">No output yet.</div>`}</div>` +
+        (open ? `<div class="agdetail"><pre class="bgcmdline">$ ${esc(st.cmd || st.summary || "")}</pre>${lines ? `<pre class="bgtail">${esc(lines)}</pre>`
+          : bgRedirect(st.cmd || st.summary) ? `<div class="agempty">Its output goes to <button class="aglink" data-bgfile="${esc(bgRedirect(st.cmd || st.summary))}">${esc(bgRedirect(st.cmd || st.summary))}</button></div>`
+          : `<div class="agempty">No output yet.</div>`}</div>` +
           `<div class="agfoot"><button class="aglink" data-agshow="${c.id}" data-agstep="${esc(st.id)}">Show in conversation</button></div>` : "");
     }
     const sub = st.sub || [], cur = [...sub].reverse().find(x => x.kind === "tool" && !x.done);
@@ -312,6 +321,8 @@ $("#agentbar").addEventListener("mousedown", e => { if (e.target.closest("button
 $("#agentbar").addEventListener("click", e => {
   const m = e.target.closest("[data-agmore]");
   if (m) { S.agentbarAll = m.dataset.agmore === "1"; renderAgentBar(); return; }
+  const bf = e.target.closest("[data-bgfile]");
+  if (bf) { const s = cur(); openFileRef(bf.dataset.bgfile, s ? s.cwd : "", "side"); return; }
   const sh = e.target.closest("[data-agshow]");
   if (sh) { revealAgent(sh.dataset.agshow, sh.dataset.agstep); return; }
   const r = e.target.closest(".agrow"); if (!r) return;

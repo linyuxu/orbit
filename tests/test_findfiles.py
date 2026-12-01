@@ -1,4 +1,4 @@
-"""⌘O → All Files (orbit/workspace/findfiles.py, GET /api/findfiles): file names in every open session's folder and
+"""⌘P → All Files (orbit/workspace/findfiles.py, GET /api/findfiles): file names in every open session's folder and
 the Places (desk/places.py), every term in the path below its root, names first, then shorter paths; the home only
 when it is one of those itself. The home here is a temp folder (ORBIT_FIND_HOME): never the real one, and no Spotlight.
 

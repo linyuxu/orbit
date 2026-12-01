@@ -389,8 +389,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             srv.shutdown(); srv.server_close()
 
     def test_open_types_a_url_or_a_path(self):
-        """⌘O with a web address or a path: opened as a tab (a site: a main tab of its own, kept with the group's tabs) or
-        beside (⌘⌃O: beside first); a folder shows in the Files panel; a site beside can become a main tab."""
+        """⌘P with a web address or a path: opened as a tab (a site: a main tab of its own, kept with the group's tabs) or
+        beside (⌘⌃P: beside first); a folder shows in the Files panel; a site beside can become a main tab."""
         gid = self.group("Typed")
         self.session_in(gid, "typed one")
         sub = Path(self.work, "typed"); sub.mkdir(exist_ok=True)
@@ -399,7 +399,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         for name, page in self.each():
             self.open(page)
             page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
-            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyP"); page.wait_for_timeout(300)
             self.assertIn("URL or path", page.get_attribute(".finder .fq", "placeholder"), name)  # (said where it is typed)
             page.fill(".finder .fq", "ml-docker:8765/#/home"); page.wait_for_timeout(200)
             self.assertEqual(rows(page)[:3], ["Open as a tab", "Open beside", "Open in the browser"], name)
@@ -410,19 +410,19 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.input_value("#webbar .sw-url"), "http://ml-docker:8765/#/home", name)  # (its address, editable)
             page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
             self.assertEqual(page.evaluate("[S.file, document.querySelectorAll('#webframes iframe').length]"), [None, 0], name)
-            # ⌘⌃O: beside first
-            page.evaluate("focusMain()"); page.keyboard.press("Meta+Control+KeyO"); page.wait_for_timeout(300)
+            # ⌘⌃P: beside first
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+Control+KeyP"); page.wait_for_timeout(300)
             page.fill(".finder .fq", "https://example.com/x"); page.wait_for_timeout(200)
             self.assertEqual(rows(page)[:2], ["Open beside", "Open as a tab"], name)
             page.keyboard.press("Escape")
             # a path: a file as a tab (at its line), a folder in the Files panel
-            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyP"); page.wait_for_timeout(300)
             page.fill(".finder .fq", f"{f}:2"); page.wait_for_timeout(200)
             self.assertEqual(rows(page)[:2], ["Open as a tab", "Open beside"], name)
             page.keyboard.press("Enter"); page.wait_for_timeout(800)
             self.assertIn(page.evaluate("S.file"), (str(f), os.path.realpath(f)), name)
             page.evaluate("closeFile(S.file)"); page.wait_for_timeout(200)
-            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)  # a file:// URL: its path
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyP"); page.wait_for_timeout(300)  # a file:// URL: its path
             page.fill(".finder .fq", "file://" + quote(str(f))); page.wait_for_timeout(200)
             self.assertEqual(rows(page)[:2], ["Open as a tab", "Open beside"], name)
             page.keyboard.press("Enter"); page.wait_for_timeout(800)
@@ -431,7 +431,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click("#addtab", button="right"); page.wait_for_timeout(200)  # + 's menu: a new session, or open one
             self.assertEqual(page.evaluate("[...document.querySelectorAll('.menu .row')].map(r => r.innerText.split('\\n')[0])"), ["New session", "Open a URL or path…"], name)
             page.keyboard.press("Escape")
-            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyO"); page.wait_for_timeout(300)
+            page.evaluate("focusMain()"); page.keyboard.press("Meta+KeyP"); page.wait_for_timeout(300)
             page.fill(".finder .fq", str(sub) + "/"); page.wait_for_timeout(200)
             page.keyboard.press("Enter"); page.wait_for_timeout(600)
             self.assertEqual(page.evaluate("[S.left.shown, S.left.tab]"), [True, "files"], name)
@@ -743,7 +743,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector(".finder .fq")
             self.assertEqual(page.evaluate("urlLead('example.com/a').map(x => x.detail)"), ["https://example.com/a"] * 3)  # (a bare host: https)
             self.assertEqual(page.evaluate("urlLead('notes.md').length"), 0)  # (a file's name is no address)
-            page.fill(".finder .fq", site)  # (a web address typed in ⌘⌃O: Open beside first)
+            page.fill(".finder .fq", site)  # (a web address typed in ⌘⌃P: Open beside first)
             page.wait_for_timeout(300)
             self.assertEqual(page.inner_text(".finder .flist .frow .fl"), "Open beside")
             page.press(".finder .fq", "Enter")
@@ -807,7 +807,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
 
     def test_a_background_command_in_the_agent_bar(self):
         """A command running on in the background shows above the input as a subagent does: shell, what it runs, its
-        output's last line; opened, its output's end; gone when it ends. The session's mark says it is at work."""
+        output's last line; opened, the command whole (every line) and its output's end; gone when it ends. The session's
+        mark says it is at work. Output sent to a file (`> f`, `| tee f`): the row says where."""
         os.environ["FAKE_BG_CMD"] = "2"
         try:
             gid = self.group("Shells")
@@ -821,7 +822,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertIn("Run the suite", page.inner_text("#agentbar .agrow.bgcmd .agtask"), name)
                 self.assertIn("in the background", page.evaluate(f"sessionStatus(S.sessions.get({json.dumps(sid)})).title"), name)
                 page.click("#agentbar .agrow.bgcmd")
+                self.assertEqual(page.inner_text("#agentbar .bgcmdline"), "$ cd tests &&\n  pytest -q", name)
+                got = page.evaluate("""["uv run x > /tmp/all.log 2>&1; grep a /tmp/all.log", "make 2>&1 | tee -a b.log", "ls >/dev/null", "echo hi"].map(bgRedirect)""")
+                self.assertEqual(got, ["/tmp/all.log", "b.log", "", ""], name)
                 page.wait_for_function("(document.querySelector('#agentbar .bgtail') || {}).textContent?.includes('collected 3 items')", timeout=10000)
+                page.screenshot(path=f"/tmp/orbit-bgcmd-{name}.png")
                 page.wait_for_selector("#agentbar .agrow.bgcmd", state="detached", timeout=15000)  # (it ended: gone)
         finally:
             os.environ.pop("FAKE_BG_CMD", None)
@@ -944,10 +949,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 # The keyboard: into the site when the page focuses its place; Orbit's keys in it come back as from beside
                 page.evaluate("focusMain(); focusSide()"); page.wait_for_timeout(200)
                 self.assertIn(("focus", sid), [(a[0], a[1].get("id")) for a in asks], name)
-                # A dialog is modal: ⌘O over the site hides it, the keyboard back to the page (hidden, a webview keeps
+                # A dialog is modal: ⌘P over the site hides it, the keyboard back to the page (hidden, a webview keeps
                 # it), and a key still coming from the site is the finder's (⌘⇧] its next tab, not the main tabs')
                 f0, n = page.evaluate("S.file"), len(asks)
-                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyO')"); page.wait_for_selector(".finder"); page.wait_for_timeout(500)
+                page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'M:KeyP')"); page.wait_for_selector(".finder"); page.wait_for_timeout(500)
                 self.assertIn("hide", [a[0] for a in asks[n:]], name)
                 t0 = page.evaluate("document.querySelector('.finder [data-t].cur').dataset.t")
                 page.evaluate(f"deskSiteKey({json.dumps(sid)}, 'MS:BracketRight')"); page.wait_for_timeout(200)
@@ -1045,9 +1050,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_selector(".finder .ptab.cur")
                 self.assertEqual(page.inner_text(".finder .ptab.cur"), "History")
                 page.press(".finder .fq", "Escape")
-                page.evaluate(f"openFile({json.dumps(n['path'])}, {{pinned: true}})")  # (⌘O in a note: Notes)
+                page.evaluate(f"openFile({json.dumps(n['path'])}, {{pinned: true}})")  # (⌘P in a note: Notes)
                 page.wait_for_timeout(800)
-                page.evaluate("BINDINGS.get('M:KeyO')()")
+                page.evaluate("BINDINGS.get('M:KeyP')()")
                 page.wait_for_selector(".finder .ptab.cur")
                 self.assertEqual(page.inner_text(".finder .ptab.cur"), "Notes")
                 page.press(".finder .fq", "Escape")
@@ -1646,7 +1651,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         """A click on a file in the Files panel shows it beside, a preview (the next click takes its place), the
         session staying in front and the keyboard in the panel; a double-click on the side tab keeps it; a double-click
         on the row opens it in the main pane (its preview beside gone). Side tabs wear their main tab's marks and have
-        a menu. ⌘O's Sessions lists the groups; ⌘R names each tab's group and lists the group after its latest tab."""
+        a menu. ⌘P's Sessions lists the groups; ⌘R names each tab's group and lists the group after its latest tab."""
         gid = self.group("Beside files")
         other = self.group("Elsewhere grp")
         d = Path(self.work) / "beside"
@@ -1689,7 +1694,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("openSide({ kind: 'session', sid: " + json.dumps(osid) + " }, { focus: false })")
             page.wait_for_timeout(200)
             self.assertTrue(page.evaluate("!!document.querySelector('#sidetabs .stab.active .smark .hlogo')"), name)  # (a session's mark: its agent, its state on it)
-            # ⌘O: the groups among the sessions; chosen, that group in front
+            # ⌘P: the groups among the sessions; chosen, that group in front
             page.evaluate("openFinder('Sessions')")
             page.wait_for_selector(".finder .frow")
             self.assertIn("group", page.inner_text(".finder .flist .frow"), name)  # (groups first)
@@ -1778,7 +1783,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             Path(want).write_text(""); os.rename(want, start)  # (the next browser starts as this one did)
 
     def test_recent_has_the_folders_opened_from_open(self):
-        """A folder opened from ⌘O (Files & Folders) is in ⌘R; chosen there, the Files panel on it again. Moving
+        """A folder opened from ⌘P (Files & Folders) is in ⌘R; chosen there, the Files panel on it again. Moving
         through the Files panel adds none."""
         d = Path(self.work) / "recent-folders"
         (d / "deep" / "pkgfold").mkdir(parents=True, exist_ok=True); (d / "deep" / "pkgfold" / "a.py").write_text("a")
@@ -1863,7 +1868,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("s:betsy~g1:betsy~s1", order[j:], name)
             self.assertLess(order.index("g:m:local"), i, name)
             self.assertIn("Betsy's Mac", page.inner_text("#pmach"), name)  # (the filter chip: its name)
-            # ⌘O names a group with its machine and lists groups and sessions in the panel's order (this machine first)
+            # ⌘P names a group with its machine and lists groups and sessions in the panel's order (this machine first)
             got = page.evaluate("""() => [groupPlace('betsy~g1'), groupsInOrder().map(g => g.id).slice(-2),
               sessionsInOrder([S.sessions.get('betsy~s1'), { id: 'x', group: S.groups.find(g => !g.remote).id }]).map(s => s.id), tilde('/@betsy/home/z/p')]""")
             self.assertEqual(got[:3], ["Betsy's Mac › VexAI2", ["betsy~g1", "betsy~g2"], ["x", "betsy~s1"]], name)
@@ -1970,6 +1975,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"XV.cur = {json.dumps(p_['id'])}; renderX(); 0")
             page.keyboard.press("ArrowLeft"); self.assertEqual(page.evaluate("XV.cur"), "fold:off", name)
             page.keyboard.press("ArrowLeft"); self.assertTrue(shut(), name)
+
+    def test_open_browse_and_switch_group_keys(self):
+        """⌘P: the finder (Open); ⌘O: the open file's folders, breadcrumb (no file: the session's folder); ⌘⇧E: another
+        group, every machine's under its heading, typing filters, ⏎ goes there; each key again closes what it opened."""
+        d = Path(self.work) / "okeys"; (d / "sub").mkdir(parents=True, exist_ok=True); (d / "sub" / "x.txt").write_text("x")
+        g1 = self.group("Okeys one"); g2 = self.group("Okeys two zebra")
+        sid = self.req("POST", "/api/sessions", {"cwd": str(d), "name": "okeys", "group": g1})[1]["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); focusMain(); 0"); page.wait_for_timeout(300)
+            page.keyboard.press("Meta+KeyP"); page.wait_for_selector(".finder", timeout=5000)
+            self.assertEqual(page.evaluate("modal && modal.opener"), "M:KeyP", name)
+            page.keyboard.press("Meta+KeyP"); page.wait_for_timeout(200)
+            self.assertFalse(page.evaluate("!!modal"), name)
+            page.keyboard.press("Meta+KeyO"); page.wait_for_selector(".finder", timeout=5000)
+            self.assertEqual(page.evaluate("modal && modal.opener"), "M:KeyO", name)
+            page.wait_for_function("() => /sub/.test(document.querySelector('.finder').textContent)", timeout=5000)  # (the session's folder)
+            page.keyboard.press("Escape"); page.wait_for_timeout(200)
+            page.keyboard.press("Meta+Shift+KeyE"); page.wait_for_function("() => modal && modal.kind === 'groups'", timeout=5000)
+            page.wait_for_timeout(200)
+            page.screenshot(path=f"/tmp/orbit-groupswitch-{name}.png")
+            page.keyboard.type("zebra"); page.wait_for_timeout(200)
+            page.keyboard.press("Enter"); page.wait_for_timeout(400)
+            self.assertEqual(page.evaluate("S.group"), g2, name)
+            page.keyboard.press("Meta+Shift+KeyE"); page.wait_for_function("() => modal && modal.kind === 'groups'", timeout=5000)
+            page.keyboard.press("Meta+Shift+KeyE"); page.wait_for_timeout(200)
+            self.assertFalse(page.evaluate("!!modal"), name)
 
     def test_option_word_keys_never_type_a_symbol(self):
         """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method

@@ -1,5 +1,5 @@
 /* Orbit: its keys from this side tab */
-/* Orbit's keys inside a page of another origin in a side tab (a site: ⌘O a URL; an agent's page: orbit-agent show),
+/* Orbit's keys inside a page of another origin in a side tab (a site: ⌘P a URL; an agent's page: orbit-agent show),
    whose keys never reach Orbit's page. The one copy, used three ways: the server puts it into an agent's page
    (handler.py _show_page), the Mac app into every frame it shows (app/src/main.rs: include_str!), and the page loads it
    for the list (side.js: ORBIT_FRAME_KEYS, the only ⌘ keys it takes from such a frame).
@@ -12,7 +12,7 @@
    app's copy runs first, at the document's start; a key it takes stops there: an older server's copy in the page never
    sees it, nor does the site). */
 var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight", "M:Backslash", "MS:BracketLeft",
-  "MS:BracketRight", "M:KeyO", "MC:KeyO", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB", "MS:KeyP", "M:KeyI", "M:Comma",
+  "MS:BracketRight", "M:KeyO", "M:KeyP", "MC:KeyP", "MS:KeyE", "M:KeyK", "M:KeyJ", "M:KeyN", "M:KeyB", "MS:KeyP", "M:KeyI", "M:Comma",
   "M:Slash", "MS:KeyR", "M:Digit1", "M:Digit2", "M:Digit3", "M:Digit4", "M:Digit5", "M:Digit6", "M:Digit7", "M:Digit8",
   "M:Digit9",
   // the panels' (commands.js "Panels"): an edge ⌃⌥H ⌃⌥L ⌃⌥K ⌃⌥J, ⌘T, ⌘⇧I, ⌃X 1; moving tabs; the views; a voice call's

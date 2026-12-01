@@ -2,7 +2,7 @@
 /* ===================================================================== tooltips for cut-off text */
 /* A name cut off by its box (a long path in the tree, a tab, the tree head) shows its whole text in a small box: on
    hover (after a short pause) and, in the left panel, on the row the keyboard is on. Only when the text is really cut
-   off; the box takes the element's data-tip, else its row's title, else its own text. Finder rows (⌘O …) too: on
+   off; the box takes the element's data-tip, else its row's title, else its own text. Finder rows (⌘P …) too: on
    hover, and on the selected row once the keys rest. */
 const TIP_SEL = ".prow .nm, .prow .pv, .tab .name, .thead .tp, .stab .nm, .frow .fl, .frow .fd";
 let tipEl = null, tipTimer = 0, tipFor = null, tipPanel = false;  // tipPanel: shown for the panel's keyboard row

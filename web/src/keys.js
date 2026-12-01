@@ -32,7 +32,7 @@ function emacsArrow(combo) {
   if (typeof shellFocused === "function" && shellFocused()) return combo;
   return to;
 }
-/* ⌃G is Esc everywhere (Emacs keyboard-quit: cancel what is going on): a menu, a dialog, ⌘O, the find bar, the image
+/* ⌃G is Esc everywhere (Emacs keyboard-quit: cancel what is going on): a menu, a dialog, ⌘P, the find bar, the image
    viewer, the Files selection, the panel. An editor keeps its own ⌃G (the code / Markdown editors and the composer:
    drop the selection or the mark) and the terminal its shell's, unless a menu, a dialog or the image viewer is open
    (they close first). */

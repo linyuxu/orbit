@@ -213,7 +213,7 @@ def tree(root: str) -> dict[str, Any]:
 
 
 def dirlist(path: str) -> dict[str, Any]:
-    """One folder's entries (⌘⇧E breadcrumb browsing)."""
+    """One folder's entries (⌘O breadcrumb browsing)."""
     p = _abs(path)
     if not p.is_dir():
         raise ValueError(f"no such folder: {p}")

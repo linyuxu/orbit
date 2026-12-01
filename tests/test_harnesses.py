@@ -379,6 +379,7 @@ class CodexTest(HarnessCases, unittest.TestCase):
             c = self.wait_card(s["id"], 1, ("completed",))
             st = next(x for x in c["steps"] if x["id"] == "exec-bg")
             self.assertEqual((st["done"], st.get("background"), st.get("task")), (False, True, "777"))
+            self.assertEqual(st.get("cmd"), "pytest -q")  # (its whole command, without the shell that runs it)
             sess = next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == s["id"])
             self.assertEqual(sess["bg_commands"], 1)
             self.assertEqual(self.req("GET", f"/api/sessions/{s['id']}/bgout?step=exec-bg")[1]["tail"], "collected 3 items\n")

@@ -110,7 +110,7 @@ function ensureFrame(spec) {
     fr = document.createElement("iframe");
     fr.title = "Side tab";
     // An agent's page (orbit-agent show FILE.html: served here) runs sandboxed: scripts yes, Orbit's origin no. A site
-    // (orbit-agent show URL, ⌘O a URL) is another origin anyway: it keeps its own (its cookies, its sign-in), its
+    // (orbit-agent show URL, ⌘P a URL) is another origin anyway: it keeps its own (its cookies, its sign-in), its
     // links open new windows outside the sandbox, and it is told nothing of where Orbit is.
     if (spec.kind === "web" && webExternal(spec)) {
       fr.setAttribute("sandbox", "allow-scripts allow-popups allow-forms allow-same-origin allow-popups-to-escape-sandbox allow-downloads allow-modals");
@@ -202,7 +202,7 @@ $("#sideweb").addEventListener("click", e => {
   else if (b.dataset.sw === "copy") copyText(nv ? nv.cur : sp.url);
   else if (b.dataset.sw === "reload") { const fr = FRAMES.get(sp.id); if (!fr) return; if (fr.dataset.pdf) { if (fr._pdf) pdfReload(fr._pdf); else pdfView(fr, webPdfSrc(sp.url), { ref: pdfRef(sp.url), quoteHere: true }); } else { fr.dataset.loaded = ""; fr.setAttribute("src", sp.url); } }
 });
-/* A web address or a path typed in a finder (⌘O, ⌘⌃O): opened as a tab or beside (⌘⌃O: beside first); a site also in
+/* A web address or a path typed in a finder (⌘P, ⌘⌃P): opened as a tab or beside (⌘⌃P: beside first); a site also in
    the browser, a folder in the Files panel. A path is absolute, ~/…, ./… ../… (from the session's folder) or a file://
    URL, with :line after a file's if wanted. */
 function urlLead(q, side = false) {
@@ -266,7 +266,7 @@ function renderSide() {
 function toggleSidePanel() {
   if (EMBED) return;
   const e = sideEntry();
-  if (!e) { toast("No side tabs here: ⌘⌃O opens one beside"); return; }
+  if (!e) { toast("No side tabs here: ⌘⌃P opens one beside"); return; }
   const wasFocused = sideFocused();
   e.hidden = !e.hidden;
   renderSide(); renderReviewBadge(); saveUi();
@@ -388,7 +388,7 @@ function closeAllSides(key = sideKey()) {
 }
 function cycleSide(d) {  // ⌥⇧[ ⌥⇧]: from the main page or inside the pane (it forwards the key)
   const e = sideEntry();
-  if (!e) { toast("No side tab: ⌘⌃O opens anything there"); return; }
+  if (!e) { toast("No side tab: ⌘⌃P opens anything there"); return; }
   if (e.list.length > 1) showSideAt((e.i + d + e.list.length) % e.list.length);
 }
 function focusSide() {
@@ -400,7 +400,7 @@ function focusSide() {
   renderSide();
 }
 function toggleSideFocus() {  // ⌘⇧O
-  if (!S.side) { toast("No side tab: ⌘⇧I opens ± Review, ⌘⌃O opens anything there"); return; }
+  if (!S.side) { toast("No side tab: ⌘⇧I opens ± Review, ⌘⌃P opens anything there"); return; }
   if (sideFocused()) focusMain(); else focusSide();
   renderSide();
 }

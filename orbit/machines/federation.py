@@ -527,7 +527,7 @@ class Federation:
 
     def find_files(self, q: str, limit: int, places: dict[str, list[str]] | None = None,
                    warm: bool = False) -> tuple[list[dict], list[str]]:
-        """Every other machine's files named so (⌘O → All Files: their sessions' folders, and the Places here that are
+        """Every other machine's files named so (⌘P → All Files: their sessions' folders, and the Places here that are
         theirs), at once, their paths written /@NAME/…; (files, the machines that did not answer). warm: only have
         them list their folders ahead."""
         import concurrent.futures as cf

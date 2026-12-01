@@ -156,7 +156,7 @@ function listPopup({ items, anchor, at, side, sel = 0, onPick, onSel, onClose, a
   const el = document.createElement("div"); el.className = "menu" + (LAST_INPUT === "key" ? " keys" : ""); el.setAttribute("role", "menu");
   if (maxWidth) el.style.maxWidth = maxWidth + "px";
   let q = "";
-  const filtering = () => filterable && items.filter(it => !it.sep).length > 6;
+  const filtering = () => filterable === "always" || (filterable && items.filter(it => !it.sep).length > 6);  // ("always": a switcher, typed into)
   let view = items, i = 0;
   const pickable = k => view[k] && !view[k].sep && !view[k].disabled;
   const firstRow = () => view.findIndex((_, k) => pickable(k));
@@ -268,7 +268,7 @@ function menu(items, where, kind = "menu") {
   const stack = [];
   const inside = t => stack.some(p => p.el.contains(t));
   const open = (its, wh, level) => {
-    const lp = listPopup({ items: its, ...wh, accelerators: true, filterable: level > 0 || kind === "bell", inside,
+    const lp = listPopup({ items: its, ...wh, accelerators: true, filterable: kind === "groups" ? "always" : level > 0 || kind === "bell", inside,
       onClose: () => { const at = stack.indexOf(lp); if (at >= 0) stack.splice(at); if (!stack.length && modal === m) closeModal(); },
       onPick: (it, k, row) => {
         if (it.sub) {
@@ -290,6 +290,7 @@ function menu(items, where, kind = "menu") {
     onKey(e, combo) {
       if ((combo === "ArrowLeft" || combo === "Escape") && stack.length > 1) { stack[stack.length - 1].close(); return true; }
       if (combo === "ArrowLeft") return true;
+      if (kind === "groups" && combo === "MS:KeyE") { closeModal(); return true; }  // (its key again: closed, as a finder)
       stack[stack.length - 1].onKey(e, combo);
       return true;  // a menu owns every key
     },

@@ -1,7 +1,7 @@
 "use strict";
 /* ===================================================================== Emacs line editing (one-line fields) */
 /* The editors' cursor keys, in every one-line field: the left panel's filter (drawn, not an <input>) and every text
-   <input> (⌘O, dialogs, Settings, the find bar). What ⌃K / ⌃U / ⌃W / ⌥D / ⌥⌫ kill, ⌃Y yanks back. ↑↓ and ⌃N ⌃P stay
+   <input> (⌘P, dialogs, Settings, the find bar). What ⌃K / ⌃U / ⌃W / ⌥D / ⌥⌫ kill, ⌃Y yanks back. ↑↓ and ⌃N ⌃P stay
    the lists' (they move in the list under the field). */
 const LINE_KILL = { text: "" };
 const LINE_KEYS = new Set(["C:KeyA", "C:KeyE", "C:KeyF", "C:KeyB", "A:KeyF", "A:KeyB", "A:ArrowLeft", "A:ArrowRight",

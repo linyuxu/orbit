@@ -1,6 +1,6 @@
 "use strict";
 /* ===================================================================== a site as a main tab ("web:<url>")
-   A web address opened from ⌘O ("Open as a tab") or a side tab's menu: a file tab whose path is "web:" + the url, kept
+   A web address opened from ⌘P ("Open as a tab") or a side tab's menu: a file tab whose path is "web:" + the url, kept
    with the group's tabs (the server's layout) like any. It shows the site in a frame with the side tab's bar (where it
    is, Reload, Copy link, Open in the browser), sandboxed as a site beside is (side.js ensureFrame); its frame stays while
    the tab is open, so going back keeps its page. Its keys: framekeys.js in it (the Mac app), handled as from beside. */

@@ -105,20 +105,33 @@ COLLAB = {"wait": "wait for them", "send_input": "message one", "sendInput": "me
           "interruptAgent": "interrupt one", "listAgents": "list them"}
 
 
+def _command(item: dict) -> str:
+    """A command item's command, whole (without the shell that runs it)."""
+    cmd = item.get("command")
+    if isinstance(cmd, list):  # rollout: ["/bin/zsh", "-lc", "echo hi"]
+        cmd = cmd[-1] if cmd else ""
+    elif isinstance(cmd, str) and " -lc " in cmd:  # exec --json, app-server: "/bin/zsh -lc 'echo hi'"
+        inner = cmd.split(" -lc ", 1)[1]
+        try:
+            cmd = shlex.split(inner)[0]
+        except ValueError:
+            cmd = inner
+    return str(cmd or "").strip()
+
+
+def _step_dict(iid: str, item: dict, step: tuple[str, str]) -> dict:
+    """A step as tool_started gets it; a command's also its whole command (claude.CMD_MAX)."""
+    d = {"id": iid, "name": step[0], "summary": step[1]}
+    if step[0] == "Bash" and _command(item):
+        d["cmd"] = _command(item)[:4000]
+    return d
+
+
 def _step(item: dict) -> tuple[str, str] | None:
     """(name, summary) of an item that is a tool step: `exec --json` items, app-server items and rollout items alike."""
     t = item.get("type", "")
     if t in ("command_execution", "CommandExecution", "commandExecution"):
-        cmd = item.get("command")
-        if isinstance(cmd, list):  # rollout: ["/bin/zsh", "-lc", "echo hi"]
-            cmd = cmd[-1] if cmd else ""
-        elif isinstance(cmd, str) and " -lc " in cmd:  # exec --json, app-server: "/bin/zsh -lc 'echo hi'"
-            inner = cmd.split(" -lc ", 1)[1]
-            try:
-                cmd = shlex.split(inner)[0]
-            except ValueError:
-                cmd = inner
-        return "Bash", tool_summary({"command": cmd or ""})
+        return "Bash", tool_summary({"command": _command(item)})
     if t in ("file_change", "FileChange", "fileChange"):
         ch = item.get("changes")
         paths = [c.get("path", "") for c in ch if isinstance(c, dict)] if isinstance(ch, list) else list(ch or {})
@@ -661,7 +674,7 @@ class CodexDriver(ProcessDriver):
                 return
             if iid not in self.started_items:
                 self.started_items.add(iid)
-                self.tool_started({"id": iid, "name": step[0], "summary": step[1]})
+                self.tool_started(_step_dict(iid, item, step))
             if t == "item.completed":
                 self.emit(DriverEvent("tool_end", {"id": iid, "error": _failed(item)}))
         elif t == "turn.completed":
@@ -871,7 +884,7 @@ class CodexDriver(ProcessDriver):
             return
         if iid not in self.started_items:
             self.started_items.add(iid)
-            self.tool_started({"id": iid, "name": step[0], "summary": step[1]})
+            self.tool_started(_step_dict(iid, item, step))
         if done:
             self.emit(DriverEvent("tool_end", {"id": iid, "error": _failed(item)}))
 

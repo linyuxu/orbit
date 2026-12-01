@@ -1,4 +1,4 @@
-"""The conversations to resume that are no Orbit session (⌘O → Other sessions, Resume another session): an index
+"""The conversations to resume that are no Orbit session (⌘P → Other sessions, Resume another session): an index
 the server keeps per harness, so the dialog opens at once and a typed query searches all of them.
 
 - A harness whose conversations are files (Claude Code, Codex: Driver.external_files) is read once; each open of the

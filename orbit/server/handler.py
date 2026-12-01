@@ -580,7 +580,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json({"error": "no such session or request"}, 404)
         if p == "/api/resolve":  # a file an answer names → its absolute path (or null)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
-            if q.get("dirs"):  # (a path typed in ⌘O: a folder too; ~ and ./ ../ from the folder given)
+            if q.get("dirs"):  # (a path typed in ⌘P: a folder too; ~ and ./ ../ from the folder given)
                 ref, cwd = q.get("ref", "").strip(), q.get("cwd", "")
                 d = Path(os.path.expanduser(ref)) if ref else None
                 if d is not None and not d.is_absolute() and cwd:
@@ -712,9 +712,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(files.read(q.get("path", "")))
             if p == "/api/dirlist":
                 return self._json(files.dirlist(q.get("path", "")))
-            if p == "/api/findfiles":  # ⌘O → All Files: file names in every open session's folder and the Places, here
+            if p == "/api/findfiles":  # ⌘P → All Files: file names in every open session's folder and the Places, here
                 # and (unless ?local=1: another server asking, with ?places= its Places here) on every machine this one
-                # reaches, their paths /@NAME/…. ?warm=1: list those folders ahead, beside (⌘O opening), nothing found.
+                # reaches, their paths /@NAME/…. ?warm=1: list those folders ahead, beside (⌘P opening), nothing found.
                 text = q.get("q", "").strip()[:200]
                 n = max(1, min(500, int(q.get("limit", str(findfiles.LIMIT)))))
                 roots = [s.cwd for s in list(self.desk.sessions.values()) if not s.closed and not s.fleet]

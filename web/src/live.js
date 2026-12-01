@@ -70,7 +70,7 @@ function connect() {
       onCardPatch(m, list && list.find(x => x.id === m.id), upsertCard);
     } else if (m.t === "schedules") {
       S.schedules = m.schedules; if (m.archived) S.schedArchived = m.archived; schedulesChanged();
-    } else if (m.t === "external-sessions") {  // an open ⌘O on it redraws
+    } else if (m.t === "external-sessions") {  // an open ⌘P on it redraws
       if (modal && modal.kind === "finder" && modal.changed) modal.changed(m);
     } else if (m.t === "settings") {
       const was = !!S.settings.calendar, notesWere = S.settings.meeting_notes;
