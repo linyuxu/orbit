@@ -212,7 +212,9 @@ document.addEventListener("touchstart", () => {}, { passive: true });  // (iOS s
     const had = !!navigator.serviceWorker.controller;
     let pending = false;
     const editing = () => Object.values(AREA.stacks).some(st => st.some(p => p.dirty && p.dirty()));
-    const reload = () => { if (editing() || document.querySelector("textarea:focus, .cm-content:focus")) { pending = true; return; } location.reload(); };
+    // (never in the middle of something: typing, an edit, a voice call (a reload hangs it up); then once it is over)
+    const reload = () => { if (editing() || document.querySelector("textarea:focus, .cm-content:focus") || callAwake()) { pending = true; return; } location.reload(); };
+    setInterval(() => { if (pending && !document.hidden) reload(); }, 5000);
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) reload(); });
     document.addEventListener("visibilitychange", () => { if (pending && !document.hidden) reload(); });
     navigator.serviceWorker.register("/m/sw.js", { scope: "/m/", updateViaCache: "none" }).then(r => r.update()).catch(() => {});
