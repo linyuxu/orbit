@@ -88,9 +88,10 @@ class Sides:
         i = next((n for n, x in enumerate(items) if x.get("id") == shown), 0)
         return {"items": items, "i": i, "rev": st.get("rev", 0)}
 
-    def side_op(self, sid: str, op: str, spec: Any = None, item_id: str = "") -> dict:
+    def side_op(self, sid: str, op: str, spec: Any = None, item_id: str = "", by: str = "") -> dict:
         """open (spec: shown, added after the one shown unless it is there already: then that one, its line or title
-        updated), replace (id, spec: in that one's place; a preview), close (id), select (id), clear. The new state, told to every client."""
+        updated), replace (id, spec: in that one's place; a preview), close (id), select (id), clear. The new state, told to every client.
+        by: the screen that did it (its page's id: a tab it opened shows its panel there only); "" an agent."""
         self.get(sid)
         with self.lock:
             d = self._sides_read()
@@ -139,5 +140,6 @@ class Sides:
             # nothing came, until the page reloaded.)
             d[sid] = new
             self._sides_write(d)
-        self.broadcast({"t": "side", "sid": sid, "side": new})
-        return new
+        told = {**new, "by": str(by)[:40]} if by else new  # (who: in the news, not kept)
+        self.broadcast({"t": "side", "sid": sid, "side": told})
+        return told

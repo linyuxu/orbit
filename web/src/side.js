@@ -34,9 +34,13 @@ function sideSrc(spec) {
 /* ---------- a session's side tabs: the server's (orbit/desk/sides.py) */
 const sideSid = key => !EMBED && key && key.startsWith("s:") ? key.slice(2) : "";
 const SIDE_SRV = { loaded: new Set(), loading: new Set(), rev: {} };
+/* This page's id: its changes to a session's side tabs say it ("by"), so the tab it opened shows its panel here only. */
+const SCREEN_ID = Math.random().toString(36).slice(2, 12);
 /* The server's state of a session's side tabs, shown: frames of tabs that went are dropped; a tab that came shows the
-   panel again (an agent put it there: it should be seen); this screen's `hidden` stays otherwise. */
-function applySideState(sid, st) {
+   panel again where it was asked for: on the screen that opened it ("by" this page), or, an agent's (no "by"), on the
+   screen the user is at (it has the focus); every other screen keeps its panel as it was (put away, or never shown),
+   the tab in its list. */
+function applySideState(sid, st, news = false) {  // news: a side event (a change made somewhere), not this page's own load or answer
   if (!st || !Array.isArray(st.items)) return;
   if (SIDE_SRV.rev[sid] != null && (st.rev || 0) < SIDE_SRV.rev[sid]) return;
   SIDE_SRV.rev[sid] = st.rev || 0; SIDE_SRV.loaded.add(sid);
@@ -46,8 +50,9 @@ function applySideState(sid, st) {
   if (!st.items.length) delete S.sides[key];
   else {
     const came = st.items.some(x => !had.has(x.id));
+    const forMe = !news || (st.by ? st.by === SCREEN_ID : document.hasFocus());  // (the tab that came: this screen's to show)
     S.sides[key] = { list: st.items.map(x => ({ ...x })), i: Math.max(0, Math.min(st.i | 0, st.items.length - 1)),
-                     hidden: old && !came ? !!old.hidden : false };
+                     hidden: came ? !forMe && (old ? !!old.hidden || !old.list.length : true) : !!(old && old.hidden) };
   }
   if (key === sideKey()) { renderSide(); renderReviewBadge(); }
   saveUi();
@@ -73,7 +78,7 @@ async function loadSideState(sid) {
 /* A change to a session's side tabs: to the server (shown here already); what it answers is what is shown. */
 function sideOp(key, body) {
   const sid = sideSid(key); if (!sid) return;
-  api("POST", `/api/sessions/${encodeURIComponent(sid)}/side`, body).then(st => applySideState(sid, st))
+  api("POST", `/api/sessions/${encodeURIComponent(sid)}/side`, { ...body, by: SCREEN_ID }).then(st => applySideState(sid, st))
     .catch(e => { toast("Side tab: " + e.message); SIDE_SRV.loaded.delete(sid); loadSideState(sid); });
 }
 function sideTitle(spec) {

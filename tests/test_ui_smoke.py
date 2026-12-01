@@ -2003,6 +2003,32 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.keyboard.press("Meta+Shift+KeyE"); page.wait_for_timeout(200)
             self.assertFalse(page.evaluate("!!modal"), name)
 
+    def test_a_side_tab_opened_on_one_screen_shows_its_panel_there_only(self):
+        """Two screens on one session: a side tab opened on one shows the panel there; the other has it in its list,
+        its panel as it was (not shown). An agent's tab (no screen) shows where the user is (the focused screen)."""
+        sid = self.new_session("two-screens")["id"]
+        b = self.browsers["chromium"]
+        ca, cb = b.new_context(viewport={"width": 1280, "height": 800}), b.new_context(viewport={"width": 1280, "height": 800})
+        pa, pb = ca.new_page(), cb.new_page()
+        try:
+            for p in (pa, pb):
+                self.open(p)
+                p.evaluate(f"switchTo({json.dumps(sid)}); 0"); p.wait_for_timeout(400)
+            shown = lambda p: p.evaluate("!document.querySelector('#side').hidden")
+            self.assertFalse(shown(pa)); self.assertFalse(shown(pb))
+            pa.evaluate("openSide({ kind: 'web', url: 'https://example.invalid/a', title: 'A' }); 0")
+            pb.wait_for_function("() => (S.sides['s:' + S.current] || { list: [] }).list.some(x => x.title === 'A')", timeout=5000)
+            pa.wait_for_timeout(300)
+            self.assertTrue(shown(pa))
+            self.assertFalse(shown(pb))  # (in its list; its panel not opened)
+            # an agent's tab: where the user is
+            st = self.req("GET", f"/api/sessions/{sid}/side")[1]
+            agent = {**st, "rev": st["rev"] + 1, "items": st["items"] + [{"id": "zz", "kind": "web", "url": "https://example.invalid/b", "title": "B"}]}
+            pb.evaluate(f"document.hasFocus = () => true; applySideState({json.dumps(sid)}, {json.dumps(agent)}, true); 0")
+            self.assertTrue(shown(pb))
+        finally:
+            ca.close(); cb.close()
+
     def test_option_word_keys_never_type_a_symbol(self):
         """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method
         (Pinyin) sends them: keyCode 229."""

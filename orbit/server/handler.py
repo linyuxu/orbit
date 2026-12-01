@@ -883,7 +883,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 if fed:
                     return self._json(*reversed(self.desk.federation.side(fed[0], fed[1], b)))
                 try:
-                    return self._json(self.desk.side_op(m.group(1), str(b.get("op", "")), b.get("spec"), str(b.get("id") or "")))
+                    return self._json(self.desk.side_op(m.group(1), str(b.get("op", "")), b.get("spec"), str(b.get("id") or ""),
+                                                        str(b.get("by") or "")))
                 except KeyError:
                     return self._json({"error": "no such session"}, 404)
             if p == "/api/relay":  # the user's own words to another session (orbit-agent relay; orbit/desk/relay.py)

@@ -64,7 +64,7 @@ function connect() {
     } else if (m.t === "layout") {  // the tabs changed (here or on another page): as the server has them
       layoutEvent(m);
     } else if (m.t === "side") {  // a session's side tabs changed (here or on another screen): as the server has them
-      if (!EMBED && m.sid) applySideState(m.sid, m.side);
+      if (!EMBED && m.sid) applySideState(m.sid, m.side, true);
     } else if (m.t === "cardp") {
       const list = S.cards.get(m.sid);
       onCardPatch(m, list && list.find(x => x.id === m.id), upsertCard);
