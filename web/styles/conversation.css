@@ -207,8 +207,13 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 #send { width:30px; height:30px; border-radius:50%; border:0; background:var(--accent); color:var(--on-accent);
   display:grid; place-items:center; flex:none; cursor:default; }
 #send:disabled { opacity:.4; }
+.send-area { display:flex; align-items:center; gap:8px; margin-left:auto; flex:none; }
+.send-shortcut { display:flex; flex-direction:column; align-items:flex-end; }
+#send-shortcut { border:0; background:transparent; color:var(--ink-3); font:inherit; font-size:calc(11px * var(--ui-k)); line-height:10px; min-width:24px; padding:0; opacity:0; cursor:default; }
+.send-area:hover #send-shortcut, .send-area:focus-within #send-shortcut { opacity:1; }
+#send-shortcut:hover { color:var(--ink); }
+@media (hover:none) { #send-shortcut { opacity:1; } }
 /* By the composer's own width (a side tab can make it narrow in a wide window). */
-#send { margin-left:auto; }
 @container (max-width:420px) { .runon { display:none; } }
 @container (max-width:300px) { .runhint { display:none; } }  /* (very narrow: the buttons keep their room) */
 /* ===================================================================== a voice call (voice.js) */

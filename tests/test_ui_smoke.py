@@ -114,6 +114,42 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         return {g["id"]: g for g in self.req("GET", "/api/sessions")[1]["groups"]}
 
     # ------------------------------------------------------------------ tests
+    def test_composer_enter_send_preference(self):
+        sid = self.new_session("enter send")['id']
+        for name, page in self.each():
+            with self.subTest(browser=name):
+                self.open(page)
+                page.evaluate(f"switchTo({json.dumps(sid)})")
+                editor = page.locator("#inputhost .cm-content")
+                editor.wait_for()
+                editor.click()
+                page.keyboard.type("first")
+                page.keyboard.press("Enter")
+                page.keyboard.type("second")
+                self.assertEqual(page.evaluate("input.value"), "first\nsecond")
+                shortcut = page.locator("#send-shortcut")
+                self.assertEqual(shortcut.evaluate("el => getComputedStyle(el).opacity"), "0")
+                page.locator("#send").hover()
+                self.assertEqual(shortcut.evaluate("el => getComputedStyle(el).opacity"), "1")
+                shortcut.click()
+                page.locator(".menu .row").filter(has_text="⇧⏎ new line").click()
+                self.assertIn("⏎", page.locator("#runhint").inner_text())
+                editor.click()
+                page.keyboard.press("Shift+Enter")
+                page.keyboard.type("third")
+                self.assertEqual(page.evaluate("input.value"), "first\nsecond\nthird")
+                with page.expect_request(lambda r: r.method == "POST" and f"/api/sessions/{sid}/send" in r.url) as request:
+                    page.keyboard.press("Enter")
+                self.assertEqual(request.value.post_data_json["text"], "first\nsecond\nthird")
+                page.reload()
+                page.wait_for_function(READY, timeout=15000)
+                self.assertTrue(page.evaluate("enterSends()"))
+                shortcut.focus()
+                self.assertEqual(shortcut.evaluate("el => getComputedStyle(el).opacity"), "1")
+                page.keyboard.press("Enter")
+                page.locator(".menu .row").filter(has_text="⌘⏎ to send").click()
+                self.assertFalse(page.evaluate("enterSends()"))
+
     def test_home_stays_in_front_after_reload(self):
         gid = self.group("Reloaded", color="#2a78d6")
         self.session_in(gid, "a session")

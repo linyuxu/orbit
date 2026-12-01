@@ -33,6 +33,21 @@ if (inputEd) {
     view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length }, userEvent: "input", scrollIntoView: true });
   };
 }
+function enterSends() { return LS.get("enterSend", false) === true; }
+function renderEnterSend() {
+  const enabled = enterSends();
+  $("#inputhost").title = `${enabled ? "⏎ sends · ⇧⏎ new line" : "⌘⏎ sends · ⏎ new line"} · @ a file · / a skill · @@ another session · ↑ in an empty input: history`;
+  $("#send").title = enabled ? "Send (⏎ or ⌘⏎)" : "Send (⌘⏎)";
+}
+$("#send-shortcut").addEventListener("click", () => {
+  const set = enabled => { LS.set("enterSend", enabled); renderEnterSend(); renderStatus(); };
+  menu([
+    { label: `${enterSends() ? "　" : "✓ "}⌘⏎ to send`, run: () => set(false) },
+    { label: `${enterSends() ? "✓ " : "　"}⏎ to send · ⇧⏎ new line`, run: () => set(true) },
+  ], { anchor: $("#send-shortcut") });
+});
+window.addEventListener("storage", e => { if (e.key === LS.key("enterSend")) { renderEnterSend(); renderStatus(); } });
+renderEnterSend();
 function autosize() {}  // the editor grows by itself (up to 260px, then it scrolls)
 function updateSend() {
   $("#send").disabled = !input.value.trim() || !cur();

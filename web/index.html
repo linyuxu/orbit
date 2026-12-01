@@ -88,10 +88,12 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
                 <button class="ibtn sm" id="histbtn" title="Earlier requests: one goes back into the input (↑ in an empty input)"></button>
                 <button class="chip" id="modechip" title="Permission mode"></button>
                 <span class="runon" id="runon" title="Click: the model or the effort (/model · /effort)"></span>
-                <span class="runhint" id="runhint"></span>
                 <span class="callst" id="callst" hidden></span>
                 <button class="ibtn sm" id="callbtn" title="Voice call with this session (⌘⇧V)" disabled></button>
-                <button id="send" title="Send (⌘⏎)" disabled></button>
+                <div class="send-area">
+                  <div class="send-shortcut"><span class="runhint" id="runhint"></span><button type="button" id="send-shortcut" aria-label="Change send shortcut" aria-haspopup="menu" title="Change send shortcut">⌄</button></div>
+                  <button id="send" title="Send (⌘⏎)" disabled></button>
+                </div>
               </div>
             </div>
           </div>

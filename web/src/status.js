@@ -69,7 +69,8 @@ function renderStatus() {
   }
   $("#runon").innerHTML = bits.map(b => `<span>${esc(b)}</span>`).join("");
   // The keys that send: while it works ⌘⏎ queues (and ⌘⇧⏎ steers, where the harness can); otherwise ⌘⏎ sends.
-  $("#runhint").textContent = !s || s.remote && s.state === "offline" ? "" : s.state === "working" ? (s.steers ? "⌘⏎ queue · ⌘⇧⏎ steer" : "⌘⏎ queue") : "⌘⏎ send";
+  const sendKey = enterSends() ? "⏎" : "⌘⏎";
+  $("#runhint").textContent = !s || s.remote && s.state === "offline" ? "" : s.state === "working" ? (s.steers ? `${sendKey} queue · ⌘⇧⏎ steer` : `${sendKey} queue`) : `${sendKey} send`;
   $("#runon").title = "What the request runs on: model · effort · context the last model call read · compactions. Click: change the model or the effort (the agent restarts on the same conversation)";
   $("#composer").style.display = s ? "" : "none";
   const badge = $("#bellbtn .badge");

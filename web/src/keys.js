@@ -116,6 +116,7 @@ function onKey(e) {
   // A question asked in place owns ⏎ (send) and Esc (fold) in its field (asides.js).
   if (!modal && e.target.closest && e.target.closest(".abox") && (combo === "Enter" || combo === "Escape")) return;
   if (MENTION.open && document.activeElement === input && !modal && mentionKey(combo)) { consume(); return; }
+  if (combo === "Enter" && document.activeElement === input && !modal && enterSends()) { consume(); if (!e.repeat) send(); return; }
   if (combo === "ArrowUp" && document.activeElement === input && !input.value && !modal) { consume(); inputHistory(); return; }
   if (combo === "Escape" && document.activeElement === input && S.editing && !input.value && !modal) { consume(); stopEdit(); return; }
   if (!modal && typeof urlFieldKey === "function" && urlFieldKey(e, combo)) { consume(); return; }  // (a site's address: ⏎ loads)
