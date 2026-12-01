@@ -82,10 +82,11 @@ Each step ends with its `acceptance.md` checklist green, in WebKit (the app's en
 - The server and its clients are decoupled: the app, a browser, a phone or `orbit-agent` reach one server by URL. The
   app starts this Mac's server when nothing listens, and otherwise only connects (a server on a Linux box runs as
   `orbit serve` in tmux). A server shows the servers it reaches as its own (`orbit/machines/federation.py`): their open sessions
-  join its list as `NAME~ID` (`"remote": NAME`) in this server's own groups (where the user put them: group and star
-  kept here, `<state>/remote-placement.json`; a new one goes where it is made, with `machine` naming where it runs; the
-  page tags each with its machine and can filter the Sessions panel by machine), their events are relayed with those ids, and
-  `/api/sessions/NAME~ID/...` is done over there. One hop (`/api/sessions?local=1` between servers), so no loops.
+  join its list as `NAME~ID` (`"remote": NAME`) and its groups as `NAME~GID`, as they are there (the page shows
+  each machine as a section of the Groups panel; a change to that machine's groups, or to which of them a session is
+  in, is made there: `/api/groups/NAME~GID/…`), their events are relayed with those ids, and
+  `/api/sessions/NAME~ID/...` is done over there. NAME is a key made from the name the user gave (`label`: any text);
+  a remote can be off (kept, not reached). One hop (`/api/sessions?local=1` between servers), so no loops.
   An unreachable machine's sessions show `offline` until it answers again.
 - Another machine's files are `/@NAME/<path>` here (displayed `NAME:~/…`); a remote session's `cwd` is written so.
   A file route (`FILE_ROUTES`: tree, file, raw, review, resolve, stats, create / rename / trash, attach…) whose query

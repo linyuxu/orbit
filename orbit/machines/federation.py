@@ -1,9 +1,10 @@
 """Other machines' sessions as this server's own.
 
 For each remote in <state>/remotes.json a thread keeps that server's open sessions and follows its /api/events. Its
-sessions join this server's list as `NAME~ID` (with "remote": NAME), in whichever of this server's groups the user put
-them (kept here, in <state>/remote-placement.json: its group); their events (cards,
-session changes, closes) are rebroadcast here with those ids. A request for `/api/sessions/NAME~ID/...` goes to that
+sessions join this server's list as `NAME~ID` (with "remote": NAME), and its groups as `NAME~GID`, as they are there
+(the same tree, the same sessions in them: the left panel shows each machine as a section of its own). They follow
+that machine: its events (cards, session changes, closes, its groups) are rebroadcast here with those ids, and a
+change made here to its groups or to which of them a session is in is made there (handler: /api/groups/NAME~GID/…). A request for `/api/sessions/NAME~ID/...` goes to that
 server as `/api/sessions/ID/...` and its answer comes back with the ids rewritten. So a client of this server (the
 app, a phone, `orbit-agent`) sees and drives every machine's sessions through one URL.
 
@@ -115,11 +116,7 @@ class Federation:
         self.watchers: dict[str, threading.Thread] = {}
         self.cards: dict[tuple, dict] = {}  # (remote, its sid, card id) → the card as it last came (its patches apply to it)
         self.stopped = threading.Event()
-        self.placement_path = self.state / "remote-placement.json"
-        try:  # NAME~ID → {"group"}: where the user put another machine's session, here
-            self.placement: dict[str, dict] = json.loads(self.placement_path.read_text())
-        except (OSError, ValueError):
-            self.placement = {}
+        self.rgroups: dict[str, list[dict]] = {}  # remote → its groups as shown here (ids NAME~GID)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -162,6 +159,7 @@ class Federation:
                 return self._drop(name)
             try:
                 d = remote.call(info, "GET", "/api/sessions?local=1", timeout=8)
+                self._set_groups(name, d.get("groups", []))
                 self._replace(name, d.get("sessions", []))
                 self.errors[name] = ""
                 backoff = 2.0
@@ -190,7 +188,10 @@ class Federation:
     def _event(self, name: str, ev: dict) -> None:
         t = ev.get("t")
         if t == "hello":
+            self._set_groups(name, ev.get("groups", []))
             self._replace(name, [s for s in ev.get("sessions", []) if SEP not in s.get("id", "")])
+        elif t == "groups":  # its groups changed (made, renamed, moved, nested, deleted, restyled)
+            self._set_groups(name, ev.get("groups", []))
         elif t == "session":
             s = ev.get("session") or {}
             if SEP in s.get("id", "") or s.get("closed"):
@@ -362,48 +363,65 @@ class Federation:
     def _drop(self, name: str) -> None:
         with self.lock:
             old = self.sessions.pop(name, {})
+            had = self.rgroups.pop(name, None)
             self.errors.pop(name, None)
             self.watchers.pop(name, None)
         for sid, s in old.items():
             self.desk.broadcast({"t": "closed", "id": join(name, sid), "session": s})
         self.desk.broadcast({"t": "machines", "machines": self.machines()})
+        if had:
+            self.desk.broadcast({"t": "groups", "groups": self.desk.all_groups()})
 
     # ------------------------------------------------------------------ shapes
     def session(self, name: str, s: dict) -> dict:
         out = dict(s)
         out["id"] = join(name, str(s.get("id", "")))
         out["remote"] = name
-        place = self.placement.get(out["id"], {})
-        groups = [g["id"] for g in self.desk.groups]
-        out["group"] = place.get("group") if place.get("group") in groups else (groups[0] if groups else "")
+        out["group"] = join(name, str(s["group"])) if s.get("group") and SEP not in str(s["group"]) else ""
         if isinstance(out.get("cwd"), str):
             out["cwd"] = ours(name, out["cwd"])
         return out
 
-    def place(self, sid: str, group: str | None = None) -> dict | None:
-        """Put another machine's session in one of this server's groups: kept here, not there."""
-        split_ = split(sid)
-        if not split_:
+    # ------------------------------------------------------------------ its groups
+    @staticmethod
+    def shape_group(name: str, g: dict) -> dict | None:
+        """One of its groups as written here: NAME~GID, its parent too; one of its own remotes' groups: None."""
+        gid = str(g.get("id", "")) if isinstance(g, dict) else ""
+        if not gid or SEP in gid:
             return None
-        name, rid = split_
-        if group is not None and group not in [g["id"] for g in self.desk.groups]:
-            raise ValueError(f"no group {group}")
+        out = {**g, "id": join(name, gid), "remote": name}
+        if out.get("parent"):
+            out["parent"] = join(name, str(out["parent"]))
+        return out
+
+    def _set_groups(self, name: str, groups: Any) -> None:
+        shown = [x for x in (self.shape_group(name, g) for g in (groups if isinstance(groups, list) else [])) if x]
         with self.lock:
-            p = self.placement.setdefault(sid, {})
-            if group is not None:
-                p["group"] = group
-            snap = dict(self.placement)
-            cur = self.sessions.get(name, {}).get(rid)
-        tmp = self.placement_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(snap, indent=1))
-        tmp.replace(self.placement_path)
-        if cur is None:
-            return None
-        shown = self.session(name, {**cur, "id": rid, "cwd": local_paths(name, cur.get("cwd", ""))})
-        with self.lock:
-            self.sessions.setdefault(name, {})[rid] = shown
-        self.desk.broadcast({"t": "session", "session": shown})
-        return shown
+            same = self.rgroups.get(name) == shown
+            self.rgroups[name] = shown
+        if not same:
+            self.desk.broadcast({"t": "groups", "groups": self.desk.all_groups()})
+
+    def their_group(self, name: str, gid: str) -> str:
+        """NAME~GID → GID, one of that machine's groups; '' (none given) stays ''. Another machine's or this one's:
+        ValueError (a session stays on its machine, a group too)."""
+        if not gid:
+            return ""
+        sp = split(gid)
+        if not sp or sp[0] != name:
+            raise ValueError(f"that group is not on {self.label(name)}: a session (and a group) stays on its machine")
+        return sp[1]
+
+    def group_there(self, name: str, gid: str) -> str:
+        """The group a session made on that machine goes in: one of its own given here (NAME~GID → GID), else its
+        default ('': a group of this machine or another's means nothing there)."""
+        try:
+            return self.their_group(name, gid)
+        except ValueError:
+            return ""
+
+    def label(self, name: str) -> str:
+        return (remote.load(self.state, everyone=True).get(name) or {}).get("label") or name
 
     @staticmethod
     def card(name: str, c: dict) -> dict:
@@ -431,11 +449,12 @@ class Federation:
             return [dict(s) for name in sorted(self.sessions) for s in self.sessions[name].values()]
 
     def refresh(self) -> None:
-        """Show every other machine's session again (its group may be gone: it falls back to the first)."""
+        """Show every other machine's session again."""
         with self.lock:
             items = [(n, rid, s) for n, ss in self.sessions.items() for rid, s in ss.items()]
-        for n, rid, s in items:
-            shown = self.session(n, {**s, "id": rid, "cwd": local_paths(n, s.get("cwd", ""))})
+        for n, rid, s in items:  # (as it came from there: its own id, its own group, its own paths)
+            g = split(str(s.get("group") or ""))
+            shown = self.session(n, {**s, "id": rid, "group": g[1] if g else s.get("group", ""), "cwd": local_paths(n, s.get("cwd", ""))})
             with self.lock:
                 self.sessions.setdefault(n, {})[rid] = shown
             self.desk.broadcast({"t": "session", "session": shown})
@@ -444,18 +463,24 @@ class Federation:
         """The other machines and whether they answer (the page's machine filter and badges)."""
         with self.lock:
             names = sorted(set(self.sessions) | set(self.errors) | set(remote.load(self.state)))
-        return [{"name": n, "ok": self.errors.get(n) == "", "error": self.errors.get(n) or ""} for n in names]
+        return [{"name": n, "label": self.label(n), "ok": self.errors.get(n) == "", "error": self.errors.get(n) or ""} for n in names]
 
     def groups(self) -> list[dict]:
-        return []  # another machine's sessions live in this server's own groups (see place)
+        """Every other machine's groups, machine by machine (each one's in its own order)."""
+        with self.lock:
+            return [dict(g) for n in sorted(self.rgroups) for g in self.rgroups[n]]
 
     def status(self) -> list[dict]:
         out = []
-        for name, info in sorted(remote.load(self.state).items()):
+        for name, info in sorted(remote.load(self.state, everyone=True).items()):
+            if not info.get("enabled", True):  # (off: kept in the list, not reached)
+                out.append({"name": name, "label": info.get("label") or name, "url": info["url"], "ok": False,
+                            "enabled": False, "sessions": []})
+                continue
             with self.lock:
                 ss = [dict(s, id=s["id"].split(SEP, 1)[1]) for s in self.sessions.get(name, {}).values()]
             err = self.errors.get(name)
-            out.append({"name": name, "url": info["url"], "ok": err == "", "sessions": ss,
+            out.append({"name": name, "label": info.get("label") or name, "url": info["url"], "ok": err == "", "enabled": True, "sessions": ss,
                         **({"error": err} if err else {}), **({"error": "connecting"} if err is None else {})})
         return out
 

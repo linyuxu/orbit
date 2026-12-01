@@ -110,12 +110,22 @@ def remotes_path(state: Path) -> Path:
     return state / "remotes.json"
 
 
-def load(state: Path) -> dict[str, dict[str, str]]:
+def load(state: Path, everyone: bool = False) -> dict[str, dict[str, Any]]:
+    """The remotes this server reaches: {key: {url, token, label?, enabled?}}; a disabled one (Settings → Machines:
+    kept, not reached) only with everyone."""
     try:
         d = json.loads(remotes_path(state).read_text())
-        return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("url")}
+        return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("url") and (everyone or v.get("enabled", True))}
     except (OSError, ValueError):
         return {}
+
+
+def slug(label: str) -> str:
+    """The key a remote's name gives (its sessions are KEY~ID, its paths /@KEY/…): "Betsy's Mac" → betsy-s-mac; ''
+    when nothing of it is a letter or a digit (中文: the URL's host names it then)."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9_]+", "-", s).strip("-_")[:32].strip("-_")
 
 
 def _save(state: Path, d: dict) -> None:
@@ -147,13 +157,22 @@ def name_from_url(raw: str) -> str:
 
 
 def add(state: Path, name: str, raw_url: str, check: bool = True) -> dict[str, Any]:
-    name = name.strip().lower() or name_from_url(raw_url)
-    if not name:
-        raise ValueError("give the remote a name (its URL is an address, which cannot name it)")
-    if not NAME_RE.match(name):
-        raise ValueError("a remote's name: lower-case letters, digits, - and _ (it prefixes its sessions: name/session)")
+    """A remote by any name (letters of any case, spaces, any script: what the page shows); its key (ids, paths,
+    orbit-agent's NAME/session) is made from it, else from its URL's host."""
+    label = " ".join(name.split())[:60]
     base, tok = parse_url(raw_url)
-    info = {"url": base, "token": tok}
+    key = slug(label) or name_from_url(raw_url)
+    if not key:
+        raise ValueError("give the remote a name (its URL is an address, which cannot name it)")
+    if not label:
+        label = key
+    d = load(state, everyone=True)
+    if key in d and d[key]["url"] != base:  # (another machine already has that key: this one gets the next)
+        n = 2
+        while f"{key}-{n}" in d:
+            n += 1
+        key = f"{key}-{n}"
+    info = {"url": base, "token": tok, "label": label, "enabled": True}
     if check:  # reachable, and the token works
         try:
             call(info, "GET", "/api/sessions", timeout=8)
@@ -161,14 +180,29 @@ def add(state: Path, name: str, raw_url: str, check: bool = True) -> dict[str, A
             if e.code == 401:
                 raise RemoteError(401, f"{base} refused the token (it must be that machine's current one: orbit url there)") from None
             raise
-    d = load(state)
-    d[name] = info
+    d[key] = info
     _save(state, d)
-    return {"name": name, "url": base}
+    return {"name": key, "label": label, "url": base}
+
+
+def update(state: Path, name: str, label: str | None = None, enabled: bool | None = None) -> dict[str, Any]:
+    """Rename a remote (what the page shows; its key stays) or turn it off / on (off: kept, not reached)."""
+    d = load(state, everyone=True)
+    if name not in d:
+        raise KeyError(name)
+    if label is not None:
+        label = " ".join(label.split())[:60]
+        if not label:
+            raise ValueError("a remote's name cannot be empty")
+        d[name]["label"] = label
+    if enabled is not None:
+        d[name]["enabled"] = bool(enabled)
+    _save(state, d)
+    return {"name": name, "label": d[name].get("label") or name, "enabled": d[name].get("enabled", True)}
 
 
 def remove(state: Path, name: str) -> None:
-    d = load(state)
+    d = load(state, everyone=True)
     if name not in d:
         raise KeyError(name)
     del d[name]

@@ -244,23 +244,57 @@ function sessionRows() {
     }
     return { rows: out, hit, working, total };
   };
-  const tops = topGroups();
-  const views = tops.map(g => ({ gid: g.id, name: g.name, path: g.name, ix: "", key: "" }));  // (no ⌘ digit: a window per group, ⌘⇧N)
-  for (const v of views) { const b = block(v, 0); if (b.hit) rows.push(...b.rows); }
+  /* Each machine a section of its own (this one first), its groups as they are there (federation.py: its groups are
+     its own, kept in step). The section's head is a label, not a row like a group (small capitals, a status dot, its
+     count, + for a new group there, held at the top while its section scrolls), so its groups take the whole width;
+     this machine's section ends with the Fleet. One machine only: no heads. The machine filter shows one. */
+  const ms = S.machines || [];
   // The Fleet: helpers (⌘K quick asks, Prep, `--fleet` schedules, orbit-agent ask). No tab: one opens in the side pane.
-  const fleet = [...S.sessions.values()].filter(s => s.fleet && machineOk(s))
-    .map(s => ({ s, sc: q ? Math.max(fuzzy(q, s.name), fuzzy(q, tilde(s.cwd)) - 1, fuzzy(q, "fleet") - 2) : 0 })).filter(x => x.sc >= 0);
-  if (fleet.length) {
-    const working = fleet.filter(x => x.s.state === "working").length;
-    const shut = !q && FOLDED.has("fleet");
-    rows.push({ kind: "fleetgrp", gid: "fleet", k: "g:fleet", name: "Fleet", count: working ? `${working}/${fleet.length}` : String(fleet.length), shut, fold: true });
+  const fleetRows = () => {
+    const fleet = [...S.sessions.values()].filter(s => s.fleet && machineOk(s))
+      .map(s => ({ s, sc: q ? Math.max(fuzzy(q, s.name), fuzzy(q, tilde(s.cwd)) - 1, fuzzy(q, "fleet") - 2) : 0 })).filter(x => x.sc >= 0);
+    if (!fleet.length) return [];
+    const working = fleet.filter(x => x.s.state === "working").length, shut = !q && FOLDED.has("fleet");
+    const out = [{ kind: "fleetgrp", gid: "fleet", k: "g:fleet", name: "Fleet", count: working ? `${working}/${fleet.length}` : String(fleet.length), shut, fold: true }];
     if (q) fleet.sort((a, b) => b.sc - a.sc);
-    if (!shut) for (const { s } of fleet) rows.push({ kind: "session", gid: "fleet", sid: s.id, k: `s:fleet:${s.id}` });
+    if (!shut) for (const { s } of fleet) out.push({ kind: "session", gid: "fleet", sid: s.id, k: `s:fleet:${s.id}` });
+    return out;
+  };
+  const sections = (ms.length ? [{ m: "", label: machineLabel("") }, ...ms.map(x => ({ m: x.name, label: machineLabel(x.name), ok: x.ok, error: x.error }))] : [{ m: "" }])
+    .filter(x => !S.machine || (S.machine === "local" ? x.m === "" : x.m === S.machine));
+  for (const sec of sections) {
+    const views = topGroups().filter(g => (g.remote || "") === sec.m).map(g => ({ gid: g.id, name: g.name, path: g.name, ix: "", key: "" }));
+    const own = [];
+    for (const v of views) { const b = block(v, 0); if (b.hit) own.push(...b.rows); }
+    // (one of its sessions whose group is not known here: right under the section's head)
+    const loose = sec.m ? [...S.sessions.values()].filter(s => s.remote === sec.m && !s.fleet && !groupOf(s.group) && (!q || fuzzy(q, s.name) >= 0))
+      .map(s => ({ kind: "session", gid: s.group, sid: s.id, depth: 0, k: `s:${s.group}:${s.id}` })) : [];
+    const tail = [...(sec.m ? [] : fleetRows()), ...(q || ms.length ? [] : [{ kind: "newgroup", k: "newgroup" }])];  // (several machines: each head's +)
+    const body = [...loose, ...own, ...tail];
+    if (!ms.length) { rows.push(...body); continue; }
+    if (q && !own.length && !loose.length && !tail.length) continue;
+    const gid = "m:" + (sec.m || "local"), shut = !q && FOLDED.has(gid);
+    rows.push({ kind: "machine", m: sec.m, gid, k: "g:" + gid, name: sec.label, shut, fold: true, ok: sec.ok !== false, error: sec.error || "",
+                count: (() => { const ss = [...S.sessions.values()].filter(s => (s.remote || "") === sec.m && !s.fleet); return `${ss.filter(s => s.state === "working" || s.agents > 0).length}/${ss.length}`; })() });
+    if (!shut) rows.push(...body.map(r => ({ ...r, sec: 1 })));  // (in a machine's section: no machine tag on its sessions)
   }
-  if (!q) rows.push({ kind: "newgroup", k: "newgroup" });  // always in sight: ⏎ or a click makes a group
   return rows;
 }
 /* A group's file tabs (not sessions) in its tab row's order. */
+/* The row a row belongs to in the Groups tree (← goes there): a session's or a tab's group, a subgroup's parent, a top
+   group's (or the Fleet's) machine section; a section has none. Only a row that is shown. */
+function parentRowKey(r) {
+  if (!r || r.kind === "machine") return null;
+  const shown = k => PROWS.some(x => x.k === k) ? k : null;
+  const section = m => shown("g:m:" + (m || "local"));
+  if (r.kind === "session" || r.kind === "ftab") {
+    const s = r.kind === "session" && S.sessions.get(r.sid);
+    return shown("g:" + r.gid) || section(s ? s.remote : groupMachine(r.gid));
+  }
+  if (r.kind === "fleetgrp") return section("");
+  if (r.kind === "group") { const g = groupOf(r.gid) || {}; return (g.parent && shown("g:" + g.parent)) || section(g.remote); }
+  return null;
+}
 function groupFileTabs(gid) {
   const ord = S.tabOrder[gid] || [], pos = p => { const k = ord.indexOf("f:" + p); return k < 0 ? 1e9 : k; };
   return [...(S.ftabs[gid] || [])].sort((a, b) => pos(a.path) - pos(b.path));
@@ -325,17 +359,20 @@ function renderLeft() {
   }
   plist.innerHTML = PROWS.map(r => {
     const kc = r.k === S.pcursor ? " kc" : "";
-    if (r.kind === "newgroup") return `<div class="prow newgrp${kc}" data-k="newgroup" title="New group (also: right-click a group, or the group chip)"><span class="ix">${I("plus", 11)}</span><span class="nm">New group…</span></div>`;
+    if (r.kind === "newgroup") return `<div class="prow newgrp${kc}" data-k="${esc(r.k)}" title="New group${r.m ? " on " + esc(machineLabel(r.m)) : ""} (also: right-click a group, or the group chip)"><span class="ix">${I("plus", 11)}</span><span class="nm">New group…</span></div>`;
     const fold = r => r.fold ? `<span class="fold" title="${r.shut ? "Unfold" : "Fold"} (Space, → ←)">${I("chev", 10)}</span>` : `<span class="fold" style="visibility:hidden"></span>`;
-    if (r.kind === "fleetgrp") return `<div class="prow grp fleetgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" title="Fleet helpers: quick asks (⌘K), meeting Prep, --fleet schedules. One opens beside, in the side pane"><span class="ix">${I("zap", 11)}</span><span class="nm">Fleet</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
+    if (r.kind === "machine") return `<div class="prow mhead${kc}${r.shut ? " shut" : ""}${r.ok ? "" : " off"}" data-k="${esc(r.k)}" title="${esc(r.m ? `${r.name}: its groups as they are there${r.ok ? "" : " · unreachable: " + r.error}` : "This machine's groups")} (a click folds it)">` +
+      `${fold(r)}<span class="mdot"></span><span class="nm">${esc(r.name)}</span><span class="mline"></span><span class="cnt">${r.ok ? esc(r.count) : "offline"}</span>` +
+      `<button class="ibtn sm mnew" data-mnew="${esc(r.m)}" title="New group on ${esc(r.name)}">${I("plus", 11)}</button></div>`;
+    if (r.kind === "fleetgrp") return `<div class="prow grp fleetgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${r.sec || 0}" title="Fleet helpers: quick asks (⌘K), meeting Prep, --fleet schedules. One opens beside, in the side pane"><span class="ix">${I("zap", 11)}</span><span class="nm">Fleet</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "group") {
       const gc = (groupOf(r.gid) || {}).color;
-      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${r.depth || 0}${gc ? `;--gc:${gc}` : ""}" title="${esc(r.depth ? groupPath(r.gid) : r.name)}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
+      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}${gc ? `;--gc:${gc}` : ""}" title="${esc(r.depth ? groupPath(r.gid) : r.name)}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     }
     if (r.kind === "ftab") {
       const isCur = S.file === r.path && r.gid === S.group, m = /^\/@([\w-]+)(\/.*)$/.exec(r.path);
       const where = isView(r.path) ? "" : m ? `${m[1]}: ${tilde(dirname(m[2]))}` : tilde(dirname(r.path));
-      return `<div class="prow ftab${kc}${isCur ? " cur" : ""}" data-k="${esc(r.k)}" style="--d:${r.depth || 0}" data-tip="${esc(isView(r.path) ? ftabTitle(r.path) : tilde(r.path))}">` +
+      return `<div class="prow ftab${kc}${isCur ? " cur" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}" data-tip="${esc(isView(r.path) ? ftabTitle(r.path) : tilde(r.path))}">` +
         `<span class="ic">${isView(r.path) ? I(viewInfo(r.path).icon, 12) : fileIcon(r.path)}</span><span class="nm">${esc(ftabTitle(r.path))}</span>` +
         `<span class="wh">${esc(where)}</span></div>`;
     }
@@ -344,9 +381,9 @@ function renderLeft() {
     const pv = sessionPreview(s);
     const st = sessionStatus(s), unread = S.unread.has(s.id) && !isCur, model = s.model_seen || s.model;
     const stopped = s.state === "stopped";
-    return `<div class="prow ss${kc}${isCur ? " cur" : ""}${stopped ? " stopped" : ""}${unread ? " unread" : ""}" data-k="${esc(r.k)}" style="--d:${r.depth || 0}" data-tip="${esc(s.name)}">` +
+    return `<div class="prow ss${kc}${isCur ? " cur" : ""}${stopped ? " stopped" : ""}${unread ? " unread" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}" data-tip="${esc(s.name)}">` +
       `${sessionMark(s)}<span class="nm">${esc(sessionTitle(s))}</span>` +
-      `${machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span>${stopped ? `<button class="rsm" data-resume="${esc(s.id)}" title="Start its agent again">Resume</button>` : ""}</div>`;
+      `${r.sec ? "" : machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span>${stopped ? `<button class="rsm" data-resume="${esc(s.id)}" title="Start its agent again">Resume</button>` : ""}</div>`;
   }).join("");
   revealCursor();
   renderPeek();
@@ -397,10 +434,10 @@ function renderMachineFilter() {
   el.hidden = !ms.length || S.left.tab !== "sessions";
   if (el.hidden) return;
   if (S.machine && S.machine !== "local" && !ms.some(m => m.name === S.machine)) { S.machine = ""; LS.set("machine", ""); }
-  const chips = [["", "All"], ["local", "This Mac"], ...ms.map(m => [m.name, m.name])];
+  const chips = [["", "All"], ["local", machineLabel("")], ...ms.map(m => [m.name, machineLabel(m.name)])];
   el.innerHTML = chips.map(([v, label]) => {
     const m = ms.find(x => x.name === v);
-    return `<button class="mchip${S.machine === v ? " on" : ""}${m && !m.ok ? " off" : ""}" data-mach="${esc(v)}" title="${v === "" ? "Sessions on every machine" : v === "local" ? "Sessions on this machine" : m && !m.ok ? `${esc(v)} is unreachable: ${esc(m.error)}` : `Sessions on ${esc(v)}`}">${esc(label)}</button>`;
+    return `<button class="mchip${S.machine === v ? " on" : ""}${m && !m.ok ? " off" : ""}" data-mach="${esc(v)}" title="${v === "" ? "Sessions on every machine" : v === "local" ? "Sessions on this machine" : m && !m.ok ? `${esc(machineLabel(v))} is unreachable: ${esc(m.error)}` : `Sessions on ${esc(machineLabel(v))}`}">${esc(label)}</button>`;
   }).join("");
 }
 function cycleMachine(d) {  // All → This Mac → each machine, round
@@ -708,7 +745,8 @@ function openRow(r, { focus = true, pinned = false } = {}) {
     return;
   }
   if (r.kind === "group") { openHome(r.gid, { focus: false }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
-  if (r.kind === "newgroup") { newGroup(); return; }
+  if (r.kind === "newgroup") { newGroup("", r.m || ""); return; }
+  if (r.kind === "machine") { setFolded(r.gid, !r.shut); return; }  // (a machine's section: it folds)
   if (r.kind === "fleetgrp") return;  // not a group of tabs
   if (byMouse && S.filter) { FILTER_LATER.pending = true; FILTER_LATER.value = S.filter; }  // a click: the list stays as it is under the pointer (cleared once it leaves)
   else S.filter = "";
@@ -785,7 +823,11 @@ function rowMenu(r, where) {
     { label: "Move to", sub: () => moveTabItems(r.path, r.gid) },
     { label: "Close the tab", key: "⌘W", run: () => closeGroupTab(r) },
   ].filter(Boolean), where);
-  if (r.kind === "newgroup") return newGroup();
+  if (r.kind === "newgroup") return newGroup("", r.m || "");
+  if (r.kind === "machine") return menu([
+    { label: `New group on ${r.name}…`, run: () => newGroup("", r.m) },
+    r.m ? { label: "Machines (rename, turn off)…", run: () => settingsDialog("machines") } : null,
+  ].filter(Boolean), where);
   groupMenu(r.gid, where);
 }
 function folderMenu(dir, where, rootRow = null, treeRoot = null) {
@@ -816,7 +858,7 @@ function folderMenu(dir, where, rootRow = null, treeRoot = null) {
 }
 function groupMenu(gid, where) {
   const g = groupOf(gid); if (!g) return;
-  const sib = groupKids(g.parent || ""), i = sib.indexOf(g), deep = groupDepth(gid), h = groupHeight(gid);
+  const sib = groupKids(g.parent || "").filter(x => (x.remote || "") === (g.remote || "")), i = sib.indexOf(g), deep = groupDepth(gid), h = groupHeight(gid);
   const bad = new Set([gid, ...groupDescendants(gid)]);
   menu([
     { label: "New session here", key: "⌘N", run: () => newSession(gid) },
@@ -832,17 +874,17 @@ function groupMenu(gid, where) {
     { label: "Move into", sub: () => [
         { label: "The top level", disabled: !g.parent, run: () => nestGroup(gid, "") },
         { sep: true },
-        ...groupMenuItems(p => nestGroup(gid, p), { disabled: x => bad.has(x.id) || x.id === g.parent || groupDepth(x.id) + h > GROUP_DEPTH }),
+        ...groupMenuItems(p => nestGroup(gid, p), { machine: g.remote || "", disabled: x => bad.has(x.id) || x.id === g.parent || groupDepth(x.id) + h > GROUP_DEPTH }),
       ] },
     { sep: true },
-    { label: "New group…", run: () => newGroup() },
-    { label: "Delete group…", danger: true, disabled: S.groups.length < 2, run: () => deleteGroup(gid) },
+    { label: "New group…", run: () => newGroup("", g.remote || "") },
+    { label: "Delete group…", danger: true, disabled: S.groups.filter(x => (x.remote || "") === (g.remote || "")).length < 2, run: () => deleteGroup(gid) },
   ], where);
 }
 /* Tab: into the sibling above (as its last subgroup); ⇧Tab: out a level, right after the group it was in. */
 function indentGroup(gid) {
   const g = groupOf(gid); if (!g) return;
-  const sib = groupKids(g.parent || ""), i = sib.indexOf(g);
+  const sib = groupKids(g.parent || "").filter(x => (x.remote || "") === (g.remote || "")), i = sib.indexOf(g);  // (its machine's)
   if (i <= 0) { toast("No group above it to go into"); return; }
   nestGroup(gid, sib[i - 1].id);
 }
@@ -861,22 +903,24 @@ async function nestGroup(gid, parent, after = "") {
 /* A group's name: given, and no other group's (case and every space ignored: "Data Pipeline" is "DataPipeline";
    the Fleet counts). The server checks the same. */
 const groupKey = n => String(n || "").replace(/\s+/g, "").toLowerCase();
-function groupNameError(name, gid = "", parent = "") {
+function groupNameError(name, gid = "", parent = "", machine = parent ? groupMachine(parent) : groupMachine(gid)) {
   const k = groupKey(name);
   if (!k) return "Give the group a name.";
   if (/[/›]/.test(name)) return "A group's name has no / or › (they separate a subgroup's path).";
-  if (!parent && k === "fleet") return `“${name.trim()}” is Orbit's own: there is a group named that already.`;
-  const same = groupKids(parent).find(g => g.id !== gid && groupKey(g.name) === k);
+  if (!parent && !machine && k === "fleet") return `“${name.trim()}” is Orbit's own: there is a group named that already.`;
+  const same = groupKids(parent).find(g => g.id !== gid && (g.remote || "") === machine && groupKey(g.name) === k);
   if (same) return `There is a group named “${same.name}” there already.`;
   return null;
 }
-async function newGroup(parent = "") {
+async function newGroup(parent = "", machine = "") {
   parent = typeof parent === "string" ? parent : "";  // (a click handler's event is not a parent)
-  const v = await dialog({ title: parent ? `New group in ${groupPath(parent)}` : "New group", fields: [{ key: "name", label: "Name" }], ok: "Create",
-    validate: v => groupNameError(v.name, "", parent) });
+  machine = parent ? groupMachine(parent) : typeof machine === "string" ? machine : "";  // (a group stays on its machine)
+  const where = parent ? ` in ${groupPath(parent)}` : machine ? ` on ${machineLabel(machine)}` : "";
+  const v = await dialog({ title: `New group${where}`, fields: [{ key: "name", label: "Name" }], ok: "Create",
+    validate: v => groupNameError(v.name, "", parent, machine) });
   if (!v) return;
   try {
-    const g = await api("POST", "/api/groups", { name: v.name, parent });
+    const g = await api("POST", "/api/groups", { name: v.name, parent, ...(machine ? { machine } : {}) });
     if (!S.groups.some(x => x.id === g.id)) S.groups.push(g);
     if (parent) { FOLDED.delete(parent); LS.set("folded", [...FOLDED]); }
     switchGroup(g.id, { quiet: true });
@@ -947,18 +991,18 @@ function panelKey(e, combo) {
     if (combo === "ArrowRight") { if (r.kind === "dir" && !r.open) toggleDir(r.rel, true, rowRoot(r)); else movePanel(1); return true; }
   }
   if (tab === "sessions" && r && !S.filter && (combo === "ArrowLeft" || combo === "ArrowRight")) {  // fold, unfold, as in a tree
-    const grp = r.kind === "group" || r.kind === "fleetgrp";
-    if (combo === "ArrowLeft") {
-      const up = grp && (groupOf(r.gid) || {}).parent;  // (a subgroup, folded or empty: up to its parent)
+    const grp = r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine";
+    if (combo === "ArrowLeft") {  // as in a file tree: an open node folds; a folded one (or a leaf) goes to its parent,
+      // so ← ← ← folds everything up to the machine's section
+      const up = parentRowKey(r);
       if (grp && !r.shut && r.fold) setFolded(r.gid, true);
-      else if (up) { S.pcursor = "g:" + up; renderLeft(); }
-      else if (!grp && r.gid) { S.pcursor = "g:" + r.gid; renderLeft(); }
+      else if (up) { S.pcursor = up; renderLeft(); }
     }
     else if (grp && r.shut) setFolded(r.gid, false); else movePanel(1);
     return true;
   }
   if (tab === "sessions" && combo === "Space" && r && !S.filter) {  // Space: the group folds / unfolds (on a row in it: its group folds, the cursor on it)
-    const grp = r.kind === "group" || r.kind === "fleetgrp";
+    const grp = r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine";
     if (grp) { if (r.fold) setFolded(r.gid, !r.shut); }
     else if (r.gid && r.kind !== "newgroup") setFolded(r.gid, true);  // (it puts the cursor on the group)
     return true;
@@ -1028,6 +1072,7 @@ plist.addEventListener("mousedown", e => {
   S.pcursor = el.dataset.k;
   const r = prow();
   if (!r) return;
+  const mn = e.target.closest("[data-mnew]"); if (mn) { newGroup("", mn.dataset.mnew); return; }  // (a machine's +: a group there)
   if (e.target.closest(".fold") && r.fold && r.gid) { plist.focus(); setFolded(r.gid, !r.shut); return; }
   const rs = e.target.closest("[data-resume]"); if (rs) { sessionAction(rs.dataset.resume, "resume"); return; }  // the chevron folds; the rest of the row opens the group
   if (r.kind === "pgrp") { plist.focus(); renderLeft(); return; }
@@ -1165,11 +1210,12 @@ dragSort({
   unit: el => prowOf(el).kind === "group" ? groupBlock(el) : [el],
   peers: el => {
     const src = prowOf(el), rows = [...plist.querySelectorAll(".prow[data-k]")].filter(x => x !== el);
-    if (src.kind === "group") return rows.filter(x => { const r = prowOf(x); return r && r.kind === "group" && parentOf(r.gid) === parentOf(src.gid); })  // (among its siblings: Tab, ⇧Tab and Move into nest)
+    if (src.kind === "group") return rows.filter(x => { const r = prowOf(x); return r && r.kind === "group" && parentOf(r.gid) === parentOf(src.gid) && groupMachine(r.gid) === groupMachine(src.gid); })  // (among its siblings on its machine: Tab, ⇧Tab and Move into nest)
       .map(groupBlock);
     if (src.kind === "ftab")  // (a file or view tab: among the rows of the groups, it lands in the group it is put under)
       return rows.filter(x => { const r = prowOf(x); return r && r.gid !== "fleet" && ["session", "ftab", "group"].includes(r.kind); }).map(x => [x]);
-    return rows.filter(x => { const r = prowOf(x); return r && ((r.kind === "session" && r.gid !== "fleet") || r.kind === "group"); }).map(x => [x]);
+    const home = (S.sessions.get(src.sid) || {}).remote || "";  // (a session stays on its machine: among its groups)
+    return rows.filter(x => { const r = prowOf(x); return r && ((r.kind === "session" && r.gid !== "fleet") || r.kind === "group") && groupMachine(r.gid) === home; }).map(x => [x]);
   },
   redraw: () => renderLeft(),
   drop: (key, prev, next) => {
@@ -1190,7 +1236,7 @@ dragSort({
 async function dropOn(key, el, after) {
   const src = PROWS.find(x => x.k === key), r = prowOf(el); if (!src || !r) return renderLeft();
   if (src.kind === "group") {
-    const sib = groupKids(parentOf(src.gid)), i = sib.findIndex(g => g.id === src.gid);
+    const sib = groupKids(parentOf(src.gid)).filter(g => (g.remote || "") === groupMachine(src.gid)), i = sib.findIndex(g => g.id === src.gid);
     let j = sib.findIndex(g => g.id === r.gid) + (after ? 1 : 0); if (j > i) j--;
     if (j !== i) api("POST", `/api/groups/${src.gid}/move`, { delta: j - i }).catch(e => toast(e.message)); else renderLeft();
     return;

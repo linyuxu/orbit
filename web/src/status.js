@@ -8,7 +8,7 @@ function renderTabs() {
   if (EMBED) return;
   const gp = $("#grouppill");
   const gs = S.group ? groupOf(S.group) || {} : {};
-  gp.innerHTML = `${groupMark(S.group, 14)}<span class="nm">${esc(S.group ? groupPath(S.group) : "Orbit")}</span>` +
+  gp.innerHTML = `${groupMark(S.group, 14)}<span class="nm">${esc(S.group ? groupPlace(S.group) : "Orbit")}</span>` +
     `<span class="gcaret" title="Another group">${I("caret", 12)}</span>`;
   gp.classList.toggle("active", S.file === HOME);  // (the group's home is in front: the pill is the tab)
   gp.style.setProperty("--gc", gs.color || "");
@@ -48,7 +48,7 @@ function renderStatus() {
     $("#sb-extra").textContent = s ? s.name : "";
     $("#sb-extra").style.display = s ? "" : "none";
   } else {
-    $("#sb-state").innerHTML = s ? `${stateMark(s)}<span class="sw">${esc(s.state)}${s.queued ? ` · ${s.queued} queued` : ""}</span>` : esc(S.group ? groupPath(S.group) : "no session");
+    $("#sb-state").innerHTML = s ? `${stateMark(s)}<span class="sw">${esc(s.state)}${s.queued ? ` · ${s.queued} queued` : ""}</span>` : esc(S.group ? groupPlace(S.group) : "no session");
     $("#sb-state").title = s && s.error ? s.error : "";
     $("#sb-harness").textContent = s ? harnessLabel(s.harness) : "";
     $("#sb-harness").style.display = s ? "" : "none";

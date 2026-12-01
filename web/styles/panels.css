@@ -97,6 +97,25 @@
 /* subgroups (groups are a tree, left.js): each level indents a step (--d: its depth), its sessions and tabs with it;
    a subgroup's name a little lighter. What a group holds (sessions, file tabs, subgroups) sits a step in from it */
 .prow.grp { padding-left:calc(8px + var(--d, 0) * 18px); }
+/* a machine's section (several machines): its head a label, not a row like a group: small capitals, a status dot,
+   a hairline, its count, + for a group there; held at the top while its section scrolls under it */
+.prow.mhead { position:sticky; top:0; z-index:2; height:calc(var(--row) - 4px); margin-top:12px; padding:0 4px 0 2px; gap:5px;
+  background:var(--panel); font-size:calc(10.5px * var(--ui-k)); font-weight:calc(650 + var(--wd)); letter-spacing:.06em;
+  text-transform:uppercase; color:var(--ink-2); }
+.prow.mhead:first-child { margin-top:0; }
+.prow.mhead:hover { background:var(--panel); color:var(--ink); }
+.prow.mhead.kc { box-shadow:inset 0 0 0 1px var(--focus); border-radius:6px; }
+.prow.mhead .fold { width:14px; height:14px; flex:none; display:grid; place-items:center; color:var(--ink-3); }
+.prow.mhead .fold svg { transition:transform .12s; transform:rotate(90deg); }
+.prow.mhead.shut .fold svg { transform:none; }
+.prow.mhead .mdot { width:6px; height:6px; border-radius:50%; flex:none; background:var(--ok, #2e9d58); }
+.prow.mhead.off .mdot { background:var(--ink-3); }
+.prow.mhead.off .nm { color:var(--ink-3); }
+.prow.mhead .nm { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prow.mhead .mline { flex:1; min-width:8px; height:1px; background:var(--line); }
+.prow.mhead .cnt { flex:none; color:var(--ink-3); font-weight:calc(450 + var(--wd)); letter-spacing:0; text-transform:none; }
+.prow.mhead .mnew { flex:none; width:18px; height:18px; color:var(--ink-3); opacity:.7; }
+.prow.mhead .mnew:hover { opacity:1; color:var(--ink); background:var(--btn-hover); }
 .prow.ss { padding-left:calc(26px + var(--d, 0) * 18px); }
 .prow.ftab { padding-left:calc(26px + var(--d, 0) * 18px); }
 .prow.grp.sub { margin-top:1px; font-weight:calc(550 + var(--wd)); color:var(--ink); }

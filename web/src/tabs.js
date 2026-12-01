@@ -88,7 +88,7 @@ function switchGroup(gid, { focus = true, quiet = false } = {}) {
   const sid = want.startsWith("s:") ? want.slice(2) : want.startsWith("f:") ? null : want;
   if (sid && ids.includes(sid)) S.current = sid;
   else if (!ids.includes(S.current)) S.current = ids[0] || null;
-  if (!quiet && !S.left.shown) toast(groupPath(gid));
+  if (!quiet && !S.left.shown) toast(groupPlace(gid));
   record(tabKey());  // (the tab it lands on: ⌘- comes back to it)
   showCurrent(focus);
 }
@@ -213,9 +213,9 @@ async function moveToGroup(sid, gid) {
     const v = await dialog({ title: "New group", fields: [{ key: "name", label: "Name" }], ok: "Create",
       validate: v => v.name.trim() ? null : "Give the group a name." });
     if (!v) return;
-    try { gid = (await api("POST", "/api/groups", { name: v.name })).id; } catch (e) { toast(e.message); return; }
+    try { gid = (await api("POST", "/api/groups", { name: v.name, ...(s.remote ? { machine: s.remote } : {}) })).id; } catch (e) { toast(e.message); return; }  // (on its machine)
   }
-  try { await api("POST", `/api/sessions/${sid}/update`, { group: gid }); toast(`Moved to ${groupPath(gid)}`); } catch (e) { toast(e.message); }
+  try { await api("POST", `/api/sessions/${sid}/update`, { group: gid }); toast(`Moved to ${groupPlace(gid)}`); } catch (e) { toast(e.message); }
 }
 /* Fork: a new session in the same group continuing this conversation, with all its settings (server-side: every
    harness; also `orbit-agent fork` and /fork-session). It opens in front; the original is untouched. */

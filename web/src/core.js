@@ -115,6 +115,7 @@ const ICONS = {
   clock: '<circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.6"/>',
   plug: '<path d="M6 2v3.5M10 2v3.5M4 5.5h8v2.5a4 4 0 0 1-8 0zM8 12v2.5"/>',
   home: '<path d="M2 7.2 8 2.2l6 5"/><path d="M3.6 6v7.3h3.2V9.8h2.4v3.5h3.2V6"/>',
+  monitor: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1.2"/><path d="M5.5 14h5M8 11v3"/>',
   server: '<rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.6 4.75h.01M4.6 11.25h.01"/>',
   info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.3V11M8 5h.01"/>',
   quote: '<path d="M3 9.5h3v3.5H2.5V9c0-2.5 1-4 3-5M9.5 9.5h3v3.5H9V9c0-2.5 1-4 3-5"/>',
@@ -145,7 +146,7 @@ async function api(method, path, body, opts = {}) {
 let HOME_DIR = "";  // the server's home (its hello event): written ~ (on Linux too, wherever it is)
 const tilde = p => {
   const m = /^\/@([a-z0-9][a-z0-9_-]*)(\/.*)?$/.exec(p || "");
-  if (m) return `${m[1]}:${(m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~")}`;
+  if (m) return `${typeof machineLabel === "function" ? machineLabel(m[1]) : m[1]}:${(m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~")}`;
   if (HOME_DIR && (p === HOME_DIR || (p || "").startsWith(HOME_DIR + "/"))) return "~" + p.slice(HOME_DIR.length);
   return (p || "").replace(/^\/Users\/[^/]+/, "~");
 };

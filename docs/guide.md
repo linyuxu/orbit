@@ -42,11 +42,13 @@ The **orbit server** (`orbit serve`) is the backend: it owns the agents, their q
 `orbit-agent`. The app is only the face: it shows this Mac's server by default (and starts it when nothing listens on
 8770), or any other server you point it at (**Orbit → Connect to Server…**: a URL from `orbit url` on that machine).
 
-A server can also reach other servers. Their sessions then show in it as its own, with live answers, in your own groups:
-a group is what the work is about, the machine is where it runs. Each session from another machine carries a small tag
-(`gpu-box`; struck through while gpu-box is unreachable), any session can go in any group (where you put gpu-box's sessions is
-kept here, not on gpu-box), and the Groups panel's chips (All · This Mac · gpu-box) show one machine at a time. New session
-(⌘N) has a Machine field; sending, steering, renaming and closing a gpu-box session all happen over there. So the app
+A server can also reach other servers. Their sessions then show in it as its own, with live answers: the Groups panel
+has a section per machine (this one first, then each by the name you gave it), each with that machine's groups as they
+are there, kept in step both ways (a group made, renamed, nested or deleted in gpu-box's section is so on gpu-box, and
+one changed there changes here; a session moves among its machine's groups only). Each session from another machine
+carries a small tag (struck through while that machine is unreachable), and the chips (All · This Mac · each machine)
+show one machine at a time. New session (⌘N) has a Machine field; sending, steering, renaming and closing a gpu-box
+session all happen over there. So the app
 connected to this Mac's server sees and drives every machine's agents, and so do the agents (`gpu-box/trainer`).
 
 ```sh
@@ -77,7 +79,9 @@ orbit https status    # or off
 **Settings → Machines** (⌘,) does both sides in the app: **This server** turns HTTPS on and shows its URL to Copy, and
 **iPhone…** a QR code that opens the phone's app (Safari, then Share → Add to Home Screen); **Plain HTTP on the
 network** listens on the Tailscale address, else the LAN's (for a machine without Tailscale's certificates);
-**Other machines** lists the servers this one reaches (reachable, sessions), Remove, and Add (paste a URL).
+**Other machines** lists the servers this one reaches (reachable, sessions), each with an on / off switch (off: kept,
+not reached, its section gone), Rename and Remove, and Add (paste a URL; any name: letters of any case, spaces, any
+script; its key, made from it, names its sessions for `orbit-agent`: `betsy-s-mac/…`).
 
 Requests from other machines need the token (`Authorization: Bearer`, `?token=`, or the cookie a browser gets when it
 opens the URL); requests from the machine itself need nothing new. A request that names another host counts as another machine's even when a

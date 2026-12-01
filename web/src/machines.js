@@ -116,31 +116,63 @@ function machinesPane(pane, keys) {
   pane.appendChild(form);
   const drawList = rows => {
     // "connecting": its first answer is still on the way (just added, or the server just started): not an error
-    const st = r => r.ok ? "ready" : r.error === "connecting" ? "starting" : "notready";
-    list.innerHTML = rows.map(r => `<div class="set-row machine"><div class="set-text">
-        <div class="set-label"><span class="dot ${st(r)}"></span>${esc(r.name)}</div>
-        <div class="set-desc">${esc(r.url)} · ${r.ok ? `${r.sessions.length} session${r.sessions.length === 1 ? "" : "s"}` : r.error === "connecting" ? "connecting…" : esc(r.error || "unreachable")}</div></div>
-        <div class="set-ctl"><button type="button" class="btn sm" data-rmremote="${esc(r.name)}">Remove</button></div></div>`).join("")
-      || `<div class="set-line"><span class="set-desc">None yet. Their sessions show in your groups, tagged with their machine.</span></div>`;
+    const st = r => r.enabled === false ? "" : r.ok ? "ready" : r.error === "connecting" ? "starting" : "notready";
+    const how = r => r.enabled === false ? "off: kept, not reached" : r.ok ? `${r.sessions.length} session${r.sessions.length === 1 ? "" : "s"}` : r.error === "connecting" ? "connecting…" : esc(r.error || "unreachable");
+    list.innerHTML = rows.map(r => `<div class="set-row machine${r.enabled === false ? " moff" : ""}" data-remote="${esc(r.name)}"><div class="set-text">
+        <div class="set-label"><span class="dot ${st(r)}"></span>${esc(r.label || r.name)}</div>
+        <div class="set-desc">${esc(r.url)} · ${how(r)} · <span class="mono" title="Its sessions are ${esc(r.name)}/… for orbit-agent">${esc(r.name)}</span></div></div>
+        <div class="set-ctl"><span class="mtoggle"></span><button type="button" class="btn sm" data-renremote>Rename</button><button type="button" class="btn sm" data-rmremote="${esc(r.name)}">Remove</button></div></div>`).join("")
+      || `<div class="set-line"><span class="set-desc">None yet. Each shows in the left panel as a section of its own, its groups as they are there.</span></div>`;
+    for (const r of rows) {  // on / off: off keeps it here (its address, its token), unreached, its sessions and groups not shown
+      const row = list.querySelector(`[data-remote="${CSS.escape(r.name)}"] .mtoggle`);
+      if (row) toggleSwitch(row, { on: r.enabled !== false, label: `Reach ${r.label || r.name}`,
+        onChange: async on => { await api("POST", `/api/remotes/${r.name}/update`, { enabled: on }); loadList(); } });
+    }
   };
   // The list follows the machines while it is shown: every 2 s while one is connecting or unreachable.
   let again = null;
   const loadList = () => api("GET", "/api/remotes").then(d => {
-    if (!list.isConnected) return;
-    known = d.remotes.map(r => r.name); drawList(d.remotes); refresh();
+    if (!list.isConnected || renaming) return;
+    known = d.remotes; drawList(d.remotes); refresh();
     clearTimeout(again);
     if (d.remotes.some(r => !r.ok)) again = setTimeout(() => { if (list.isConnected) loadList(); }, 2000);
   }).catch(() => { if (list.isConnected) drawList([]); });
   loadList();
+  /* Rename: the name becomes a field where it is (Settings stays open); ⏎ or leaving it keeps it, Esc puts it back. */
+  let renaming = null;  // {inp, key, was}
+  const renameDone = async keep => {
+    const r = renaming; if (!r) return;
+    renaming = null;
+    const v = r.inp.value.trim();
+    if (keep && v && v !== r.was) {
+      try { await api("POST", `/api/remotes/${r.key}/update`, { label: v }); } catch (err) { toast(err.message); }
+    }
+    loadList();
+  };
+  const renameInPlace = row => {
+    const key = row.dataset.remote, cur = known.find(x => x.name === key) || {}, lab = row.querySelector(".set-label");
+    const was = cur.label || key;
+    lab.innerHTML = `<input class="fin mren" value="${esc(was)}" maxlength="60" spellcheck="false" autocomplete="off" aria-label="The machine's name">`;
+    const inp = lab.querySelector("input");
+    renaming = { inp, key, was };
+    clearTimeout(again);  // (no redraw while it is typed)
+    inp.addEventListener("blur", () => renameDone(true));
+    inp.focus(); inp.select();
+  };
+  keys.push({ isOpen: () => !!renaming && document.activeElement === renaming.inp,
+    onKey: (e, combo) => { if (combo === "Enter") { renameDone(true); return true; } if (combo === "Escape") { renameDone(false); return true; } return false; } });
   list.addEventListener("click", async e => {
+    const rn = e.target.closest("[data-renremote]");
+    if (rn) { renameInPlace(rn.closest("[data-remote]")); return; }
     const t = e.target.closest("[data-rmremote]"); if (!t) return;
     try { await api("POST", `/api/remotes/${t.dataset.rmremote}/delete`, {}); loadList(); } catch (err) { toast(err.message); }
   });
-  // The name follows the URL's host (http://build-box:8770 → build-box) until you type one; it is kept to what a
-  // name may be (lower-case letters, digits, - and _), and what is wrong shows as you type.
+  // The name follows the URL's host (http://build-box:8770 → build-box) until you type one: any name (letters of any
+  // case, spaces, any script); its key (its sessions' NAME/…, its paths) is made from it (remote.slug).
   const urlIn = form.querySelector('[data-k="url"]'), nameIn = form.querySelector('[data-k="name"]');
   const err = form.querySelector(".merr"), hint = form.querySelector(".mhint"), addBtn = form.querySelector("[data-addremote]");
   let named = false;
+  const slugOf = n => n.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 32).replace(/[-_]+$/, "");  // (remote.slug)
   const fromUrl = u => { try { const h = new URL(u).hostname; return /^[\d.]+$|:/.test(h) ? "" : h.split(".")[0].toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32); } catch { return ""; } };
   const problem = () => {
     const url = urlIn.value.trim(), name = nameIn.value.trim();
@@ -148,24 +180,20 @@ function machinesPane(pane, keys) {
     if (!/^https?:\/\/[^/?#\s]+/.test(url)) return "A URL like https://gpu-box.tailnet.ts.net:8443/?token=…";
     if (!/[?&]token=[^&\s]+/.test(url)) return "The URL needs its ?token= (Copy URL on that machine: it has it).";
     if (!name) return "A name: the URL is an address, so give the machine a name.";
-    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) return "A name: lower-case letters, digits, - and _ (up to 32).";
-    if (machineNames().includes(name)) return `There is a machine called ${name} already.`;
+    if (!slugOf(name) && !fromUrl(url)) return "A name with a letter or a digit in it (or a URL with a host name).";
+    if (machineNames().some(m => (m.label || m.name).toLowerCase() === name.toLowerCase())) return `There is a machine called ${name} already.`;
     return "";
   };
   const refresh = () => {
     if (!named) nameIn.value = fromUrl(urlIn.value.trim());
     const p = problem();
     err.textContent = p; addBtn.disabled = !!p || !urlIn.value.trim();
-    hint.innerHTML = `its sessions show as <b>${esc(nameIn.value.trim() || "name")}</b>/…`;
+    hint.innerHTML = `orbit-agent: <b>${esc(slugOf(nameIn.value.trim()) || fromUrl(urlIn.value.trim()) || "name")}</b>/…`;
   };
   let known = [];
   const machineNames = () => known;
   urlIn.addEventListener("input", refresh);
-  nameIn.addEventListener("input", () => {
-    const at = nameIn.selectionStart, v = nameIn.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "");
-    if (v !== nameIn.value) { nameIn.value = v; nameIn.setSelectionRange(Math.min(at, v.length), Math.min(at, v.length)); }
-    named = !!v; refresh();
-  });
+  nameIn.addEventListener("input", () => { named = !!nameIn.value.trim(); refresh(); });
   const add = async () => {
     refresh();
     const url = urlIn.value.trim(), name = nameIn.value.trim();
@@ -174,7 +202,7 @@ function machinesPane(pane, keys) {
     try {
       const r = await api("POST", "/api/remotes", { name, url });
       err.textContent = ""; form.querySelectorAll("input").forEach(i => { i.value = ""; }); named = false; refresh();
-      toast(`Added ${r.name}: its sessions show in the “${r.name}” group`); loadList();
+      toast(`Added ${r.label || r.name}: a section of its own in the left panel`); loadList();
     } catch (e2) { err.textContent = e2.message; }
   };
   form.addEventListener("click", e => { if (e.target.closest("[data-addremote]")) add(); });

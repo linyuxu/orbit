@@ -65,20 +65,43 @@ function groupPath(gid, sep = " › ") {
 }
 /* Every group, a parent before its children: [{g, depth (0 = top)}]. */
 function groupTree(parent = "", depth = 0) { return groupKids(parent).flatMap(g => [{ g, depth }, ...groupTree(g.id, depth + 1)]); }
-/* Menu items for every group, indented under its parent (⌘1… on the top ones). */
-function groupMenuItems(run, { current = "", disabled = () => false } = {}) {
-  const tops = topGroups();
-  return groupTree().map(({ g, depth }) => {
-    const i = depth ? -1 : tops.indexOf(g);
-    return { label: g.name, iconHtml: (depth ? `<span style="display:inline-block;width:${depth * 16}px"></span>` : "") + groupMark(g.id, 14), key: g.id === current ? "current" : i >= 0 && i < 9 ? `⌘${i + 1}` : "",
+/* Menu items for every group, indented under its parent (⌘1… on the top ones); machine: only that machine's ("" =
+   this one's: a session and a group stay on their machine). */
+function groupMenuItems(run, { current = "", disabled = () => false, machine } = {}) {
+  const tops = topGroups(), heads = machine === undefined && (S.machines || []).length > 0;  // (several machines: each one's groups under its name)
+  const ms = machine === undefined ? ["", ...(S.machines || []).map(m => m.name)] : [machine];
+  const item = ({ g, depth }) => {
+    const i = depth ? -1 : tops.indexOf(g), pad = depth + (heads ? 1 : 0);
+    return { label: g.name, iconHtml: (pad ? `<span style="display:inline-block;width:${pad * 16}px"></span>` : "") + groupMark(g.id, 14),
+             key: g.id === current ? "current" : !heads && i >= 0 && i < 9 ? `⌘${i + 1}` : "",
              disabled: g.id === current || disabled(g), run: () => run(g.id) };
+  };
+  return ms.flatMap(m => {
+    const own = groupTree().filter(({ g }) => (g.remote || "") === m).map(item);
+    return heads && own.length ? [{ label: machineLabel(m), disabled: true, iconHtml: I(m ? "server" : "monitor", 13) }, ...own] : own;
   });
 }
 /* Other machines (from the server): their sessions carry "remote": NAME and sit in this server's groups. The
    Groups panel can show one machine only (S.machine: "" every machine, "local" this one, or NAME). */
 const machineOk = s => !S.machine || (S.machine === "local" ? !s.remote : s.remote === S.machine);
 const machineUp = name => !(S.machines || []).some(m => m.name === name && !m.ok);
-const machineTag = s => s && s.remote ? `<span class="mtag${machineUp(s.remote) ? "" : " off"}" title="${machineUp(s.remote) ? `On ${esc(s.remote)}` : `${esc(s.remote)} is unreachable`}">${esc(s.remote)}</span>` : "";
+/* A machine's name as the user gave it (Settings → Machines: any case, spaces); its key (`name`) names its ids. */
+const machineLabel = name => !name ? "This Mac" : ((S.machines || []).find(m => m.name === name) || {}).label || name;
+const groupMachine = gid => ((groupOf(gid) || {}).remote) || "";  // "" = this machine
+/* Where a group is, as lists name it: "Betsy › Learning › Physics" when there are several machines, else its path. */
+const groupPlace = gid => (S.machines || []).length && groupOf(gid) ? `${machineLabel(groupMachine(gid))} › ${groupPath(gid)}` : groupPath(gid);
+/* Every group in the Groups panel's order: this machine's tree, then each other machine's (S.machines' order). */
+function groupsInOrder() {
+  const ms = ["", ...(S.machines || []).map(m => m.name)];
+  return ms.flatMap(m => groupTree().filter(({ g }) => (g.remote || "") === m).map(({ g }) => g));
+}
+/* Sessions in the Groups panel's order: by machine, then by their group's place in it (the rest: as they came). */
+function sessionsInOrder(list) {
+  const at = new Map(groupsInOrder().map((g, i) => [g.id, i])), ms = ["", ...(S.machines || []).map(m => m.name)];
+  const rank = s => [Math.max(0, ms.indexOf(s.remote || "")), at.has(s.group) ? at.get(s.group) : 1e6];
+  return list.map((s, i) => ({ s, i, r: rank(s) })).sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.i - b.i).map(x => x.s);
+}
+const machineTag = s => s && s.remote ? `<span class="mtag${machineUp(s.remote) ? "" : " off"}" title="${machineUp(s.remote) ? `On ${esc(machineLabel(s.remote))}` : `${esc(machineLabel(s.remote))} is unreachable`}">${esc(machineLabel(s.remote))}</span>` : "";
 const inView = (s, gid = S.group) => s.group === gid;
 function tabIds(gid = S.group) { return [...S.sessions.values()].filter(s => inView(s, gid)).map(s => s.id); }
 const fileTabs = (gid = S.group) => (S.ftabs[gid] = S.ftabs[gid] || []);

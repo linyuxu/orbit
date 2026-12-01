@@ -4,6 +4,18 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- **Each machine is a section of the Groups panel**, with its own groups as they are there and kept in step both
+  ways: another machine's groups come as `NAME~GID` (federation.py), a group made, renamed, nested, restyled or deleted
+  in its section is so on that machine (`/api/groups/NAME~GID/…`, `POST /api/groups` with `machine`), and a change
+  there comes back as its `groups` event. A session moves among its machine's groups only (Move to, drag); a new one
+  in another machine's group is made there, in it. Before, every other machine's session sat in this server's first
+  group (or where it was put: `remote-placement.json`, no longer read).
+- A machine's name is anything (letters of any case, spaces, any script): what the page shows (`label`), renamed in
+  Settings → Machines; its key (ids, `/@KEY/` paths, `orbit-agent` KEY/…) is made from it (`Betsy's Mac` →
+  `betsy-s-mac`), else from its URL's host.
+- A machine can be turned off in Settings → Machines (kept: its address and token; not reached, its section gone)
+  instead of only removed (`POST /api/remotes/KEY/update {enabled, label}`).
+
 - **Plugins are removed** (the plugin API entries below are history): an integration is a change to Orbit's code.
   Gone: `orbit/plugins.py`, `services/plugin_{services,items,views}.py`, `drivers/protocol.py` (Harness Protocol
   agents: only plugins declared them), `/api/plugins/…`, `/api/plugin-ui`, `/api/palette`, `/api/people`,

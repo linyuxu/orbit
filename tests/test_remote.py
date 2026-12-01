@@ -99,7 +99,7 @@ class RemoteTest(test_skeleton.SkeletonTest):
         self.assertEqual(remote.name_from_url("http://100.67.1.2:8770/?token=x"), "")  # an address names nothing
         with tempfile.TemporaryDirectory() as d:
             r = remote.add(Path(d), "", "http://build-box:8770/?token=abc", check=False)
-            self.assertEqual(r, {"name": "build-box", "url": "http://build-box:8770"})
+            self.assertEqual(r, {"name": "build-box", "label": "build-box", "url": "http://build-box:8770"})
             with self.assertRaises(ValueError):
                 remote.add(Path(d), "", "http://100.67.1.2:8770/?token=abc", check=False)
 
@@ -145,21 +145,24 @@ class RemoteTest(test_skeleton.SkeletonTest):
         self.assertEqual(mode, 0o600)
 
     def test_federation_other_machine_sessions_are_ours(self):
-        """The local server lists the remote's sessions as box~ID in a group "box", relays their events, and does
-        what its clients ask of them over there."""
+        """The local server lists the remote's sessions as box~ID and its groups as box~GID (as they are there, kept in
+        step both ways), relays their events, and does what its clients ask of them over there."""
         from orbit.machines.federation import wait_for
         url = f"http://127.0.0.1:{self.rport}/?token={self.token}"
         self.assertEqual(self.req("POST", "/api/remotes", {"name": "box", "url": url})[0], 200)
         up = lambda n: any(m["name"] == n and m["ok"] for m in self.req("GET", "/api/sessions")[1]["machines"])
         self.assertTrue(wait_for(lambda: up("box")))
         self.assertFalse(any(g["id"].startswith("r~") for g in self.req("GET", "/api/sessions")[1]["groups"]))  # no machine groups
+        groups = lambda: {g["id"]: g for g in self.req("GET", "/api/sessions")[1]["groups"]}
+        self.assertTrue(wait_for(lambda: "box~main" in groups()))  # its groups, as they are there
+        self.assertEqual(groups()["box~main"]["remote"], "box")
         events = self.desk.subscribe()
         try:
-            # a new session in box's group is made on box
-            code, s = self.req("POST", "/api/sessions", {"cwd": self.rwork, "name": "builder", "machine": "box", "group": "main"})
+            # a new session in one of box's groups is made on box, in that group
+            code, s = self.req("POST", "/api/sessions", {"cwd": self.rwork, "name": "builder", "group": "box~main"})
             self.assertEqual(code, 200, s)
             self.assertTrue(s["id"].startswith("box~"))
-            self.assertEqual((s["remote"], s["group"]), ("box", "main"))  # made on box, in a group of this server
+            self.assertEqual((s["remote"], s["group"]), ("box", "box~main"))
             rid = s["id"].split("~", 1)[1]
             self.assertIn(rid, [x["id"] for x in self.rdesk.list()])  # it lives over there
             self.assertNotIn(rid, [x["id"] for x in self.desk.list()])
@@ -201,19 +204,32 @@ class RemoteTest(test_skeleton.SkeletonTest):
             self.assertEqual(order(), [s["id"], local["id"]])
             self.assertIn(s["id"], json.loads((self.state / "sessions.json").read_text())["order"])  # kept
             self.req("POST", f"/api/sessions/{local['id']}/close", {})
-            # any of this server's groups (kept here, not on box)
-            code, moved = self.req("POST", f"/api/sessions/{s['id']}/update", {"group": "projects"})
-            self.assertEqual((code, moved["group"]), (200, "projects"))
-            listed = {x["id"]: x for x in self.req("GET", "/api/sessions")[1]["sessions"]}
-            self.assertEqual(listed[s["id"]]["group"], "projects")
-            self.assertEqual(json.loads((self.state / "remote-placement.json").read_text())[s["id"]]["group"], "projects")
-            self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/update", {"group": "nope"})[0], 400)
-            # its group deleted: it falls back to the first group, like this machine's sessions
-            g = self.req("POST", "/api/groups", {"name": "Temp"})[1]
-            self.req("POST", f"/api/sessions/{s['id']}/update", {"group": g["id"]})
-            self.req("POST", f"/api/groups/{g['id']}/delete", {})
-            listed = {x["id"]: x for x in self.req("GET", "/api/sessions")[1]["sessions"]}
-            self.assertEqual(listed[s["id"]]["group"], self.req("GET", "/api/sessions")[1]["groups"][0]["id"])
+            # its groups are box's: one made here is made there; a session moved among them is moved there
+            pname = f"Proj {time.time_ns() % 100000}"  # (the remote is the class's: a name of this run)
+            code, g = self.req("POST", "/api/groups", {"name": pname, "machine": "box"})
+            self.assertEqual(code, 200, g)
+            gid = g["id"]
+            self.assertTrue(gid.startswith("box~"))
+            self.assertIn(pname, [x["name"] for x in self.rdesk.groups])
+            self.assertTrue(wait_for(lambda: gid in groups()))
+            code, moved = self.req("POST", f"/api/sessions/{s['id']}/update", {"group": gid})
+            self.assertEqual((code, moved["group"]), (200, gid), moved)
+            self.assertEqual(self.rdesk.get(rid).group, gid.split("~", 1)[1])  # there
+            self.assertTrue(wait_for(lambda: {x["id"]: x for x in self.req("GET", "/api/sessions")[1]["sessions"]}[s["id"]]["group"] == gid))
+            self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/update", {"group": "main"})[0], 400)  # (this machine's: it stays on box)
+            self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/update", {"group": "box~nope"})[0], 400)
+            # renamed, nested, deleted here: there; and a change there comes back
+            self.assertEqual(self.req("POST", f"/api/groups/{gid}/rename", {"name": "Builds"})[0], 200)
+            self.assertTrue(wait_for(lambda: groups()[gid]["name"] == "Builds"))
+            sub = self.req("POST", "/api/groups", {"name": "Nightly", "parent": gid})[1]
+            self.assertTrue(wait_for(lambda: groups().get(sub["id"], {}).get("parent") == gid))
+            self.assertEqual(self.req("POST", "/api/groups", {"name": "Bad", "parent": "main", "machine": "box"})[0], 400)
+            self.rdesk.group_rename(gid.split("~", 1)[1], "Builds2")
+            self.assertTrue(wait_for(lambda: groups()[gid]["name"] == "Builds2"))
+            self.assertEqual(self.req("POST", f"/api/groups/{gid}/delete", {})[0], 200)
+            self.assertTrue(wait_for(lambda: gid not in groups() and not groups().get(sub["id"], {}).get("parent")))  # (its subgroup moves up, as there)
+            self.req("POST", f"/api/groups/{sub['id']}/delete", {})
+            self.assertTrue(wait_for(lambda: {x["id"]: x for x in self.req("GET", "/api/sessions")[1]["sessions"]}[s["id"]]["group"] == "box~main"))
             code, r = self.req("POST", f"/api/sessions/{s['id']}/rename", {"name": "builder2"})
             self.assertEqual((code, r["name"], r["id"]), (200, "builder2", s["id"]))
             # orbit-agent sees it too, by NAME/session or by its id here
@@ -226,6 +242,47 @@ class RemoteTest(test_skeleton.SkeletonTest):
             self.desk.unsubscribe(events)
             self.req("POST", "/api/remotes/box/delete", {})
         self.assertTrue(wait_for(lambda: not any(m["name"] == "box" for m in self.req("GET", "/api/sessions")[1]["machines"])))
+        self.assertTrue(wait_for(lambda: not any(g["id"].startswith("box~") for g in self.req("GET", "/api/sessions")[1]["groups"])))  # its groups gone
+
+    def test_a_machine_named_anyhow_and_turned_off(self):
+        """A machine's name is anything (case, spaces, any script): what the page shows; its key (ids, paths, NAME/…)
+        is made from it. Off keeps it (its address, its token) without reaching it: its sessions and groups go, and
+        come back when it is on again."""
+        from orbit.machines.federation import wait_for
+        self.assertEqual(remote.slug("Betsy's Mac"), "betsy-s-mac")
+        self.assertEqual(remote.slug("小明的电脑"), "")
+        url = f"http://127.0.0.1:{self.rport}/?token={self.token}"
+        code, r = self.req("POST", "/api/remotes", {"name": "  Betsy's  Mac ", "url": url})
+        self.assertEqual((code, r["name"], r["label"]), (200, "betsy-s-mac", "Betsy's Mac"), r)
+        key = r["name"]
+        machines = lambda: {m["name"]: m for m in self.req("GET", "/api/sessions")[1]["machines"]}
+        try:
+            self.assertTrue(wait_for(lambda: machines().get(key, {}).get("ok")))
+            self.assertEqual(machines()[key]["label"], "Betsy's Mac")
+            self.assertTrue(wait_for(lambda: f"{key}~main" in [g["id"] for g in self.req("GET", "/api/sessions")[1]["groups"]]))
+            code, far = self.req("POST", "/api/sessions", {"cwd": self.rwork, "name": "named", "group": f"{key}~main"})
+            self.assertEqual((code, far.get("group")), (200, f"{key}~main"), far)
+            code, r = self.req("POST", f"/api/remotes/{key}/update", {"label": "Betsy"})
+            self.assertEqual((code, r["label"]), (200, "Betsy"))
+            listed = {x["id"]: x for x in self.req("GET", "/api/sessions")[1]["sessions"]}
+            self.assertEqual(listed[far["id"]]["group"], f"{key}~main")  # (shown again: still in its group)
+            self.req("POST", f"/api/sessions/{far['id']}/close", {})
+            self.assertEqual(machines()[key]["label"], "Betsy")
+            # off: kept in the list, not reached; its groups go
+            self.assertEqual(self.req("POST", f"/api/remotes/{key}/update", {"enabled": False})[0], 200)
+            self.assertTrue(wait_for(lambda: key not in machines()))
+            self.assertTrue(wait_for(lambda: not any(g["id"].startswith(key + "~") for g in self.req("GET", "/api/sessions")[1]["groups"])))
+            st = {x["name"]: x for x in self.req("GET", "/api/remotes")[1]["remotes"]}
+            self.assertEqual((st[key]["enabled"], st[key]["label"]), (False, "Betsy"))
+            self.assertIn(key, remote.load(self.state, everyone=True))
+            # on again: back
+            self.assertEqual(self.req("POST", f"/api/remotes/{key}/update", {"enabled": True})[0], 200)
+            self.assertTrue(wait_for(lambda: machines().get(key, {}).get("ok")))
+            # a name with no letter or digit of ASCII: its URL's host names its key (an address: it must be asked)
+            code, r = self.req("POST", "/api/remotes", {"name": "小明的电脑", "url": url})
+            self.assertEqual(code, 400, r)
+        finally:
+            self.req("POST", f"/api/remotes/{key}/delete", {})
 
     def test_federation_follows_card_patches(self):
         """This server follows another's events with patches (?delta=1): a streaming card there comes here step by step
@@ -351,7 +408,7 @@ class RemoteTest(test_skeleton.SkeletonTest):
             code, s = self.req("POST", "/api/attach-session", {"harness": "claude", "id": conv, "cwd": there["cwd"],
                                                                "machine": "box2", "group": "main"})
             self.assertEqual(code, 200, s)
-            self.assertEqual((s["id"], s["remote"], s["group"]), (f"box2~{conv}", "box2", "main"))
+            self.assertEqual((s["id"], s["remote"], s["group"]), (f"box2~{conv}", "box2", "box2~main"))
             self.assertIn(conv, self.rdesk.sessions)  # resumed over there, in its own folder
             self.assertEqual(self.rdesk.sessions[conv].cwd, self.rwork)
             left = [x.get("machine", "") for x in self.req("GET", "/api/external-sessions?limit=200")[1]["sessions"]

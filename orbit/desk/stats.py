@@ -89,7 +89,7 @@ def subtree(desk, gid: str) -> set[str]:
     ids, grew = {gid}, True
     while grew:
         grew = False
-        for g in desk.groups:
+        for g in desk.all_groups():  # (another machine's groups too: NAME~GID, their parents so)
             if g.get("parent") in ids and g["id"] not in ids:
                 ids.add(g["id"])
                 grew = True

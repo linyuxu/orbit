@@ -23,7 +23,7 @@ groups keep the work apart; the agents keep running when the window closes, and 
   documents: Markdown with tables, syntax-highlighted code, KaTeX math, images, links that open files at the line,
   and an agent can show a full HTML page (a report, a chart) beside the conversation (`orbit-agent show`).
 - **Across machines and agents.** One window drives the agents of every machine you reach (a Linux box over
-  Tailscale): their sessions, files, diffs and shells show in your groups like local ones, and files move between
+  Tailscale): their sessions, files, diffs and shells show like local ones, each machine a section of the Groups panel with its own groups, and files move between
   machines by drag and drop. Fork a session to another agent (a Claude Code conversation picked up by Codex), another
   folder or another machine: the new session reads a hand-over of the latest turns, checks its working tree and
   reports, ready to go on. Conversations started in a terminal can be resumed in Orbit.

@@ -145,8 +145,8 @@ function idScore(q, ids) {
 function sessionItem(s, { detail, side } = {}) {
   return {
     ids: [s.id, s.id.replace(/^.*~/, "")],
-    label: s.name, mark: s, iconHtml: harnessIcon(s.harness, 13), tag: s.closed ? "closed" : groupPath(s.group),
-    detail: detail ?? tilde(s.cwd), match: `${tilde(s.cwd)} ${groupPath(s.group)}`,
+    label: s.name, mark: s, iconHtml: harnessIcon(s.harness, 13), tag: s.closed ? "closed" : groupPlace(s.group),
+    detail: detail ?? tilde(s.cwd), match: `${tilde(s.cwd)} ${groupPlace(s.group)}${s.remote ? " " + s.remote : ""}`,
     key: s.closed ? ago(s.closed_at) : "",
     run: side ? async () => { if (s.closed) await api("POST", `/api/sessions/${s.id}/reopen`); openSide({ kind: "session", sid: s.id }); }
               : () => s.closed ? reopen(s.id) : switchTo(s.id),
@@ -158,7 +158,7 @@ function sessionItem(s, { detail, side } = {}) {
 function groupItem(gid, { key = "" } = {}) {
   const n = tabIds(gid).length, last = String(S.lastTab[gid] || "");
   const at = last === "f:" + HOME ? "its home" : last.startsWith("f:") ? basename(last.slice(2)) : (S.sessions.get(last.replace(/^s:/, "")) || {}).name || "";
-  return { label: groupPath(gid), iconHtml: groupMark(gid, 13), tag: "group", key, match: `${groupPath(gid)} group`, boost: 1000,  // (matched: above every session and file)
+  return { label: groupPlace(gid), iconHtml: groupMark(gid, 13), tag: "group", key, match: `${groupPlace(gid)} group`, boost: 1000,  // (matched: above every session and file)
            detail: [at ? "→ " + at : "", `${n} session${n === 1 ? "" : "s"}`].filter(Boolean).join(" · "), run: () => switchGroup(gid) };
 }
 /* The Files & Folders tab: every folder and file of every open session's folder (this machine's and the connected ones'; a folder inside
@@ -236,9 +236,9 @@ function openFinder(start, { side = false, opener } = {}) {
   finder({ opener, start, lead: q => urlLead(q, side), hint: `Filter, or type a URL or path to open${side ? " beside" : ""}`, tabs: [
     { name: "Sessions", empty: "No sessions. ⌘N starts one.", items: async () => {
       const all = (await api("GET", "/api/sessions?closed=1")).sessions;
-      const open = all.filter(s => !s.closed);
+      const open = sessionsInOrder(all.filter(s => !s.closed));  // (as the Groups panel: by machine, then by group)
       const closed = all.filter(s => s.closed && s.named).sort((a, b) => (b.closed_at || 0) - (a.closed_at || 0));
-      const groups = side ? [] : S.groups.filter(g => g.id !== S.group).map(g => groupItem(g.id));
+      const groups = side ? [] : groupsInOrder().filter(g => g.id !== S.group).map(g => groupItem(g.id));
       return [...groups, ...open.map(s => sessionItem(s, { side })), ...closed.map(s => sessionItem(s, { side }))];  // (groups first: switched often)
     } },
     { name: "Files & Folders", empty: "No session folders: open a session (All Files also looks in the homes).", items: () => fileItems(side) },

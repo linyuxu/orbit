@@ -28,9 +28,11 @@ class Forward:
             except KeyError:
                 return self._json({"error": "no such session"}, 404)
             return self._json({"ok": True})
-        if action == "update":  # its group is kept here (this server's groups), not over there
-            shown = fed.place(sid, group=b.get("group"))
-            return self._json(shown or {"ok": True})
+        if action == "update" and "group" in b:  # one of that machine's groups (NAME~GID → GID): moved there
+            try:
+                b = {**b, "group": fed.their_group(name, str(b.get("group") or ""))}
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if action in ("fork", "clone"):  # to another machine or folder: a hand-over this server makes (orbit/desk/forkto.py)
             from orbit.desk import forkto
             src = next((s for s in (fed.list() if fed else []) if s.get("id") == sid), None)
@@ -52,6 +54,20 @@ class Forward:
         if code == 200 and isinstance(r, dict) and str(r.get("id", "")).startswith(name + federation.SEP):
             fed.remember(name, r)  # reopen / clone / resume answer with a session
         self._json(r, code)
+
+    def _remote_group(self, gid: str, action: str, b: dict) -> None:
+        """POST /api/groups/NAME~GID/<action>: done by that machine (its groups are its own; the change comes back as
+        its `groups` event). A parent or a neighbour named here (NAME~X) is its X there; one on another machine: 400."""
+        name, rgid = federation.split(gid) or ("", "")
+        fed = self.desk.federation
+        try:
+            for k in ("parent", "after"):
+                if b.get(k):
+                    b = {**b, k: fed.their_group(name, str(b[k]))}
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        code, r = fed.call(name, "POST", f"/api/groups/{rgid}/{action}", b)
+        self._json((fed.shape_group(name, r) or r) if isinstance(r, dict) and r.get("id") else r, code)
 
     def _remote_files(self, name: str, method: str, p: str, q: dict, b: dict | None) -> None:
         """A file request about another machine's path: done by that server, its paths written back as /@NAME/…"""

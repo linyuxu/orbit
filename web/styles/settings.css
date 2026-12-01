@@ -114,3 +114,6 @@
 .set-ctl .vmon { font-size:calc(12.5px * var(--ui-k)); color:var(--ink-2); white-space:nowrap; }
 .set-ctl .vmon b, .vleft b { color:var(--ink); font-weight:calc(600 + var(--wd)); }
 .vleft { margin-top:6px; }
+.set-row.machine .mtoggle { display:inline-flex; align-items:center; margin-right:6px; }
+.set-row.machine.moff .set-label { color:var(--ink-3); }
+.set-row.machine .mren { width:220px; }

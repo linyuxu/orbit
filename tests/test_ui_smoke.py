@@ -1843,6 +1843,86 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             for cls, display, pad, _ in got:
                 self.assertEqual((display == "flex", pad), (False, "0px"), (name, cls, display))
 
+    def test_each_machine_is_a_section_of_its_groups(self):
+        """With other machines, the Groups panel has a section per machine (this one first, then each by the name it was
+        given), each with its groups as they are there; a section folds; a session's Move to offers its machine's groups
+        only."""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("""() => {
+              S.machines = [{ name: "betsy", label: "Betsy's Mac", ok: true, error: "" }];
+              S.groups.push({ id: "betsy~g1", name: "VexAI2", remote: "betsy" }, { id: "betsy~g2", name: "Learning", remote: "betsy" });
+              S.sessions.set("betsy~s1", { id: "betsy~s1", name: "jetson-dev", remote: "betsy", group: "betsy~g1", cwd: "/@betsy/home/z", state: "ready", harness: "claude" });
+              S.left.shown = true; S.left.tab = "sessions"; S.machine = ""; applyLeft(); renderLeft(); }""")
+            page.wait_for_timeout(200)
+            heads = page.evaluate("[...document.querySelectorAll('#plist .prow.mhead .nm')].map(e => e.textContent)")
+            self.assertEqual(heads, ["This Mac", "Betsy's Mac"], name)
+            order = page.evaluate("[...document.querySelectorAll('#plist .prow')].map(e => e.dataset.k).filter(Boolean)")
+            i, j = order.index("g:m:betsy"), order.index("g:betsy~g1")
+            self.assertLess(i, j, name)
+            self.assertIn("s:betsy~g1:betsy~s1", order[j:], name)
+            self.assertLess(order.index("g:m:local"), i, name)
+            self.assertIn("Betsy's Mac", page.inner_text("#pmach"), name)  # (the filter chip: its name)
+            # ⌘O names a group with its machine and lists groups and sessions in the panel's order (this machine first)
+            got = page.evaluate("""() => [groupPlace('betsy~g1'), groupsInOrder().map(g => g.id).slice(-2),
+              sessionsInOrder([S.sessions.get('betsy~s1'), { id: 'x', group: S.groups.find(g => !g.remote).id }]).map(s => s.id), tilde('/@betsy/home/z/p')]""")
+            self.assertEqual(got[:3], ["Betsy's Mac › VexAI2", ["betsy~g1", "betsy~g2"], ["x", "betsy~s1"]], name)
+            self.assertTrue(got[3].startswith("Betsy's Mac:"), (name, got[3]))
+            heads = page.evaluate("groupMenuItems(() => {}).filter(x => x.disabled && !x.run).map(x => x.label)")
+            self.assertEqual(heads, ["This Mac", "Betsy's Mac"], name)  # (the group menu: each machine's under its name)
+            # a session's Move to: its machine's groups only
+            got = page.evaluate("groupMenuItems(() => {}, { machine: 'betsy' }).map(x => x.label)")
+            self.assertEqual(got, ["VexAI2", "Learning"], name)
+            # ← as in a file tree: a session → its group; an open group folds; a folded one → its machine's section; it folds
+            page.evaluate("S.pcursor = 's:betsy~g1:betsy~s1'; focusPanel(); renderLeft(); 0")
+            cur = lambda: page.evaluate("S.pcursor")
+            page.keyboard.press("ArrowLeft"); page.wait_for_timeout(100)
+            self.assertEqual(cur(), "g:betsy~g1", name)
+            page.keyboard.press("ArrowLeft"); page.wait_for_timeout(100)
+            self.assertTrue(page.evaluate("FOLDED.has('betsy~g1')"), name)
+            page.keyboard.press("ArrowLeft"); page.wait_for_timeout(100)
+            self.assertEqual(cur(), "g:m:betsy", name)
+            page.keyboard.press("ArrowLeft"); page.wait_for_timeout(100)
+            self.assertTrue(page.evaluate("FOLDED.has('m:betsy')"), name)
+            page.evaluate("setFolded('m:betsy', false); setFolded('betsy~g1', false); 0")
+            # the section folds
+            page.click("#plist .prow[data-k='g:m:betsy']"); page.wait_for_timeout(150)
+            self.assertFalse(page.evaluate("!!document.querySelector(\"#plist .prow[data-k='g:betsy~g1']\")"), name)
+            page.click("#plist .prow[data-k='g:m:betsy']"); page.wait_for_timeout(150)
+            page.evaluate("S.sessions.delete('betsy~s1'); S.groups = S.groups.filter(g => !g.remote); S.machines = []; renderLeft(); S.left.shown = false; applyLeft(); 0")
+
+    def test_a_machine_is_renamed_in_place_and_turned_off(self):
+        """Settings → Machines: Rename makes the name a field where it is (Settings stays open; ⏎ keeps it, Esc puts it
+        back); the switch turns a machine off and on."""
+        for name, page in self.each():
+            posted = []
+            rows = [{"name": "betsy", "label": "Betsy", "url": "https://betsy.example:8443", "ok": True, "enabled": True, "sessions": []}]
+            def remotes(r, *_):
+                if r.request.method == "POST":
+                    posted.append((r.request.url.rsplit("/api/remotes/", 1)[1], json.loads(r.request.post_data or "{}")))
+                    b = posted[-1][1]
+                    if "label" in b: rows[0]["label"] = b["label"]
+                    if "enabled" in b: rows[0]["enabled"] = b["enabled"]
+                    return r.fulfill(status=200, content_type="application/json", body=json.dumps(rows[0]))
+                r.fulfill(status=200, content_type="application/json", body=json.dumps({"remotes": rows}))
+            page.route("**/api/remotes**", remotes)
+            self.open(page)
+            page.evaluate("settingsDialog('machines'); 0"); page.wait_for_selector(".set-row.machine[data-remote='betsy']")
+            page.click(".set-row.machine [data-renremote]"); page.wait_for_selector(".set-row.machine input.mren")
+            self.assertTrue(page.is_visible(".settings-modal"), name)  # (Settings stays: no dialog in its place)
+            self.assertEqual(page.evaluate("!!document.querySelector('.dialog')"), False, name)
+            page.fill(".set-row.machine input.mren", "Betsy's Mac"); page.keyboard.press("Enter"); page.wait_for_timeout(300)
+            self.assertIn(("betsy/update", {"label": "Betsy's Mac"}), posted, name)
+            self.assertIn("Betsy's Mac", page.inner_text(".set-row.machine .set-label"), name)
+            self.assertTrue(page.is_visible(".settings-modal"), name)
+            page.click(".set-row.machine [data-renremote]"); page.fill(".set-row.machine input.mren", "junk"); page.keyboard.press("Escape"); page.wait_for_timeout(300)
+            self.assertNotIn(("betsy/update", {"label": "junk"}), posted, name)
+            self.assertTrue(page.is_visible(".settings-modal"), name)  # (Esc: the name back, Settings stays)
+            page.click(".set-row.machine .mtoggle .switch"); page.wait_for_timeout(300)
+            self.assertIn(("betsy/update", {"enabled": False}), posted, name)
+            self.assertIn("off", page.inner_text(".set-row.machine .set-desc"), name)
+            page.keyboard.press("Escape")
+
     def test_cat_theme(self):
         """Settings → Appearance → Theme: Default or the cat's (named after it once it has a name). The cat's colours stay
         light whatever the system's scheme (and so does the code's highlighting), the logo is the cat; it is there from

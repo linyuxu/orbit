@@ -100,7 +100,7 @@ async function renameSession(sid = S.current) {
 function tabMenu(sid = S.current, where) {
   const s = S.sessions.get(sid); if (!s) return;
   const working = s.state === "working";
-  const groups = () => [...groupMenuItems(gid => moveToGroup(sid, gid), { current: s.group }),
+  const groups = () => [...groupMenuItems(gid => moveToGroup(sid, gid), { current: s.group, machine: s.remote || "" }),
                         { sep: true }, { label: "New group…", run: () => moveToGroup(sid, "__new") }];
   menu([
     { label: "Rename", run: () => renameSession(sid) },

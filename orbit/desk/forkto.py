@@ -101,11 +101,11 @@ def fork_across(desk, sid: str, b: dict) -> dict:
     if machine:  # made there, in a group here; its record put in /tmp there
         if not fed:
             raise ValueError("no other machines")
-        code, r = fed.call(machine, "POST", "/api/sessions", {**opts, "cwd": cwd})
+        code, r = fed.call(machine, "POST", "/api/sessions", {**opts, "cwd": cwd, "group": fed.group_there(machine, group)})
         if code != 200 or not isinstance(r, dict) or not r.get("id"):
             raise ValueError(f"{machine}: {r.get('error') if isinstance(r, dict) else code}")
         fed.remember(machine, r)
-        new = fed.place(r["id"], group=group or None) or r
+        new = r
         put = transfer.put(desk.state_dir, f"{federation.PFX}{machine}/tmp", f"orbit-handover-{stamp}-{sid.split('~')[-1][:8]}.md", io.BytesIO(md))
         file = federation.local_paths(machine, put["path"])
         rid = federation.split(new["id"])[1]

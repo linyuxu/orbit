@@ -669,7 +669,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(self.desk.bg_output(m.group(1), q.get("step", "")))
             except KeyError:
                 return self._json({"error": "no such session or command"}, 404)
-        m = re.fullmatch(r"/api/groups/([\w-]+)/stats", p)
+        m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/stats", p)
         if m:  # a group's home page: its sessions' requests (the Stats, Activity and Agent time widgets)
             from orbit.desk import stats
             return self._json(stats.group(self.desk, m.group(1), int(q.get("days") or 84)))
@@ -1104,6 +1104,20 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", f"{info['url']}/?{urlencode(q)}"],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._json({"ok": True})
+            m = re.fullmatch(r"/api/remotes/([a-z0-9_-]+)/update", p)
+            if m:  # {label?, enabled?}: rename it (what the page shows), turn it off / on (off: kept, not reached)
+                try:
+                    r = remote.update(self.desk.state_dir, m.group(1), label=b["label"] if "label" in b else None,
+                                      enabled=bool(b["enabled"]) if "enabled" in b else None)
+                except KeyError:
+                    return self._json({"error": f"no remote called {m.group(1)}"}, 404)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                if self.desk.federation:
+                    self.desk.federation.kick()
+                    self.desk.broadcast({"t": "machines", "machines": self.desk.federation.machines()})
+                    self.desk.federation.refresh()
+                return self._json(r)
             m = re.fullmatch(r"/api/remotes/([a-z0-9_-]+)/delete", p)
             if m:
                 try:
@@ -1130,10 +1144,10 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 if not fed:
                     return self._json({"error": f"no remote called {machine}"}, 404)
                 body = federation.local_paths(machine, {k: v for k, v in b.items() if k not in ("machine", "group")})
+                body["group"] = fed.group_there(machine, str(b.get("group") or ""))
                 code, r = fed.call(machine, "POST", "/api/attach-session", body)
                 if code == 200 and isinstance(r, dict) and r.get("id"):
                     fed.remember(machine, r)
-                    r = fed.place(r["id"], group=str(b.get("group") or "") or None) or r
                 return self._json(r, code)
             if p == "/api/attach-session":
                 return self._json(self.desk.attach(str(b.get("harness", "claude")), str(b.get("id", "")), str(b.get("cwd", "")),
@@ -1192,13 +1206,15 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             machine = str(b.get("machine", ""))
             if p == "/api/sessions" and str(b.get("group", "")).startswith(federation.GROUP):  # earlier pages
                 machine, b = str(b["group"])[len(federation.GROUP):], {**b, "group": ""}
-            if p == "/api/sessions" and machine:  # a new session on another machine: made there, in a group here
+            if p == "/api/sessions" and not machine and federation.split(str(b.get("group") or "")):
+                machine = federation.split(str(b["group"]))[0]  # (in one of another machine's groups: made there)
+            if p == "/api/sessions" and machine:  # a new session on another machine: made there, in one of its groups
                 fed = self.desk.federation
                 body = federation.local_paths(machine, {k: v for k, v in b.items() if k not in ("machine", "group")})
+                body["group"] = fed.group_there(machine, str(b.get("group") or ""))
                 code, r = fed.call(machine, "POST", "/api/sessions", body)
                 if code == 200 and isinstance(r, dict) and r.get("id"):
                     fed.remember(machine, r)
-                    r = fed.place(r["id"], group=str(b.get("group") or "") or None) or r
                 return self._json(r, code)
             if p == "/api/sessions" and self.from_remote and getattr(DRIVERS.get(str(b.get("harness") or "")), "local_only", False):
                 return self._json({"error": f"{b.get('harness')} runs on its own machine only"}, 403)
@@ -1211,8 +1227,21 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(save_upload(self.desk.state_dir, str(b.get("name", "")), str(b.get("data", ""))))
             if p == "/api/fleet/ask":
                 return self._json(self.desk.fleet_ask(str(b.get("text", "")), str(b.get("cwd", ""))))
-            if p == "/api/groups":  # {name, parent?}: a group (under parent: a subgroup)
-                return self._json(self.desk.group_create(b.get("name", ""), str(b.get("parent") or "")))
+            if p == "/api/groups":  # {name, parent?, machine?}: a group (under parent: a subgroup; on that machine: there)
+                parent = str(b.get("parent") or "")
+                machine = str(b.get("machine") or "") or (federation.split(parent) or ("", ""))[0]
+                if machine and self.desk.federation:
+                    fed = self.desk.federation
+                    try:
+                        body = {"name": b.get("name", ""), "parent": fed.their_group(machine, parent)}
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                    code, r = fed.call(machine, "POST", "/api/groups", body)
+                    return self._json((fed.shape_group(machine, r) or r) if isinstance(r, dict) and r.get("id") else r, code)
+                return self._json(self.desk.group_create(b.get("name", ""), parent))
+            m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest)", p)
+            if m and self.desk.federation:  # one of another machine's groups: changed there
+                return self._remote_group(m.group(1), m.group(2), b)
             m = re.fullmatch(r"/api/groups/([\w-]+)/(style|home|pin|unpin)", p)
             if m:  # a group's look, its home page's widgets, what is pinned to it
                 gid, action = m.groups()
