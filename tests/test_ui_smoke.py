@@ -2159,6 +2159,49 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_lists_each_machine_as_a_section(self):
+        """The phone's Groups list as the Mac's: with other machines, a section each (This Mac first, then each by the
+        name it was given), its groups in it a step in, a session there without a machine tag; a section folds; an
+        unreachable one says so; a new session offers the chosen machine's groups only."""
+        gid = self.group("Phone local")
+        self.session_in(gid, "phone-here")
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.sessions && S.sessions.size > 0", timeout=15000)
+                page.wait_for_function("() => S.online", timeout=10000); page.wait_for_timeout(800)  # (the live stream's first news in: then the fake machines)
+                page.evaluate("""() => {
+                  const ms = [{ name: "betsy", label: "Betsy's Mac", ok: true, error: "" }, { name: "gpu", label: "GPU box", ok: false, error: "timed out" }];
+                  Object.defineProperty(S, "machines", { get: () => ms, set() {}, configurable: true });  // (the server's news has none)
+                  S.groups.push({ id: "betsy~g1", name: "VexAI2", remote: "betsy" }, { id: "betsy~g2", name: "Learning", remote: "betsy" });
+                  S.sessions.set("betsy~s1", { id: "betsy~s1", name: "jetson-dev", remote: "betsy", group: "betsy~g1", cwd: "/@betsy/home/z", state: "ready", harness: "claude", created: 1 });
+                  renderList(); }""")
+                page.wait_for_timeout(200)
+                page.screenshot(path=f"/tmp/orbit-phone-machines-{name}.png")
+                heads = page.evaluate("[...document.querySelectorAll('#slist .mhead .mn')].map(e => e.textContent)")
+                self.assertEqual(heads, ["This Mac", "Betsy's Mac", "GPU box"], name)
+                inb = page.evaluate("[...document.querySelectorAll('#slist .msec[data-machine=betsy] .shead .gn')].map(e => e.textContent)")
+                self.assertEqual(inb, ["VexAI2", "Learning"], name)
+                self.assertIn("Phone local", page.evaluate("document.querySelector('#slist .msec[data-machine=\"\"]').textContent"), name)
+                row = page.locator("#slist .msec[data-machine=betsy] .srow[data-open='betsy~s1']")
+                self.assertEqual(row.locator(".mtag").count(), 0, name)  # (its section says where it is)
+                self.assertIn("Unreachable: timed out", page.inner_text("#slist .msec[data-machine=gpu]"), name)
+                x = lambda sel: page.evaluate(f"document.querySelector({json.dumps(sel)}).getBoundingClientRect().left")
+                self.assertGreater(x("#slist .msec[data-machine=betsy] .shead .gn"), x("#slist .msec[data-machine=betsy] .mhead .mi"), name)  # (a step in: under its name)
+                page.click("#slist .msec[data-machine=betsy] .mhead")
+                self.assertEqual(page.locator("#slist .msec[data-machine=betsy] .shead").count(), 0, name)  # (folded)
+                page.click("#slist .msec[data-machine=betsy] .mhead")
+                # a new session: the chosen machine's groups
+                page.evaluate("newSession(); 0"); page.wait_for_selector("#nf-g .chip", timeout=5000)
+                here = page.evaluate("[...document.querySelectorAll('#nf-g .chip')].map(e => e.textContent.trim())")
+                self.assertIn("Phone local", here, name); self.assertNotIn("VexAI2", here, name)
+                page.click("[data-chips=machine] .chip[data-v=betsy]")
+                self.assertEqual(page.evaluate("[...document.querySelectorAll('#nf-g .chip')].map(e => e.textContent.trim())"), ["VexAI2", "Learning"], name)
+            finally:
+                ctx.close()
+
     def test_phone_usage_has_openai(self):
         self.new_session("usage")
         code, e = self.req("POST", "/api/settings", {"live_budget": 10})

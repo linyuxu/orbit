@@ -32,19 +32,23 @@ function sessionPreview(s) {
 }
 const elapsedOf = sid => { const c = S.active.get(sid); return c && c.started ? c.started : 0; };
 
-function listViews() {
-  const all = [...S.sessions.values()];
-  const views = [];
-  for (const g of groupKids("")) {  // the top groups; a subgroup is a row in its parent, opened as a page of its own
-    const ss = all.filter(s => s.group === g.id && !s.fleet);
-    views.push({ gid: g.id, name: g.name, ss, kids: groupKids(g.id) });  // (an empty group too: it is the user's)
-  }
-  const known = new Set(S.groups.map(g => g.id));
-  const lost = all.filter(s => !s.fleet && !known.has(s.group));  // (a group this server does not list: still shown)
-  if (lost.length) views.push({ gid: "other", name: "Other", ss: lost });
-  const fleet = all.filter(s => s.fleet);
-  if (fleet.length) views.push({ gid: "fleet", name: "Fleet", fleet: true, ss: fleet });
-  return views;
+/* The list as the Mac's Groups panel has it: with other machines, a section each (This Mac first, then each in the
+   server's order), its groups in it as they are on that machine; else the groups alone. [{m (null: no sections), ok,
+   error, views}] */
+function listSections() {
+  const all = [...S.sessions.values()], ms = S.machines || [], known = new Set(S.groups.map(g => g.id));
+  const viewsOn = m => {
+    const on = s => m == null || (s.remote || "") === m;
+    const views = groupKids("").filter(g => m == null || (g.remote || "") === m).map(g =>  // the top groups; a subgroup is a row in its parent
+      ({ gid: g.id, name: g.name, ss: all.filter(s => s.group === g.id && !s.fleet), kids: groupKids(g.id) }));  // (an empty group too)
+    const lost = all.filter(s => !s.fleet && !known.has(s.group) && on(s));  // (a group not listed here: still shown)
+    if (lost.length) views.push({ gid: "other" + (m ? ":" + m : ""), name: "Other", ss: lost });
+    const fleet = m ? [] : all.filter(s => s.fleet);  // (this machine's helpers: at the end of its section)
+    if (fleet.length) views.push({ gid: "fleet", name: "Fleet", fleet: true, ss: fleet });
+    return views;
+  };
+  if (!ms.length) return [{ m: null, views: viewsOn(null) }];
+  return [{ m: "", ok: true, error: "" }, ...ms.map(x => ({ m: x.name, ok: x.ok, error: x.error || "" }))].map(sec => ({ ...sec, views: viewsOn(sec.m) }));
 }
 /* A subgroup: one row (a folder, its name, working/all of its whole subtree, a chevron); a tap opens it as a page. */
 function subRow(g) {
@@ -54,7 +58,7 @@ function subRow(g) {
     `<span class="wh">${working ? `${working}/` : ""}${ss.length}</span><span class="chv">${I("chev", 12)}</span></button>`;
 }
 /* What a group holds, as rows: its sessions, its other tabs, then its subgroups. */
-const groupRowsHtml = (ss, gid) => ss.map(rowHtml).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(subRow).join("");
+const groupRowsHtml = (ss, gid, inSec) => ss.map(s => rowHtml(s, inSec)).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(subRow).join("");
 /* A group's home (pushed over the list; Back, or a swipe from the left edge, comes back), as the Mac's (home.js): its
    head (cover, colour, icon, path, what it holds), then its widgets in their order, one column: its sessions, its
    subgroups, its tabs, what was pinned, its notes (their checkboxes tick here), its schedules, what happened lately. */
@@ -121,7 +125,7 @@ function groupPage(gid) {
   page.refresh = () => {
     const g = S.groups.find(x => x.id === gid);
     if (!g) { page.body.innerHTML = emptyBox("That group is gone", "It was deleted, on this screen or another."); return; }
-    page.setTitle(g.name, g.parent ? groupPath(g.parent) : "");
+    page.setTitle(g.name, [(S.machines || []).length ? machineLabel(g.remote || "") : "", g.parent ? groupPath(g.parent) : ""].filter(Boolean).join(" › "));  // (where it is: its machine, its parents)
     const all = [...S.sessions.values()].filter(s => !s.fleet && groupSubtree(gid).includes(s.group)), w = all.filter(isMoving).length;
     const head = `<div class="hhead${g.cover ? " cover" : ""}" style="${g.color ? `--gc:${esc(g.color)};` : ""}${g.cover ? `--cover:url('${esc(withToken("/api/raw?path=" + encodeURIComponent(g.cover)))}')` : ""}">` +
       `<div class="htitle">${groupIcon(g, 26)}<h1>${esc(g.name)}</h1></div><div class="hsum">${all.length} session${all.length === 1 ? "" : "s"}${w ? ` · ${w} working` : ""}${groupKids(gid).length ? ` · ${groupKids(gid).length} subgroup${groupKids(gid).length === 1 ? "" : "s"}` : ""}</div></div>`;
@@ -150,11 +154,11 @@ function groupPage(gid) {
   return page;
 }
 function openGroupPage(gid) { MD_FILES.clear(); pushPage(groupPage(gid), "sessions"); }  // (its notes and pins read fresh)
-function rowHtml(s) {
+function rowHtml(s, inSec) {  // inSec: in its machine's section (no machine tag)
   const pv = sessionPreview(s), unread = isUnread(s), stopped = s.state === "stopped";
   return `<button class="srow${unread ? " unread" : ""}${stopped ? " stopped" : ""}" data-open="${esc(s.id)}">` +
     `<span class="c-icon">${sessionMark(s, 16)}</span>` +
-    `<span class="l1"><span class="nm">${esc(sessionTitle(s))}</span>${machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span></span>` +
+    `<span class="l1"><span class="nm">${esc(sessionTitle(s))}</span>${inSec ? "" : machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span></span>` +
     `<span class="l2${pv.dim ? " dim" : ""}">${esc(pv.text)}</span></button>`;
 }
 /* ---- the tab layout every screen shares (orbit/desk/layout.py): a group's file tabs (files, notes,
@@ -199,18 +203,34 @@ function workingStripHtml() {
 function renderList() {
   if (!S.loaded) return;
   seenInit();
-  const views = listViews();
+  const secs = listSections();
   const box = $("#slist");
-  const none = !views.some(v => v.ss.length);  // (the groups show anyway, empty ones too)
-  box.innerHTML = workingStripHtml() + views.map(v => {
+  const none = !secs.some(sec => sec.views.some(v => v.ss.length));  // (the groups show anyway, empty ones too)
+  const groupHtml = (v, inSec) => {
     const shut = S.folded.has(v.gid);
     const all = v.kids ? [...S.sessions.values()].filter(s => !s.fleet && groupSubtree(v.gid).includes(s.group)) : v.ss;  // (its count: its whole subtree)
     const working = all.filter(isMoving).length;
     return `<section class="grp${shut ? " shut" : ""}"><button class="shead" data-fold="${esc(v.gid)}" aria-expanded="${!shut}">` +
       `${v.fleet ? `<span class="gstar">${I("zap", 12)}</span>` : groupIcon(S.groups.find(g => g.id === v.gid), 14)}<span class="gn"${v.kids ? ` data-home="${esc(v.gid)}"` : ""}>${esc(v.name)}</span>` +
       `<span class="chev">${I("chevd", 12)}</span><span class="cnt">${working ? `${working}/` : ""}${all.length}</span></button>` +
-      (shut ? "" : `<div class="rows">${groupRowsHtml(v.ss, v.gid)}</div>`) + `</section>`;
-  }).join("") + (none ? `<div class="empty"><h2>No session yet</h2>Start one with <b>+</b> above: pick a folder, an agent and what to ask.</div>` : "");
+      (shut ? "" : `<div class="rows">${groupRowsHtml(v.ss, v.gid, inSec)}</div>`) + `</section>`;
+  };
+  /* A machine's section: its head (an icon, its name, whether it answers, a hairline, working/all of its sessions; a
+     tap folds it), then its groups, a step in. */
+  const secHtml = sec => {
+    if (sec.m == null) return sec.views.map(v => groupHtml(v, false)).join("");
+    const gid = "m:" + (sec.m || "local"), shut = S.folded.has(gid);
+    const ss = [...S.sessions.values()].filter(s => (s.remote || "") === sec.m && !s.fleet), working = ss.filter(isMoving).length;
+    const body = sec.views.map(v => groupHtml(v, true)).join("")
+      || `<div class="mempty">${sec.ok ? "No groups yet" : esc(sec.error ? `Unreachable: ${sec.error}` : "Unreachable")}</div>`;
+    return `<section class="msec${shut ? " shut" : ""}${sec.ok ? "" : " off"}" data-machine="${esc(sec.m)}">` +
+      `<button class="mhead" data-fold="${esc(gid)}" aria-expanded="${!shut}"><span class="mi">${I(sec.m ? "server" : "monitor", 15)}</span>` +
+      `<span class="mn">${esc(machineLabel(sec.m))}</span><span class="mdot" title="${sec.ok ? "Answers" : esc(sec.error || "Unreachable")}"></span><span class="mline"></span>` +
+      `<span class="cnt">${working ? `${working}/` : ""}${ss.length}</span><span class="chev">${I("chevd", 12)}</span></button>` +
+      (shut ? "" : `<div class="mbody">${body}</div>`) + `</section>`;
+  };
+  box.innerHTML = workingStripHtml() + secs.map(secHtml).join("")
+    + (none ? `<div class="empty"><h2>No session yet</h2>Start one with <b>+</b> above: pick a folder, an agent and what to ask.</div>` : "");
   updateTitleBar();
   renderTabbar();  // (its count of answers not seen yet)
   for (const p of GROUP_PAGES) p.refresh();  // (a subgroup's page open over it: the same news)

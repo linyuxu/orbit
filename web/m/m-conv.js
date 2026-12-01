@@ -52,7 +52,7 @@ function renderNav() {
   if (s.queued) bits.push(`${s.queued} queued`);
   bits.push(harnessLabel(s.harness));
   bits.push(modeShort(s.mode));
-  if (s.remote) bits.push("on " + s.remote);
+  if (s.remote) bits.push("on " + machineLabel(s.remote));
   const g = !s.fleet && (S.groups || []).find(x => x.id === s.group), vc = $("#vconv");  // (a coloured group: its tint at the top, as on its home)
   vc.classList.toggle("gtint", !!(g && g.color));
   if (g && g.color) vc.style.setProperty("--gc", g.color); else vc.style.removeProperty("--gc");

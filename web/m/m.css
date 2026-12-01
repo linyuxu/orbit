@@ -95,6 +95,24 @@ body.offline .offline-bar { display:flex; }
 .grp.shut .shead .chev { transform:rotate(-90deg); }
 .shead .cnt { margin-left:auto; font-weight:500; letter-spacing:0; font-variant-numeric:tabular-nums; text-transform:none; }
 button.shead:active { background:var(--hover); }
+/* A machine's section (with other machines): its head a step up from a group's (its name as given, an icon, a dot that
+   says whether it answers, a hairline, the count), its groups a step in. */
+.msec { margin-top:10px; }
+.mhead { display:flex; align-items:center; gap:8px; width:100%; height:46px; padding:0 var(--pr) 0 var(--pl); text-align:left;
+  font:600 16px/1 var(--font); color:var(--ink); }
+.mhead .mi { display:grid; place-items:center; color:var(--ink-2); }
+.mhead .mn { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.mhead .mdot { flex:none; width:7px; height:7px; border-radius:50%; background:var(--ok, #2e9d58); }
+.msec.off .mhead .mdot { background:var(--err, #d33); }
+.msec.off .mhead .mn { color:var(--ink-3); }
+.mhead .mline { flex:1; min-width:12px; height:0; border-top:var(--hair) solid var(--line); }
+.mhead .cnt { font:500 var(--fs-meta)/1 var(--font); color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.mhead .chev { display:grid; place-items:center; color:var(--ink-3); transition:transform .2s var(--ease); }
+.msec.shut .mhead .chev { transform:rotate(-90deg); }
+button.mhead:active { background:var(--hover); }
+.msec .mbody { --pl:calc(max(16px, var(--sal)) + 23px); }  /* (under the machine's name: past its icon and gap) */
+.msec .mbody .grp:first-child .shead { margin-top:0; }
+.mempty { padding:8px var(--pr) 12px var(--pl); color:var(--ink-3); font-size:var(--fs-meta); }
 /* A session: its mark (its agent's icon, its state on it: 26) · name … time; under the name, what it last said. The
    hairline starts at the name. */
 .srow { position:relative; display:grid; grid-template-columns:26px minmax(0, 1fr); grid-template-rows:22px auto; row-gap:2px;

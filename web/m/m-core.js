@@ -40,6 +40,8 @@ function groupPath(gid, sep = " › ") {
 const groupSubtree = gid => [gid, ...groupKids(gid).flatMap(c => groupSubtree(c.id))];
 const harnessLabel = id => (S.harnesses.find(h => h.id === id) || { label: { claude: "Claude Code", codex: "Codex", agy: "agy", opencode: "OpenCode" }[id] || id }).label;
 const machineUp = name => !(S.machines || []).some(m => m.name === name && !m.ok);
+/* A machine's name as the user gave it (the Mac's Settings → Machines: any case, spaces); "" is this one. */
+const machineLabel = name => !name ? "This Mac" : ((S.machines || []).find(m => m.name === name) || {}).label || name;
 const mentionTag = name => "@@" + String(name).trim().replace(/\s+/g, "-");  // (markdown.js: @@Name links)
 
 /* What markdown.js reads while a card of another machine's session is drawn: that machine's paths. */
@@ -65,7 +67,7 @@ function dayLabel(t) { const d = new Date(t * 1000); return d.toLocaleDateString
 let HOME_DIR = "";  // the server's home (its hello event): written ~ (on Linux too, wherever it is)
 const tilde = p => {
   const m = /^\/@([a-z0-9][a-z0-9_-]*)(\/.*)?$/.exec(p || "");
-  if (m) return `${m[1]}:${(m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~")}`;
+  if (m) return `${machineLabel(m[1])}:${(m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~")}`;  // (the machine by the name it was given)
   if (HOME_DIR && (p === HOME_DIR || (p || "").startsWith(HOME_DIR + "/"))) return "~" + p.slice(HOME_DIR.length);
   return (p || "").replace(/^\/(?:private\/)?(?:Users\/[^/]+)/, "~");
 };
@@ -189,7 +191,7 @@ function sessionMark(s, size = 16) {
     (dot ? `<i class="sdot ${dot}"></i>` : "") + `</span>`;
 }
 const stateMark = (s, size = 14) => { const st = sessionStatus(s); return `<span class="si ${st.cls}" title="${esc(st.word)}">${markSvg(st.cls, size)}</span>`; };
-const machineTag = s => s && s.remote ? `<span class="mtag${machineUp(s.remote) ? "" : " off"}">${esc(s.remote)}</span>` : "";
+const machineTag = s => s && s.remote ? `<span class="mtag${machineUp(s.remote) ? "" : " off"}">${esc(machineLabel(s.remote))}</span>` : "";
 /* A session's title in lists: its name, and · a short key when another open session has the same name. */
 function sessionTitle(s) {
   const twin = [...S.sessions.values()].some(x => x.id !== s.id && x.name === s.name);

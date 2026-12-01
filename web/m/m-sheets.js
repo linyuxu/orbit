@@ -63,15 +63,19 @@ async function newSession() {
   const harnessOpts = m => (S.harnesses.length ? S.harnesses : [{ id: "claude", label: "Claude Code" }]).filter(h => !m || !h.local_only)
     .map(h => ({ value: h.id, label: h.label, icon: harnessIcon(h.id, 16) }));
   const firstHarness = m => { const o = harnessOpts(m); return (o.find(x => x.value === last.harness) || o[0]).value; };
-  const gid = (S.groups.find(g => g.id === last.group) || S.groups[0] || {}).id || "";
+  // Groups: the chosen machine's (a session is in a group of its own machine), the last one used there first
+  const groupsOn = m => S.groups.filter(g => (g.remote || "") === m);
+  const groupFor = m => (groupsOn(m).find(g => g.id === last.group) || groupsOn(m)[0] || {}).id || "";
+  const groupChips = m => groupsOn(m).length ? chipsHtml("group", groupsOn(m).map(g => ({ value: g.id, label: groupPath(g.id) })), groupFor(m))
+    : `<div class="opt">No groups there yet: its first group is made for it.</div>`;
   const w = pageSheet({
     title: "New session", ok: "Start",
-    body: (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: "This Mac" }, ...ups.map(m => ({ value: m.name, label: m.name }))], "")}</div>` : "") +
+    body: (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: machineLabel("") }, ...ups.map(m => ({ value: m.name, label: machineLabel(m.name) }))], "")}</div>` : "") +
       `<div class="field"><div class="flabel">Name <span class="opt">optional</span></div><input id="nf-name" class="tinput" autocapitalize="sentences" enterkeyhint="next" placeholder="From the folder (or rename it later)"></div>` +
       `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(lastOn(""))}">` +
       `<div class="sugg" id="nf-sugg"></div></div>` +
       `<div class="field"><div class="flabel">Agent</div><div id="nf-h">${chipsHtml("harness", harnessOpts(""), firstHarness(""))}</div></div>` +
-      `<div class="field"><div class="flabel">Group</div>${chipsHtml("group", S.groups.map(g => ({ value: g.id, label: groupPath(g.id) })), gid)}</div>` +
+      `<div class="field"><div class="flabel">Group</div><div id="nf-g">${groupChips("")}</div></div>` +
       `<div class="field"><div class="flabel">Mode</div><div id="nf-mode">${modeChipsHtml(firstHarness(""), last.mode || "acceptEdits")}</div></div>` +
       `<div class="field"><div class="flabel">First request <span class="opt">optional</span></div><textarea id="nf-text" class="tinput area" rows="3" placeholder="What should the agent do?"></textarea></div>` +
       `<div class="ferr" id="nf-err"></div>`,
@@ -79,12 +83,12 @@ async function newSession() {
       const cwd = $("#nf-cwd", w).value.trim(), text = $("#nf-text", w).value;
       if (!cwd) { $("#nf-err", w).textContent = "Pick a folder."; return; }
       const name = $("#nf-name", w).value.trim();
-      const body = { cwd, ...(name ? { name } : {}), harness: chipsValue(w, "harness"), group: chipsValue(w, "group"), mode: chipsValue(w, "mode") || "acceptEdits", ...(machine ? { machine } : {}) };
+      const body = { cwd, ...(name ? { name } : {}), harness: chipsValue(w, "harness"), ...(chipsValue(w, "group") ? { group: chipsValue(w, "group") } : {}), mode: chipsValue(w, "mode") || "acceptEdits", ...(machine ? { machine } : {}) };
       const okb = w.querySelector("[data-ok]"); okb.disabled = true; $("#nf-err", w).textContent = "";
       let s;
       try { s = await api("POST", "/api/sessions", body); }
       catch (e) { okb.disabled = false; if (!(e instanceof NotPaired)) $("#nf-err", w).textContent = e.message; return; }
-      LS.set("lastNew", { cwd: machine ? last.cwd : cwd, cwdOn: { ...(last.cwdOn || {}), ...(machine ? { [machine]: cwd } : {}) }, harness: body.harness, mode: body.mode, group: body.group });
+      LS.set("lastNew", { cwd: machine ? last.cwd : cwd, cwdOn: { ...(last.cwdOn || {}), ...(machine ? { [machine]: cwd } : {}) }, harness: body.harness, mode: body.mode, group: body.group || last.group });
       S.sessions.set(s.id, s); S.cards.set(s.id, []);
       if (S.seen) { S.seen[s.id] = 0; LS.set("seen", S.seen); }
       closeSheets();
@@ -118,6 +122,7 @@ async function newSession() {
     if (name !== "machine") return;
     machine = v; inp.value = lastOn(v) || "~/";
     $("#nf-h", w).innerHTML = chipsHtml("harness", harnessOpts(v), firstHarness(v));
+    $("#nf-g", w).innerHTML = groupChips(v);
     modesNow();
   });
 }
@@ -146,9 +151,9 @@ async function settingsSheet() {
   try { rs = (await api("GET", "/api/remotes")).remotes; } catch {}
   const list = rs || (S.machines || []).map(m => ({ name: m.name, ok: m.ok, error: m.error }));
   const box = $("#st-machines", w); if (!box) return;
-  box.innerHTML = list.length ? list.map(m => `<div class="lrow"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(m.name)}</span>` +
+  box.innerHTML = list.length ? list.map(m => `<div class="lrow"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(m.label || machineLabel(m.name))}</span>` +
     `<span class="t2">${esc(m.url || "")}${m.sessions ? `${m.url ? " · " : ""}${m.sessions.length} session${m.sessions.length === 1 ? "" : "s"}` : ""}</span></span>` +
-    `<span class="state ${m.ok ? "ok" : "off"}">${m.ok ? "reachable" : esc(m.error === "connecting" ? "connecting" : "unreachable")}</span></div>`).join("")
+    `<span class="state ${m.ok ? "ok" : "off"}">${m.enabled === false ? "turned off" : m.ok ? "reachable" : esc(m.error === "connecting" ? "connecting" : "unreachable")}</span></div>`).join("")
     : `<div class="lrow"><span class="tx"><span class="t2">None</span></span></div>`;
 }
 $("#setbtn").addEventListener("click", settingsSheet);
