@@ -22,9 +22,37 @@ const voiceAudio = new Audio();
 voiceAudio.autoplay = true;
 voiceAudio.setAttribute("playsinline", "");  // (iOS: never its full-screen player)
 
+/* ===================================================================== the screen stays on during a call
+   Every client (the phone, the iPad, a browser, the Mac app's page): from the tap that starts a call to its hang-up the
+   screen does not sleep (the Screen Wake Lock); after it, the device's own sleep again. The lock is asked for inside
+   that tap (a browser may want a gesture), again when the page comes back to the front (hidden, the lock is let go)
+   and at the next tap if it was refused. Each call's outcome goes to the server's page.log ("wake lock": held,
+   refused and why, or unsupported), so a device that still sleeps says why. */
+const AWAKE = { lock: null, asking: false, said: "" };
+const callAwake = () => VOICE.starting || (VOICE.phase !== "idle" && VOICE.phase !== "ended" && !!VOICE.mic);
+function awakeSay(what, extra = {}) {
+  if (AWAKE.said === what) return; AWAKE.said = what;  // (once per outcome per call)
+  api("POST", "/api/log", { kind: "wake lock", page: location.pathname.startsWith("/m/") ? "phone" : "main", what, ...extra,
+    standalone: !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)), ua: navigator.userAgent.slice(0, 180) }).catch(() => {});
+}
+function holdScreen(on) {
+  if (!on) { const l = AWAKE.lock; AWAKE.lock = null; AWAKE.said = ""; if (l) l.release().catch(() => {}); return; }
+  if (!("wakeLock" in navigator)) { awakeSay("unsupported"); return; }
+  if (AWAKE.lock || AWAKE.asking || document.hidden) return;
+  AWAKE.asking = true;
+  navigator.wakeLock.request("screen")  // (called in the tap itself, not after an await: it counts as the gesture)
+    .then(l => { AWAKE.lock = l; awakeSay("held"); l.addEventListener("release", () => { if (AWAKE.lock === l) AWAKE.lock = null; }); })
+    .catch(e => awakeSay("refused", { error: `${e && e.name}: ${e && e.message}` }))
+    .finally(() => { AWAKE.asking = false; });
+}
+const syncAwake = () => holdScreen(callAwake());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncAwake(); });
+document.addEventListener("pointerdown", () => { if (!AWAKE.lock && callAwake()) holdScreen(true); }, true);  // (refused for want of a gesture: this tap is one)
+
 function setVoicePhase(p) {
   const was = VOICE.phase;
   VOICE.phase = p;
+  syncAwake();
   if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed) chime("end");
   if (p === "ended" && was !== "ended" && typeof loadUsage === "function") setTimeout(loadUsage, 4000);  // (the status bar's OpenAI cost)
   chimeIfReady();
@@ -284,6 +312,7 @@ async function startCall(sid) {
   if (voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
   VOICE.starting = true; VOICE.sid = sid; VOICE.call = null; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = false;
+  holdScreen(true);  // (in the tap: the screen stays on from here to the hang-up)
   VOICE.chimed = false; VOICE.chime = undefined;  // (the call's answer says which sound, or false)
   chimeReady();
   try { METER.ctx = new AudioContext(); if (METER.ctx.state === "suspended") METER.ctx.resume().catch(() => {}); } catch { METER.ctx = null; }  // (made in the click: Safari lets it play)
@@ -324,6 +353,7 @@ async function startCall(sid) {
     VOICE_UI.failed(e);
   } finally {
     VOICE.starting = false;
+    syncAwake();  // (it failed: the screen sleeps again)
     VOICE_UI.render();
   }
 }
@@ -362,6 +392,7 @@ function endMedia() {
   voiceAudio.srcObject = null;
   VOICE.mic = VOICE.dc = VOICE.pc = null;
   meterStop();
+  syncAwake();
 }
 /* The page closing hangs up (the request outlives the page). */
 addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended") api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });

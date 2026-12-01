@@ -36,25 +36,14 @@ function micWhy(e) {
 
 /* ===================================================================== drawing */
 const callName = () => { const s = S.sessions.get(VOICE.sid); return s ? sessionTitle(s) : "the session"; };
-/* iOS lets no web page use the microphone in the background or with the screen locked, so the screen stays awake
-   during a call, and only then (the Screen Wake Lock; iOS 16.4+, gone by itself when the page is hidden, taken again on
-   return or at the next tap): otherwise the phone turns its screen off as it would. */
-function awakeWanted() { return VOICE.phase !== "idle" && VOICE.phase !== "ended" && !!VOICE.mic; }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) holdScreen(awakeWanted()); });
-document.addEventListener("pointerdown", () => { if (!VC.lock && awakeWanted()) holdScreen(true); }, true);  // (if it needs a gesture)
-async function holdScreen(on) {
-  if (!("wakeLock" in navigator)) return;
-  if (!on) { const l = VC.lock; VC.lock = null; if (l) l.release().catch(() => {}); return; }
-  if (VC.lock || VC.locking || document.hidden) return;
-  VC.locking = true;
-  try { VC.lock = await navigator.wakeLock.request("screen"); VC.lock.addEventListener("release", () => { VC.lock = null; }); }
-  catch {}  // (refused: low battery mode, or no permission: the call goes on)
-  finally { VC.locking = false; }
-}
+/* iOS lets no web page use the microphone in the background or with the screen locked, so the screen stays on during
+   a call, and only then (voice-core.js holdScreen: from the tap that starts it to the hang-up); otherwise the phone
+   turns its screen off as it would. */
+function awakeWanted() { return callAwake(); }
 function renderVoice() {
   const on = VOICE.phase !== "idle", live = on && VOICE.phase !== "ended", here = on && VOICE.sid === S.current;
   watchMic();
-  holdScreen(awakeWanted());
+  syncAwake();
   setTimeout(dimSync);  // (a call begins: the minute starts; over: no dark screen. Later: DIM is declared below)
   /* The voice button: this session's call (its bars follow the sound; a tap shows the call view), else a new call. */
   const b = $("#callbtn");
@@ -205,7 +194,7 @@ document.addEventListener("visibilitychange", () => {
   renderVoice();
 });
 renderVoice();
-holdScreen(awakeWanted());
+syncAwake();
 
 /* ===================================================================== the dark screen
    In a call the screen stays on (above), and after a minute untouched it goes nearly black — an OLED shows black for almost

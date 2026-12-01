@@ -2239,6 +2239,44 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_call_keeps_the_screen_on_from_its_tap_to_its_hang_up(self):
+        """Every client (the phone, the desktop page): the Screen Wake Lock is asked for in the tap that starts a call
+        (before any await), let go when the call ends (here: it fails, the microphone refused), asked again on return to
+        the front; the outcome goes to page.log ("wake lock")."""
+        sid = self.new_session("awake-call")["id"]
+        fake = """(() => { window.WL = { asked: 0, held: 0, released: 0, refuse: false };
+          Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request(kind) { WL.asked++;
+            if (WL.refuse) return Promise.reject(Object.assign(new Error("needs a gesture"), { name: "NotAllowedError" }));
+            WL.held++; const l = new EventTarget(); l.release = () => { WL.released++; l.dispatchEvent(new Event("release")); return Promise.resolve(); };
+            return Promise.resolve(l); } } });
+          navigator.mediaDevices.getUserMedia = () => new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("no"), { name: "NotAllowedError" })), 300)); })()"""
+        log = self.state / "page.log"
+        for name, b in self.browsers.items():
+            for where in ("/m/", "/"):
+                ctx = b.new_context(viewport={"width": 390, "height": 844} if where == "/m/" else {"width": 1280, "height": 800}, has_touch=where == "/m/")
+                page = ctx.new_page()
+                try:
+                    page.add_init_script(fake)
+                    page.goto(f"http://127.0.0.1:{self.port}{where}")
+                    page.wait_for_function("() => typeof S !== 'undefined' && S.sessions && S.sessions.size > 0", timeout=15000)
+                    asked = page.evaluate(f"(() => {{ startCall({json.dumps(sid)}); return WL.asked; }})()")  # (synchronously, in the call's tap)
+                    self.assertEqual(asked, 1, (name, where))
+                    page.wait_for_function("() => WL.released === 1", timeout=5000)  # (the call failed: the screen may sleep again)
+                    self.assertFalse(page.evaluate("callAwake()"), (name, where))
+                    page.wait_for_timeout(300)
+                    lines = [json.loads(x) for x in log.read_text().splitlines() if '"wake lock"' in x] if log.exists() else []
+                    self.assertTrue(any(x.get("what") == "held" for x in lines), (name, where, lines[-3:]))
+                    # refused (a gesture wanted): said so, and the next tap during a call asks again
+                    page.evaluate("WL.refuse = true; VOICE.starting = true; holdScreen(true); 0"); page.wait_for_timeout(200)
+                    lines = [json.loads(x) for x in log.read_text().splitlines() if '"wake lock"' in x]
+                    self.assertTrue(any(x.get("what") == "refused" and "NotAllowedError" in x.get("error", "") for x in lines), (name, where))
+                    page.evaluate("WL.refuse = false; document.dispatchEvent(new Event('pointerdown')); 0"); page.wait_for_timeout(200)
+                    self.assertEqual(page.evaluate("[WL.held, !!AWAKE.lock]"), [2, True], (name, where))
+                    page.evaluate("VOICE.starting = false; syncAwake(); 0"); page.wait_for_timeout(100)
+                    self.assertEqual(page.evaluate("[WL.released, !!AWAKE.lock]"), [2, False], (name, where))
+                finally:
+                    ctx.close()
+
     def test_phone_usage_has_openai(self):
         self.new_session("usage")
         code, e = self.req("POST", "/api/settings", {"live_budget": 10})
