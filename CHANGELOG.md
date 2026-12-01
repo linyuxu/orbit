@@ -12,6 +12,10 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   plugin views, `examples/`, and `API_VERSION`. A chat bridge or a webhook still sends requests through the HTTP API
   with an origin ("via …" on the card); the Group home's source for them is "Elsewhere". About 10,000 lines less.
 
+- HTTPS by Tailscale works in the Mac app: the macOS Tailscale app's binary is its CLI only when SHLVL is set, and a
+  server Orbit.app started (launchd) has none, so every `tailscale … --json` printed "The Tailscale GUI failed to
+  start" with exit 0, read as an empty answer: "HTTPS certificates are off for this tailnet" and a switch that did
+  nothing. Tailscale is called with SHLVL (1 when unset), and an answer with no JSON is an error in its own words.
 - Formulas are KaTeX's own again: the Calendar's meeting panel named its rules .mopen / .mrel, KaTeX's names for an
   opening delimiter and a relation, so every ( and = of a formula was a grey flex box 138 px in (answers, notes, views).
   The Calendar's are .cal-open / .cal-rel now; the phone's .inner rules (KaTeX's \\rlap) take only a page's own.

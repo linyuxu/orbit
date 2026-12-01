@@ -51,8 +51,11 @@ def command(state_dir: Path | None = None) -> list[str] | None:
 
 
 def _run(argv: list[str], timeout: float = 15) -> tuple[int, str]:
+    # SHLVL: the macOS app's binary is its CLI only when it seems started from a shell; without it (a server Orbit.app
+    # started) it tries to open the app, prints "The Tailscale GUI failed to start …" and still exits 0
+    env = {**os.environ, "SHLVL": os.environ.get("SHLVL") or "1"}
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, str(e)
@@ -62,8 +65,10 @@ def _json(ts: list[str], *args: str) -> dict:
     code, out = _run(ts + list(args) + ["--json"])
     if code != 0:
         raise RuntimeError(out.strip().splitlines()[-1] if out.strip() else "tailscale failed")
+    if "{" not in out:  # an answer that is not one (exit 0 all the same): its words, not "certificates are off"
+        raise RuntimeError(f"tailscale: {out.strip().splitlines()[-1]}" if out.strip() else "tailscale: no answer")
     try:
-        return json.loads(out[out.index("{"):]) if "{" in out else {}
+        return json.loads(out[out.index("{"):])
     except ValueError as e:
         raise RuntimeError(f"tailscale: unreadable answer ({e})") from e
 

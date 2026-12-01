@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import sys
 import tempfile
 import threading
 import unittest
@@ -167,3 +168,45 @@ esac
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MacAppCliTest(unittest.TestCase):
+    """The macOS app's binary is its CLI only when SHLVL is set; a server Orbit.app started has none."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name) / "state"
+        self.state.mkdir()
+        self.fake = Path(self.tmp.name) / "Tailscale"
+        self.saved = {k: os.environ.get(k) for k in ("ORBIT_TAILSCALE", "SHLVL")}
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in self.saved.items()])
+        os.environ["ORBIT_TAILSCALE"] = str(self.fake)
+        os.environ.pop("SHLVL", None)  # as under Orbit.app (launchd)
+
+    def tailscale(self, body: str):
+        self.fake.write_text("#!/bin/sh\n" + body)
+        self.fake.chmod(self.fake.stat().st_mode | stat.S_IEXEC)
+
+    def test_called_as_a_cli_without_a_shell(self):
+        # (Python, not sh: sh sets SHLVL itself)
+        self.fake.write_text(f"""#!{sys.executable}
+import json, os, sys
+if not os.environ.get("SHLVL"):
+    print("The Tailscale GUI failed to start: (Tailscale.CLIError error 3.)")
+elif sys.argv[1:] == ["status", "--json"]:
+    print(json.dumps({{"Self": {{"DNSName": "{TS_HOST}."}}, "CertDomains": ["{TS_HOST}"]}}))
+elif sys.argv[1:] == ["serve", "status", "--json"]:
+    print("{{}}")
+""")
+        self.fake.chmod(self.fake.stat().st_mode | stat.S_IEXEC)
+        st = https.status(self.state, 8770, fresh=True)
+        self.assertEqual((st["host"], st["on"], st["error"]), (TS_HOST, False, ""))
+
+    def test_an_answer_that_is_not_json_is_its_error(self):
+        self.tailscale('echo "The Tailscale GUI failed to start: (Tailscale.CLIError error 3.)"\n')
+        st = https.status(self.state, 8770, fresh=True)
+        self.assertEqual(st["error"], "tailscale: The Tailscale GUI failed to start: (Tailscale.CLIError error 3.)")
+        self.tailscale("exit 0\n")
+        self.assertEqual(https.status(self.state, 8770, fresh=True)["error"], "tailscale: no answer")
