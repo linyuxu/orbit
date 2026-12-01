@@ -67,9 +67,9 @@ function footText(c) {
   return parts.join(" · ");
 }
 function originHtml(o) {
-  if (!o || !(o.label || o.plugin)) return "";
-  const what = esc(o.label || o.plugin), url = o.url && /^(https?|slack):\/\//.test(o.url) ? o.url : "";
-  return `<div class="origin">${I("plug", 12)}<span>via ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${what}</a>` : what}</span></div>`;
+  if (!o || !o.label) return "";
+  const what = esc(o.label), url = o.url && /^(https?|slack):\/\//.test(o.url) ? o.url : "";
+  return `<div class="origin">${I("external", 12)}<span>via ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${what}</a>` : what}</span></div>`;
 }
 /* A request as written: plain text, its code as code (fenced and `inline`), ![](path) as the image. */
 function reqHtml(text) {

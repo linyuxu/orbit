@@ -220,7 +220,7 @@ while it runs and the harness steers (Claude Code), it steers it; otherwise a ne
 ## 6. Session state and results
 
 Following the desk's event stream (`/api/events`; another machine's session's cards arrive there too, as `name~sid`):
-- **The session's state** (`state_snapshot()`): every card of the bound session, whoever made it (typed, a plugin, a
+- **The session's state** (`state_snapshot()`): every card of the bound session, whoever made it (typed, a webhook, a
   follow-up), updates one short factual block sent as `session.thinking.append {delegation_id: null}` (the guide's
   "background context update"), under ~150 tokens: `Session state at 18:33:10: "IDE Dev" is working on request #250
   ("…") for 6 min 12 s, 14 steps so far; its latest words (1 min 40 s ago): "…". Queued after it: #251 ("…"). Last
@@ -383,7 +383,7 @@ Built: `orbit/services/live/` (`session.py` the call, `ws.py` the websocket clie
   `transcript`, `delegation`, `request` (`ms_delegation_to_card`, how), `sent`, `event` (acks, standby), `result`,
   `close` / `close_done` / `ended` (reason, usage, replayed, attaches). Transcripts are in it (local); the key and
   audio never. End of speech → first audio and barge-in → silence need the audio and are not measured.
-- **⌘⇧V** is in `plugins.RESERVED_SHORTCUTS` and ⌘/. The app's Edit menu has no Paste and Match Style, so nothing
+- **⌘⇧V** is in ⌘/. The app's Edit menu has no Paste and Match Style, so nothing
   else holds it.
 - **The phone** (`web/m/m-voice.js`, phase 2's phone part). The call itself is `web/src/voice-core.js`, shared with
   the desktop's `voice.js`: state, phases, captions, `/api/live/start · stop`, the data channel, the sound level, the

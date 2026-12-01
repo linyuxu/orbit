@@ -1,7 +1,6 @@
 """Orbit's own API keys (Settings → Voice): OpenAI API keys, for GPT Live voice.
 
-Kept like a plugin's secrets: <state>/secrets/_orbit.json, 0600 in a 0700 folder (a plugin's name cannot start with
-"_", so it never meets a plugin's file). Set and read on this machine only; the page learns each key's name, its
+Kept in <state>/secrets/_orbit.json, 0600 in a 0700 folder. Set and read on this machine only; the page learns each key's name, its
 last four characters and how it last did, never the key. Sent only to the provider it is for.
 
 Several keys per provider, each with a name, in the order they are tried: a call that one is refused (a bad key, no

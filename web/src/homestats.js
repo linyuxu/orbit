@@ -7,7 +7,7 @@
    reference palette, validated for colour-vision deficiency, light and dark (stats.css --cat-*, --seq-*). The phone's
    group page shows This week and Activity too (m-list.js): what differs is passed in or looked up (hsOn). */
 const HS = { data: new Map(), tip: null };  // gid → {at, d, err, loading}
-const HS_SRC = { you: "You", voice: "Voice", agents: "Other agents", schedule: "Schedules", plugin: "Plugins", auto: "Agent's own" };
+const HS_SRC = { you: "You", voice: "Voice", agents: "Other agents", schedule: "Schedules", external: "Elsewhere", auto: "Agent's own" };
 const HS_DAYS = 84, HS_FRESH_MS = 60000, HS_BARS = 14, HS_TOP = 5;
 const hsOnPhone = () => typeof openHome !== "function";
 const hsOpenAttr = () => hsOnPhone() ? "data-open" : "data-hopen";  // (how a session opens on a click, on each)

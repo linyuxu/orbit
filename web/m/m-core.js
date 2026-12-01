@@ -20,7 +20,7 @@ const S = {
   sessions: new Map(),          // every open session, in the server's order (also read by markdown.js for @@ links)
   groups: [],                   // [{id, name, parent?}]: a tree, in the user's order (orbit/desk/groups.py)
   machines: [],                 // other machines: [{name, ok, error}]
-  harnesses: [],                // /api/harnesses (brands.js reads it for a plugin harness's icon)
+  harnesses: [],                // /api/harnesses (brands.js reads its labels)
   cards: new Map(),             // sid → [card] for the sessions opened here
   active: new Map(),            // sid → its running card (from the live events: the list's "Working: …")
   current: null,                // the conversation on screen (null: the Sessions list)

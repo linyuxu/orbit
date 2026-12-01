@@ -3,7 +3,7 @@
 The user asks an agent ("send 'restart now' to trainer"); the agent relays those words. The receiving session gets
 the words alone (no "(from session …)" line), and its card says where they came from, outside the text:
 origin {"kind": "user-relay", "from": {...}, "proof": {...}}. Only this module writes that origin: the API's
-generic origin (handler._origin: label, url, data, plugin) can never carry a "kind".
+generic origin (handler._origin: label, url, data) can never carry a "kind".
 
 What is checked: the words must be the user's own, found in what this server itself holds:
   voice  a voice call's request, from the user's transcript as GPT Live sent it to this server (Live.heard): no API

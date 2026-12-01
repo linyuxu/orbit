@@ -3,7 +3,7 @@
    The title bar's toggle switches the conversation for the session's side panel: the same tabs every screen shows,
    kept by the server like the conversation (orbit/desk/sides.py; GET/POST /api/sessions/<id>/side, "side" events).
    Chips pick the one shown (on every screen), × closes one. Drawn here: an agent's page (sandboxed, live), a file
-   (Markdown drawn, code, an image); ± Review, another session, a plugin's view and the like say what they are, the
+   (Markdown drawn, code, an image); ± Review, another session and the like say what they are, the
    session one opens it. Another machine's session's panel comes through this server (its pages too). Which of the
    two this screen shows, conversation or Side, is this screen's own. */
 const SIDE = { mode: new Map(), st: new Map(), shown: "" };
@@ -47,7 +47,7 @@ function sideOpened(sid) {
   loadSide(sid);
 }
 
-const SIDE_WHAT = { review: "± Review", session: "Session", schedules: "Schedules", calendar: "Calendar", pview: "View" };
+const SIDE_WHAT = { review: "± Review", session: "Session", schedules: "Schedules", calendar: "Calendar" };
 function sideLabel(x) {
   if (x.kind === "web") return x.title || "Page";
   if (x.kind === "file") return basename(x.path || "") || "File";

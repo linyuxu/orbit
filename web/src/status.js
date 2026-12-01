@@ -88,7 +88,6 @@ const heat = u => u >= 90 ? "hot" : u >= 75 ? "warm" : "";
 const ubar = u => `<span class="ubar ${heat(u)}"><i style="width:${Math.min(100, Math.max(0, u))}%"></i></span>`;
 function renderUsage() {  // every harness, always, in a steady order (the session's own one a shade darker); the popover has the details
   const b = $("#sb-usage"); if (!b) return;
-  // (a plugin's agent may add a quota line, plugin API 1.3: "8 USD left", after its meter or alone)
   const s = cur(), hs = (USAGE.harnesses || []).filter(h => (h.limits || []).length || h.quota);
   const v = voiceUse();
   b.hidden = !hs.length && !v;

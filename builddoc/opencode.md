@@ -113,7 +113,7 @@ tests): SQLite, tables `session`, `message`, `part`, ids in columns and the rest
   `finished`, cancelled / error from the message's error; a `task` step gets its child session's steps and report;
   a compaction (a user message with a `compaction` part) counts, its summary is not an answer.
 - **Resume** (⌘O → Other sessions): `external_sessions` lists top-level sessions (no parent, not archived) with a
-  request, newest first, with OpenCode's title; the index asks it in the background, as for a plugin's harness.
+  request, newest first, with OpenCode's title; the index asks it in the background.
   Sessions linked to an Orbit session are not offered.
 - **Copy resume command**: `cd <folder> && opencode --session <id>`.
 

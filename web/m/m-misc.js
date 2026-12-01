@@ -1,6 +1,6 @@
 "use strict";
-/* ===================================================================== Misc: Calendar, Schedules, the plugins' views
-   The desktop's Misc panel: one row each, with what is next there (and under them each plugin's views: m-pviews.js). Calendar: today's and the coming days' meetings
+/* ===================================================================== Misc: Calendar, Schedules
+   The desktop's Misc panel: one row each, with what is next there. Calendar: today's and the coming days' meetings
    (the macOS Calendar, read-only, through the server), the meeting now or next marked; blocks (all-day, declined,
    your own…) behind "N blocks" per day; a meeting opens on its own page (people, invitation, Join). Schedules: each
    with its next run and a switch (on / off); a tap: Run now, the last run, Remove. Both follow the live events. */
@@ -22,7 +22,6 @@ function fmtNext(t) {
 const miscPages = () => Object.values(AREA.stacks).flat().filter(p => p.refresh && (p.tab === "misc" || p.misc));  // (Calendar, Schedules opened from a group too)
 function miscChanged() { for (const p of miscPages()) p.refresh(); }
 async function loadMisc() {
-  loadPluginUi();  // (m-pviews.js: the plugins' views, listed below)
   loadUsage();
   if (!PUSH.st) pushLoad();
   const [st, sc] = await Promise.all([api("GET", "/api/settings").catch(() => null), api("GET", "/api/schedules").catch(() => null)]);
@@ -59,12 +58,10 @@ function miscRootPage() {
       navRow({ attrs: `data-open="usage"`, icon: I("monitor", 18), name: "Usage", hint: usageHint() }) +
       navRow({ attrs: `data-open="push"`, icon: I("bell", 18), name: "Notifications", hint: pushHint() }) + `</div>` +
       `<div class="rows"><div class="mrow awake"><span class="aw-t"><span class="nm">Keep the screen on</span><span class="sub">While Orbit is open (always in a voice call); dark after a minute untouched</span></span>` +
-      `<button class="switch${keepAwake() ? " on" : ""}" data-awake role="switch" aria-checked="${keepAwake()}" aria-label="Keep the screen on"><span></span></button></div></div>` +
-      pluginRowsHtml();
+      `<button class="switch${keepAwake() ? " on" : ""}" data-awake role="switch" aria-checked="${keepAwake()}" aria-label="Keep the screen on"><span></span></button></div></div>`;
   };
   page.onShow = () => loadMisc();
   page.body.addEventListener("click", e => {
-    const pv = e.target.closest("[data-pview]"); if (pv) { openPluginView(+pv.dataset.pview); return; }
     if (e.target.closest("[data-awake]")) { LS.set("keepAwake", !keepAwake()); holdScreen(awakeWanted()); page.refresh(); return; }
     const r = e.target.closest("[data-open]"); if (!r) return;
     const o = r.dataset.open;
@@ -275,9 +272,9 @@ function schedulesPage() {
 }
 
 /* ===================================================================== Usage: how much of each harness's plan is used
-   The desktop status bar's "Used" (GET /api/usage: Claude's /usage, Codex's last turn's rate limits, a plugin agent's
-   own figures and quota). The Misc row shows each harness's first limit; its page every limit, when it resets, the
-   plan and a plugin's quota line, with Refresh (the server asks the harnesses again). */
+   The desktop status bar's "Used" (GET /api/usage: Claude's /usage, Codex's last turn's rate limits, agy's
+   quota windows). The Misc row shows each harness's first limit; its page every limit, when it resets, the
+   plan, with Refresh (the server asks the harnesses again). */
 const usageHeat = u => u >= 90 ? "hot" : u >= 75 ? "warm" : "";
 const usageShown = () => ((S.usage && S.usage.harnesses) || []).filter(h => (h.limits || []).length || h.quota);
 function resetsIn(at) {

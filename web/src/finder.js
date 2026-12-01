@@ -11,7 +11,7 @@ function boldTerms(text, terms) {
   return h;
 }
 /* A tab: `items()` (fetched once when it opens; each key filters them here) or `search(q)` (the server matches the
-   debounced query). `live(q, signal)` (a plugin source's search, 1.3): for 2+ characters, 150 ms after the last key,
+   debounced query). `live(q, signal)` (Notes: a search of the text): for 2+ characters, 150 ms after the last key,
    one request in flight (a newer query aborts the older, so a late answer is never shown); its items come below the
    tab's own, under "Search in <name>", without those already shown (by `dedup`). `watch(ev)`: an event that changes
    the tab (live.js), which then redraws with the query and the selection kept. */
@@ -106,7 +106,7 @@ function finder({ title, tabs, start = 0, opener, lead, hint }) {  // lead(q): i
   document.addEventListener("focusin", trap, true);
   openModal({
     kind: "finder", opener,
-    changed: ev => { if (tabs[t].watch && tabs[t].watch(ev)) load(true); },  // (live.js: a plugin source, the conversations)
+    changed: ev => { if (tabs[t].watch && tabs[t].watch(ev)) load(true); },  // (live.js: the conversations)
     restore: () => { if (prev && prev.focus && document.contains(prev)) prev.focus({ preventScroll: true }); },
     teardown: () => { stopLive(); document.removeEventListener("focusin", trap, true); back.remove(); box.remove(); clearTimeout(tipFinderTimer); hideTip(); },
     close: () => closeModal(),
@@ -247,56 +247,13 @@ function openFinder(start, { side = false, opener } = {}) {
     { name: "Notes", empty: S.vault ? "No notes yet: ⌘⇧D opens this week's." : "No vault: Settings → Notes.", items: () => noteItems(side), live: (t, signal) => noteSearch(t, signal, side) },
     { name: "History", empty: "Type to search every session's requests and answers, and the notes.", search: t => historyItems(t, side) },
     OTHER_TAB,
-    ...(PUI.palette || []).map(src => paletteTab(src, side)),
   ] });
 }
-/* A plugin's item source (1.3: [[ui.palette]]), a tab after Orbit's: its items are fetched when the tab opens and
-   filtered here (nothing runs per key); with `search`, the plugin's running service is asked too (finder: live). */
-function paletteTab(src, side = false) {
-  const qs = `plugin=${encodeURIComponent(src.plugin)}&source=${encodeURIComponent(src.id)}`;
-  return {
-    name: src.title, empty: `Nothing from ${src.plugin} yet.`,
-    items: async () => {
-      const x = (await api("GET", `/api/palette?${qs}`)).sources[0];
-      return x ? x.items.map(it => paletteItem(src, it, side)) : [];
-    },
-    live: src.search ? async (text, signal) => {
-      const r = await fetch(`/api/palette/search?${qs}&q=${encodeURIComponent(text)}`, { signal });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-      return (d.items || []).map(it => paletteItem(src, it, side));
-    } : null,
-    watch: ev => ev.t === "plugin-items" && ev.plugin === src.plugin && ev.source === src.id,
-  };
-}
-function paletteItem(src, it, side) {
-  const icon = [it.icon, src.icon].find(x => x && ICONS[x]) || "";
-  return { label: it.label, detail: it.detail || "", tag: it.tag || "", icon, key: it.time ? ago(it.time) : "",
-           match: [it.match, it.detail, it.tag].filter(Boolean).join(" "), ids: [it.key], dedup: it.key,
-           run: () => openPaletteItem(src, it, side) };
-}
-/* Choosing one: `tab` opens the plugin's tab of its kind and key, `action` runs its [cli] with {"source", "item"} on
-   stdin, `url` opens the item's url. */
-function openPaletteItem(src, it, side = false) {
-  if (it.open && (it.open.url || it.open.kind) && !openPaletteItem.inner) {  // (2.0) the item's own `open`
-    openPaletteItem.inner = true;
-    try { openPluginItem(src.plugin, src.id, it, { side }); } finally { openPaletteItem.inner = false; }
-    return;
-  }
-  if (src.open === "url") { if (it.url) openUrl(it.url); else toast(`${it.label}: no url`); return; }
-  if (src.open === "action") {
-    if (!PUI.local) { toast(`${src.title}: on ${src.plugin}'s own machine only`); return; }
-    runPluginAction({ plugin: src.plugin, title: src.title, args: src.args || [] }, { source: src.id, item: it }); return;
-  }
-  const kind = it.kind || src.kind || "", k = pluginKind(src.plugin, kind);
-  if (side && k) { openSide({ kind: "pview", path: pluginTabPath(src.plugin, kind, it.key), title: it.label }); return; }
-  openPluginTab(src.plugin, kind, it.key, { title: it.label });
-}
 /* Other sessions: everything that can be resumed and is not in the Sessions tab, newest first. Orbit's own closed
-   unnamed sessions (reopened), and Claude Code, Codex or a plugin agent's conversations that are no Orbit session
+   unnamed sessions (reopened), and Claude Code, Codex, agy or OpenCode conversations that are no Orbit session
    (started in a terminal, an IDE, anywhere; or an Orbit session's once it was deleted) on every machine: one becomes an
    Orbit session there that resumes it, its history as cards. One a process still runs is marked: both would write to
-   it. The server keeps an index of them (it never waits for a plugin agent's list): a typed query is matched there,
+   it. The server keeps an index of them (it never waits for a harness's list): a typed query is matched there,
    against all of them, with the same matcher; `external-sessions` (a list came in) redraws the tab. */
 const OTHER_TAB = { name: "Other sessions", empty: "Nothing else to resume: no closed session, no Claude Code or Codex conversation outside Orbit.",
   watch: ev => ev.t === "external-sessions", search: async text => {
@@ -352,7 +309,7 @@ function openRecent() {
       if (r.id.startsWith("f:")) {
         const p = r.id.slice(2);
         const open = (S.ftabs[r.g] || []).some(t => t.path === p) || fileTabs().some(t => t.path === p);
-        if (isView(p)) return { label: viewInfo(p).title, icon: viewInfo(p).icon, detail: isPluginTab(p) ? parsePluginTab(p).plugin : "Orbit", match: viewInfo(p).title,
+        if (isView(p)) return { label: viewInfo(p).title, icon: viewInfo(p).icon, detail: "Orbit", match: viewInfo(p).title,
                                 key: ago(r.t), tag: open ? "" : "closed", run: () => openFile(p, { pinned: true }) };
         const g = gname(r.g);
         return { label: isNote(p) ? noteTitle(p) : basename(p), ficon: p, detail: tilde(dirname(p)), match: `${p} ${g}`, key: ago(r.t),

@@ -465,9 +465,8 @@ function goBack() { closeSession(); history.replaceState(null, "", location.path
 $("#cback").addEventListener("click", goBack);
 
 /* ===================================================================== Quote (the desktop's ❝ Quote, editor.md §5)
-   Text selected in an answer, or in a plugin thread's message, shows a Quote pill under the selection (iOS puts its
-   own menu above it); a tap puts "> where" and the quoted lines at the end of that input (the session's, or the
-   thread's reply), with the cursor after them. The pill keeps the selection (pointerdown is not let through). */
+   Text selected in an answer shows a Quote pill under the selection (iOS puts its own menu above it); a tap puts
+   "> where" and the quoted lines at the end of the session's input, with the cursor after them. The pill keeps the selection (pointerdown is not let through). */
 const quoteBlock = q => `> ${q.ref}\n` + q.text.replace(/\s+$/, "").split("\n").map(l => "> " + l).join("\n") + "\n\n";
 const QUOTE = { q: null, el: null };
 function quoteSourceM() {
@@ -482,12 +481,6 @@ function quoteSourceM() {
   if (card && card.contains(f) && S.current && document.body.classList.contains("in-conv")) {
     const s = S.sessions.get(S.current);
     return { text, ref: `${s ? sessionTitle(s) : "session"} #${card.id.replace("card-", "")}`, into: null, range };
-  }
-  const msg = a.closest(".tmsg"), page = msg && typeof PV !== "undefined" && PV.threads.find(p => p.el.contains(msg));
-  if (page && page.el.contains(f) && page.t.ed) {
-    let m = msg; while (m && !m.querySelector(".tauthor .st") && !m.classList.contains("req")) m = m.previousElementSibling;  // (grouped: the author line above)
-    const who = msg.classList.contains("req") ? "me" : m && m.querySelector(".tauthor .st") ? m.querySelector(".tauthor .st").textContent.trim() : "";
-    return { text, ref: `${(page.t.data && page.t.data.title) || "thread"}${who ? " · " + who : ""}`, into: page, range };
   }
   return null;
 }
@@ -514,15 +507,9 @@ function placeQuote() {
 }
 function quoteInto(q) {
   const block = quoteBlock(q);
-  if (q.into) {  // a plugin thread: its reply
-    const ed = q.into.t.ed, v = ed.getDoc(), add = (v && !v.endsWith("\n") ? "\n\n" : "") + block;
-    ed.view.dispatch({ changes: { from: v.length, insert: add }, selection: { anchor: v.length + add.length }, userEvent: "input", scrollIntoView: true });
-    ed.focus();
-  } else {
-    const v = ta.value, add = (v && !v.endsWith("\n") ? "\n\n" : "") + block;
-    ta.insertAt(add, v.length);
-    inputEd.focus();
-  }
+  const v = ta.value, add = (v && !v.endsWith("\n") ? "\n\n" : "") + block;
+  ta.insertAt(add, v.length);
+  inputEd.focus();
   getSelection().removeAllRanges();
   QUOTE.el.classList.remove("show"); QUOTE.q = null;
   toast("Quoted: write your reply under it");

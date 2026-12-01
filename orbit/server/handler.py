@@ -106,18 +106,13 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
                 return False
         return True
 
-    # ------------------------------------------------------------------ plugins
-    def _calling_plugin(self) -> str:
-        """The plugin making this request (its ORBIT_PLUGIN_TOKEN in X-Orbit-Plugin-Token), or ''."""
-        from orbit import plugins
-        return plugins.TOKENS.get(self.headers.get("X-Orbit-Plugin-Token", ""), "") if not self.from_remote else ""
-
+    # ------------------------------------------------------------------ where a request came from
     def _origin(self, o: Any) -> dict | None:
-        """A request's origin as sent ({"label", "url"?, "data"?}), checked; the calling plugin's name added."""
+        """A request's origin as sent ({"label", "url"?, "data"?}: a webhook, a chat that sent it), checked."""
         if not isinstance(o, dict):
             return None
         if o.get("kind") == "agent":  # another session's request (orbit-agent send / steer): who, for Orbit; no label
-            f = o.get("from") if isinstance(o.get("from"), dict) else {}  # (a label would read as a plugin's on the card)
+            f = o.get("from") if isinstance(o.get("from"), dict) else {}  # (a label would read as a webhook's on the card)
             who = {k: str(f.get(k) or "")[:n] for k, n in (("sid", 80), ("name", 120), ("machine", 64))}
             return {"kind": "agent", "from": who} if who["sid"] or who["name"] else None
         out: dict[str, Any] = {"label": str(o.get("label") or "")[:80]}
@@ -129,267 +124,7 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             if len(data) > 8000:
                 raise ValueError("origin.data: 8000 characters of JSON at most")
             out["data"] = o["data"]
-        out["plugin"] = self._calling_plugin() or str(o.get("plugin") or "")[:40]
-        return out if out["label"] or out["plugin"] else None
-
-    def _plugin_action(self, name: str, action: str, b: dict) -> None:
-        from orbit import plugins
-        from orbit.services import plugin_services
-        if name not in plugins.LOADED:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        if action == "secret":  # set (or with value null, forget) one of its secrets; its services restart with it
-            v = b.get("value")
-            plugins.set_secret(name, str(b.get("key", "")), None if v is None else str(v))
-            plugin_services.restart(name)
-            return self._json({"ok": True, "plugins": plugins.public()})
-        if action == "restart":
-            return self._json({"services": plugin_services.restart(name, str(b.get("service") or ""))})
-        if action == "status":  # a status-bar item (text "" removes it): every page shows it at once
-            items = plugins.set_status(name, b)
-            self.desk.broadcast({"t": "plugin-status", "status": items})
-            return self._json({"status": items})
-        if action == "badge":  # a count on one of its left-panel tabs (API 1.1)
-            bs = plugins.set_badge(name, str(b.get("id") or ""), int(b.get("count") or 0), str(b.get("level") or "info"))
-            self.desk.broadcast({"t": "plugin-badges", "badges": bs})
-            return self._json({"badges": bs})
-        if action == "open-tab":  # open (or select) one of its main tabs in this machine's pages
-            kind, key = str(b.get("kind") or ""), str(b.get("key") or "")
-            plugins.tab_kind(name, kind)
-            if not key or len(key) > 300:
-                raise ValueError("key: 1–300 characters")
-            self.desk.broadcast({"t": "plugin-open-tab", "plugin": name, "kind": kind, "key": key,
-                                 "title": str(b.get("title") or "")[:80], "focus": bool(b.get("focus", True))})
-            return self._json({"ok": True})
-        if action == "notify":  # the bell list of every page, and a macOS notification; a click opens its tab
-            o = b.get("open") if isinstance(b.get("open"), dict) else None
-            if o:
-                plugins.tab_kind(name, str(o.get("kind") or ""))
-            note = {"plugin": name, "title": str(b.get("title") or name)[:120], "body": str(b.get("body") or "")[:400],
-                    "time": time.time(), **({"open": {"kind": str(o["kind"]), "key": str(o.get("key") or ""),
-                                                      "title": str(o.get("title") or "")[:80]}} if o else {})}
-            self.desk.broadcast({"t": "plugin-notify", "note": note})
-            from orbit.desk.meetings import macos_notify
-            macos_notify(note["title"], note["body"])
-            return self._json({"ok": True})
-        args = b.get("args") or []
-        if not isinstance(args, list):
-            return self._json({"error": "args: a list"}, 400)
-        return self._json(plugins.run_cli(name, [str(a) for a in args], str(b.get("stdin") or ""),
-                                          str(b.get("session") or "")))
-
-    def _items(self, name: str, source: str, b: dict, whole: bool) -> None:
-        """(1.3) PUT (the whole list) or POST (upsert, remove) a plugin's item source: only that plugin, by its token."""
-        from orbit import plugins
-        from orbit.services import plugin_items
-        if self.from_remote:
-            return self._json({"error": "only on the server's own machine"}, 403)
-        if name not in plugins.LOADED:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        if self._calling_plugin() != name:
-            return self._json({"error": f"only {name} writes its items: send its X-Orbit-Plugin-Token "
-                                        "($ORBIT_PLUGIN_TOKEN)"}, 403)
-        try:
-            if whole:
-                return self._json(plugin_items.put(name, source, b.get("items")))
-            return self._json(plugin_items.change(name, source, b.get("upsert"), b.get("remove")))
-        except ValueError as e:
-            return self._json({"error": str(e)}, 400)
-
-    def _palette_search(self, qs: dict) -> None:
-        """(1.3) GET /api/palette/search?plugin=&source=&q=: {"items"} from the plugin's service, or an error with
-        {"items": []} (503 down, 504 too slow, 502 a bad answer)."""
-        from orbit.services import plugin_items
-        q = qs.get("q", "").strip()
-        if len(q) < 2:
-            return self._json({"items": []})
-        try:
-            return self._json({"items": plugin_items.search(qs.get("plugin", ""), qs.get("source", ""), q[:200])})
-        except KeyError:
-            return self._json({"error": f"no plugin {qs.get('plugin', '')} (loaded)", "items": []}, 404)
-        except ValueError as e:
-            return self._json({"error": str(e), "items": []}, 404)
-        except plugin_items.SearchError as e:
-            return self._json({"error": str(e), "items": []}, e.code)
-
-    def _people(self, names: Any) -> None:
-        """/api/people (plugin API 1.2): who these names are, from the plugins' [people]; this machine only."""
-        from orbit import plugins
-        if self.from_remote:  # (it runs the plugins' commands)
-            return self._json({"error": "only on the server's own machine"}, 403)
-        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            return self._json({"error": "names: a list of strings"}, 400)
-        return self._json({"people": plugins.people(names)})
-
-    # ------------------------------------------------------------------ native views (plugin API 2.0)
-    VIEW_RE = r"/api/plugins/([a-z0-9_-]+)/(threads|docs)/(?:([a-z0-9_-]+)/)?([^/]+)"
-
-    def _view_route(self, p: str) -> tuple[str, str, str, str] | None:
-        """(plugin, "threads" | "docs", kind, key) of …/threads/KIND/KEY or …/docs/ID (the key URL-encoded: a / as
-        %2F), else None."""
-        from urllib.parse import unquote
-        m = re.fullmatch(self.VIEW_RE, p)
-        if not m or (m.group(2) == "threads") != bool(m.group(3)):
-            return None
-        return m.group(1), m.group(2), m.group(3) or "", unquote(m.group(4))
-
-    def _push_view(self, route: tuple[str, str, str, str], whole: bool) -> None:
-        """PUT (the whole thread or doc) or PATCH (a thread's changes): only that plugin, by its token; its declared
-        kinds only; a body of plugin_views.BODY_MAX at most."""
-        from orbit import plugins
-        from orbit.services import plugin_views
-        name, what, kind, key = route
-        if self.from_remote:
-            return self._json({"error": "only on the server's own machine"}, 403)
-        if name not in plugins.LOADED:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        if self._calling_plugin() != name:
-            return self._json({"error": f"only {name} writes its {what}: send its X-Orbit-Plugin-Token "
-                                        "($ORBIT_PLUGIN_TOKEN)"}, 403)
-        b = self._body(plugin_views.BODY_MAX)
-        if b is None:
-            return
-        try:
-            if what == "docs":
-                if not whole:
-                    return self._json({"error": "a doc is PUT whole"}, 405)
-                return self._json(plugin_views.put_doc(name, key, b))
-            return self._json(plugin_views.put_thread(name, kind, key, b) if whole else
-                              plugin_views.patch_thread(name, kind, key, b))
-        except plugin_views.Stale as e:
-            return self._json({"error": str(e)}, 409)
-        except ValueError as e:
-            return self._json({"error": str(e)}, 400)
-
-    def _get_view(self, route: tuple[str, str, str, str], qs: dict) -> None:
-        """GET a thread or a doc (from the store at once; asked for in the background), or ?before=ID: older
-        messages, through the service."""
-        from orbit.services import plugin_views
-        name, what, kind, key = route
-        try:
-            if what == "docs":
-                return self._json(plugin_views.get_doc(name, key, fresh=qs.get("fresh") == "1"))
-            if qs.get("before"):
-                try:
-                    return self._json(plugin_views.older(name, kind, key, qs["before"][:300]))
-                except ValueError as e:
-                    if "declares no" in str(e):
-                        raise
-                    return self._json({"error": str(e), "messages": [], "more": False}, 502)
-            return self._json(plugin_views.get_thread(name, kind, key, fresh=qs.get("fresh") == "1"))
-        except KeyError:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        except ValueError as e:
-            return self._json({"error": str(e)}, 404)
-
-    def _svc(self, name: str, raw: str, query: str) -> None:
-        """GET / HEAD /api/plugins/NAME/svc/PATH: a file of the plugin's service (a Slack picture it can fetch with
-        its login), served as inert content only (builddoc/plugin-views.md §8.1-8.2): http.client to 127.0.0.1, only
-        under its declared `files` prefix, never /orbit/, no redirect followed, only Range forwarded, PROXY_MAX bytes
-        in PROXY_TIMEOUT s, PROXY_AT_ONCE at once per plugin."""
-        import http.client
-        import socket
-        from orbit.services import plugin_views as pv
-        head_only = self.command == "HEAD"
-        try:
-            port, token, path, sem = pv.proxy_target(name, raw, query)
-        except KeyError:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        except pv.ProxyError as e:
-            return self._json({"error": str(e)}, e.code)
-        deadline = time.time() + pv.PROXY_TIMEOUT
-        if not sem.acquire(timeout=pv.PROXY_TIMEOUT):
-            return self._json({"error": f"{name}: {pv.PROXY_AT_ONCE} files on their way already"}, 503)
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=pv.PROXY_TIMEOUT)
-        sent = False
-        try:
-            hdrs = {"X-Orbit-Proxy": "1", "X-Orbit-Plugin-Token": token, "Accept-Encoding": "identity"}
-            rng = self.headers.get("Range") or ""
-            if rng and len(rng) < 200 and re.fullmatch(r"bytes=[0-9, -]+", rng):
-                hdrs["Range"] = rng
-            conn.request(self.command, path, headers=hdrs)
-            sock = conn.sock  # (the answer reads from it; the connection lets go of it once it says close)
-            r = conn.getresponse()
-            if 300 <= r.status < 400:
-                return self._json({"error": f"{name}'s service answered a redirect ({r.status}): not followed"}, 502)
-            if r.status not in (200, 206):
-                return self._json({"error": f"{name}'s service answered {r.status}"}, r.status if r.status < 500 else 502)
-            length = r.getheader("Content-Length")
-            n = int(length) if length and length.isdigit() else None
-            if n is not None and n > pv.PROXY_MAX:
-                return self._json({"error": f"larger than {pv.PROXY_MAX // 1024 // 1024} MB"}, 502)
-            body = b""
-            if not head_only:  # the first bytes say what it is; without a length, all of it (up to the cap)
-                while (n is None or len(body) < min(n, pv.SNIFF)) and time.time() < deadline:
-                    sock.settimeout(max(0.05, deadline - time.time()))
-                    chunk = r.read1(65536) if n is None or len(body) < pv.SNIFF else b""
-                    if not chunk:
-                        break
-                    body += chunk
-                    if len(body) > pv.PROXY_MAX:
-                        return self._json({"error": f"larger than {pv.PROXY_MAX // 1024 // 1024} MB"}, 502)
-                if time.time() >= deadline:
-                    return self._json({"error": f"{name}'s service: not within {pv.PROXY_TIMEOUT:g} s"}, 504)
-            ctype, attach = pv.inert_type(None if head_only else body[:pv.SNIFF], r.getheader("Content-Type") or "")
-            self.send_response(r.status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'"
-                             if ctype == "image/svg+xml" else "sandbox")
-            if attach:
-                fname = re.sub(r"[^\w.-]+", "_", raw.rstrip("/").split("/")[-1])[:100] or "file"
-                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
-            total = n if n is not None else len(body)
-            self.send_header("Content-Length", str(total))
-            for h in ("ETag", "Cache-Control") + (("Content-Range",) if r.status == 206 else ()):
-                v = r.getheader(h)
-                if v and "\n" not in v and "\r" not in v:
-                    self.send_header(h, v)
-            self.end_headers()
-            sent = True
-            if head_only:
-                return
-            self.wfile.write(body)
-            got = len(body)
-            while n is not None and got < n:
-                if time.time() >= deadline:
-                    raise TimeoutError
-                sock.settimeout(max(0.05, deadline - time.time()))
-                chunk = r.read1(min(65536, n - got))
-                if not chunk:
-                    break
-                got += len(chunk)
-                self.wfile.write(chunk)
-        except (OSError, http.client.HTTPException, socket.timeout) as e:
-            if not sent:
-                late = isinstance(e, (TimeoutError, socket.timeout))
-                return self._json({"error": f"{name}'s service: " + (f"not within {pv.PROXY_TIMEOUT:g} s" if late else
-                                                                      str(e) or "no answer")}, 504 if late else 502)
-            self.close_connection = True  # (cut off: the client sees it short)
-        finally:
-            conn.close()
-            sem.release()
-
-    def _view_action(self, route: tuple[str, str, str, str], action: str, b: dict) -> None:
-        """POST …/threads/KIND/KEY/send {markdown, files, client_id} or …/discard {client_id}: a reply from the page,
-        this machine's or another's (the phone: token-checked by _guard, so the user). Another machine's files are
-        only its uploads (it has no other path here); the plugin's own actions stay this machine's."""
-        from orbit.services import plugin_views
-        name, _, kind, key = route
-        if self.from_remote and action == "send":
-            up = (Path(self.desk.state_dir) / "uploads").resolve()
-            for f in b.get("files") or []:
-                p = f.get("path") if isinstance(f, dict) else None
-                if not isinstance(p, str) or up not in Path(p).resolve().parents:
-                    return self._json({"error": "files: another machine sends only what it uploaded (/api/upload)"}, 400)
-        try:
-            if action == "send":
-                return self._json(plugin_views.send(name, kind, key, b.get("markdown"), b.get("files") or [],
-                                                    b.get("client_id")))
-            return self._json(plugin_views.discard(name, kind, key, b.get("client_id")))
-        except KeyError:
-            return self._json({"error": f"no plugin {name} (loaded)"}, 404)
-        except ValueError as e:
-            return self._json({"error": str(e)}, 400)
+        return out if out["label"] else None
 
     # ------------------------------------------------------------------ helpers
     def _relay(self, b: dict) -> None:
@@ -738,19 +473,6 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if not str(target).startswith(str(base) + os.sep):
                 return self._json({"error": "not found"}, 404)
             return self._file(target, cache=m.group(1) == "vendor")
-        m = re.fullmatch(r"/plugins/([a-z0-9_-]+)/(ui/[\w./-]+)", p)
-        if m:  # a plugin harness's icon (its ui/ folder): the only file of a plugin served (2.0: no plugin pages)
-            from orbit import plugins
-            f = plugins.harness_icon(m.group(1), m.group(2))
-            return self._file(f, cache=False, headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy":
-                                                       "sandbox; default-src 'none'; style-src 'unsafe-inline'"}) \
-                if f else self._json({"error": "not found"}, 404)
-        m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/svc(/.*)", p)
-        if m:  # (2.0) a file of the plugin's service, inert
-            return self._svc(m.group(1), m.group(2), u.query)
-        route = self._view_route(p)
-        if route:  # (2.0) a thread or a doc a plugin keeps
-            return self._get_view(route, {k: v[0] for k, v in parse_qs(u.query).items()})
         m = re.fullmatch(r"/show/(\w+)", p)
         if m:
             target = self.desk.show_path(m.group(1))
@@ -795,8 +517,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             from orbit.services import push
             return self._json(push.of(self.desk).status())
         if p == "/api/version":
-            from orbit import API_VERSION, __version__
-            return self._json({"version": __version__, "api": f"{API_VERSION[0]}.{API_VERSION[1]}"})
+            from orbit import __version__
+            return self._json({"version": __version__})
         if p == "/api/settings":
             return self._json(self.desk.settings)
         if p == "/api/keys":  # Orbit's own API keys: whether each is set and its last four characters (this machine only)
@@ -846,34 +568,6 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if self.from_remote:
                 return self._json({"error": "only on the server's own machine"}, 403)
             return self._json(self.desk.harness_status())
-        if p == "/api/plugins":  # the plugins found, loaded or not (Settings → Plugins, `orbit plugin list`)
-            from orbit import plugins
-            from orbit import API_VERSION
-            return self._json({"api": f"{API_VERSION[0]}.{API_VERSION[1]}", "plugins": plugins.public(),
-                               "local": not self.from_remote})
-        if p == "/api/plugin-ui":  # what the plugins add to the page: status items, side-pane pages, actions
-            from orbit import plugins
-            return self._json({**plugins.ui(), "local": not self.from_remote})
-        if p == "/api/people":  # ?names=A,B (or names= repeated): who they are, from the plugins (1.2)
-            return self._people([n for v in parse_qs(u.query).get("names", []) for n in v.split(",")])
-        if p == "/api/palette":  # (1.3) the plugins' item sources with their items (⌘O); ?plugin=&source=: one
-            from orbit.services import plugin_items
-            qs = {k: v[0] for k, v in parse_qs(u.query).items()}
-            return self._json({"sources": plugin_items.palette(qs.get("plugin", ""), qs.get("source", ""),
-                                                               fresh=qs.get("fresh") == "1"),
-                               "local": not self.from_remote})
-        if p == "/api/palette/search":  # (1.3) ?plugin=&source=&q=: a live search, answered by the plugin's service
-            return self._palette_search({k: v[0] for k, v in parse_qs(u.query).items()})
-        m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/log", p)
-        if m:  # a service's log (the end of it)
-            if self.from_remote:
-                return self._json({"error": "only on the server's own machine"}, 403)
-            from orbit.services import plugin_services
-            qs = {k: v[0] for k, v in parse_qs(u.query).items()}
-            svcs = [s for s in plugin_services.of(m.group(1)) if s.id == qs.get("service", s.id)]
-            if not svcs:
-                return self._json({"error": "no such service"}, 404)
-            return self._json({"service": svcs[0].id, "log": svcs[0].tail(max(1, min(2000, int(qs.get("lines", "200")))))})
         m = re.fullmatch(r"/api/sessions/([\w-]+)/cards/(\d+(?:\.\d+)?)", p)
         if m:  # one card; ?wait=S: once it is final (following a paused request to its continuation), or after S s;
             # ?exact=1: that card as it is now, whatever its id (a client that missed a card patch)
@@ -1104,32 +798,18 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
     def do_PUT(self):
         if not self._guard(write=True):
             return
-        p = urlparse(self.path).path
-        m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/items/([a-z0-9_-]+)", p)
-        if m:  # (1.3) one of its item sources, the whole list: {"items": [...]}
-            return self._items(m.group(1), m.group(2), self._body(), whole=True)
-        route = self._view_route(p)
-        if route:  # (2.0) a thread or a doc, whole
-            return self._push_view(route, whole=True)
         self._json({"error": "not found"}, 404)
 
     # ------------------------------------------------------------------ PATCH
     def do_PATCH(self):
         if not self._guard(write=True):
             return
-        route = self._view_route(urlparse(self.path).path)
-        if route:  # (2.0) a thread's changes: {"append", "update", "remove", "title", …}
-            return self._push_view(route, whole=False)
         self._json({"error": "not found"}, 404)
 
     # ------------------------------------------------------------------ HEAD
     def do_HEAD(self):
         if not self._guard(write=False):
             return
-        u = urlparse(self.path)
-        m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/svc(/.*)", u.path)
-        if m:  # (2.0) the svc: proxy answers HEAD too
-            return self._svc(m.group(1), m.group(2), u.query)
         self.send_response(405)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1143,12 +823,6 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         m = re.fullmatch(r"/api/remote/([a-z0-9_-]+)(/.*)", p)
         if m:
             return self._proxy(m.group(1), m.group(2), u.query, method="POST")
-        if re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/svc(/.*)", p):  # (the proxy is not a gateway: GET and HEAD only)
-            return self._json({"error": "the svc: proxy takes GET and HEAD only"}, 405)
-        m = re.fullmatch(r"(/api/plugins/[a-z0-9_-]+/threads/[a-z0-9_-]+/[^/]+)/(send|discard)", p)
-        route = self._view_route(m.group(1)) if m else None
-        if route:  # (2.0) a reply typed in a native thread (any page with the token: the phone's too)
-            return self._view_action(route, m.group(2), self._body())
         if self._watch_post(p):  # the watch's voice call (server/watch.py): its audio is a raw body, not JSON
             return
         if p == "/api/files/unpack":  # a tar (another server's file or folder) into a folder here: a raw body, not JSON
@@ -1449,11 +1123,6 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json({"ok": True})
             if p == "/api/calendar/note":  # {event, create?}: a meeting's note (where the meeting_notes setting says)
                 return self._json(self.desk.meeting_note(b.get("event") or {}, bool(b.get("create"))))
-            if p == "/api/calendar/related":  # {event}: what the plugins' [meeting] related say (API 2.1)
-                from orbit import plugins
-                if self.from_remote:  # (it runs the plugins' commands)
-                    return self._json({"items": [], "local": False})
-                return self._json({"items": plugins.meeting_related(b.get("event") or {}), "local": True})
             if p == "/api/calendar/prep":  # a Fleet helper prepares the user for a meeting, into its note
                 return self._json(self.desk.meeting_prep(b.get("event") or {}, str(b.get("path", ""))))
             if p == "/api/attach-session" and b.get("machine"):  # another machine's conversation: resumed there
@@ -1567,16 +1236,6 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 else:
                     self.desk.group_delete(gid)
                 return self._json({"ok": True})
-            if p == "/api/people":  # {"names": [...]}: who they are, from the plugins (1.2)
-                return self._people(b.get("names"))
-            m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/items/([a-z0-9_-]+)", p)
-            if m:  # (1.3) changes to one of its item sources: {"upsert": [...], "remove": [keys]}
-                return self._items(m.group(1), m.group(2), b, whole=False)
-            m = re.fullmatch(r"/api/plugins/([a-z0-9_-]+)/(secret|restart|run|status|badge|open-tab|notify)", p)
-            if m:  # a plugin's secrets, services and command: this machine only
-                if self.from_remote:
-                    return self._json({"error": "only on the server's own machine"}, 403)
-                return self._plugin_action(m.group(1), m.group(2), b)
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)

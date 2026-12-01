@@ -166,7 +166,7 @@ function revealFile(path) {
 /* ===================================================================== left panel: Sessions · Files · Notes · Misc */
 const plist = $("#plist");
 const PTABS = [["sessions", "Groups", 10], ["files", "Files", 20], ["notes", "Notes", 30], ["misc", "Misc", 40]];
-const ptabs = () => [...PTABS, ...PUI.sidebars.map(x => [`p:${x.plugin}:${x.id}`, x.title, x.order])].sort((a, b) => a[2] - b[2]);
+const ptabs = () => PTABS;
 const panelFocused = () => !EMBED && !$("#left").hidden && $("#left").contains(document.activeElement);
 function applyLeft() {
   if (EMBED) return;
@@ -178,9 +178,8 @@ function applyLeft() {
   renderLeft();
 }
 const treeTab = (tab = S.left.tab) => tab === "files" || tab === "notes";
-/* A plugin's left tab that is a list (an item source, plugin API 2.0): drawn here like the Sessions list. */
-const plistTab = (tab = S.left.tab) => { const sb = tab.startsWith("p:") && pluginSidebar(tab); return sb && sb.view === "list" ? sb : null; };
 function clampLeft(w) { const vw = innerWidth / S.zoom; return Math.round(Math.max(Math.min(120, vw * 0.05), Math.min(w, vw * 0.95 - 120))); }
+function focusPanel() { plist.focus(); }
 function toggleLeft() {  // three states: hidden → show + focus; shown, not focused → focus; focused → hide
   if (!S.left.shown) { S.left.shown = true; applyLeft(); focusPanel(); }
   else if (!panelFocused()) focusPanel();
@@ -200,12 +199,9 @@ function panelTab(d) {
   if (had) focusPanel();
 }
 function setPanelTab(tab) {
-  if (tab !== S.left.tab) S.left.prev = S.left.tab;  // (a plugin tab's shortcut goes back to it)
   const same = tab === S.left.tab;  // (the tab in front clicked again: its cursor stays)
   S.left.tab = tab; S.filter = ""; if (!same) S.pcursor = null; saveUi();
   if (tab === "misc") loadCalToday();
-  else if (plistTab(tab)) loadPluginList(plistTab(tab).plugin, plistTab(tab).source);
-  else if (tab.startsWith("p:")) { /* a plugin's doc: it keeps itself */ }
   else if (tab !== "sessions") {  // (the file where the keyboard is: a side tab's too)
     refreshTree(panelRoot());
     const f = focusCtx().path;
@@ -293,22 +289,16 @@ function renderLeft() {
   if (PRESS.on) { PRESS.later = true; $("#left").classList.toggle("kb", panelFocused()); return; }
   PRESS.later = false;
   $("#left").classList.toggle("kb", panelFocused());
+  if (!PTABS.some(t => t[0] === S.left.tab)) S.left.tab = "sessions";  // (a tab this Orbit no longer has)
   const tab = S.left.tab;
-  $("#ptabs").innerHTML = ptabs().map(([id, label]) => {  // a plugin's tab: its icon when it has one (the title on hover)
-    const sb = id.startsWith("p:") && pluginSidebar(id), ic = sb && sb.icon && ICONS[sb.icon];
-    return `<button class="ptab${tab === id ? " cur" : ""}${ic ? " picon" : ""}" data-ptab="${esc(id)}" title="${esc(label)}${sb ? " · " + esc(sb.plugin) + (sb.shortcut && PLUGIN_KEYS.has(shortcutCombo(sb.shortcut)) ? " · " + shortcutLabel(sb.shortcut) : "") : ""} (⌘⇧[ ⌘⇧] switch)">${ic ? I(sb.icon, 14) : esc(label)}${sb ? ptabBadge(id) : ""}</button>`;
-  }).join("");
-  const plt = plistTab(tab), ptab = tab.startsWith("p:") && !plt;  // (a list: the panel's own rows; a doc: #pside)
-  $("#left .pfrow").hidden = ptab; plist.hidden = ptab; $("#pside").hidden = !ptab;
-  if (ptab) { $("#pmach").hidden = true; $("#ppeek").hidden = true; return showPluginSidebar(tab); }
-  $("#followbtn").hidden = $("#paddbtn").hidden = !!plt;
+  $("#ptabs").innerHTML = ptabs().map(([id, label]) =>
+    `<button class="ptab${tab === id ? " cur" : ""}" data-ptab="${esc(id)}" title="${esc(label)} (⌘⇧[ ⌘⇧] switch)">${esc(label)}</button>`).join("");
   $("#followbtn").innerHTML = I("crosshair", 14);
   $("#followbtn").classList.toggle("on", S.follow);
   $("#paddbtn").innerHTML = I("plus", 14);
   $("#paddbtn").title = tab === "files" ? "New file" : tab === "notes" ? "New note" : tab === "misc" ? "New schedule" : "New session (⌘N)";
-  const ph = { sessions: "Filter groups", files: "Filter files", notes: "Filter notes", misc: "Filter schedules" }[tab] || `Filter ${plt.title}`;
-  $("#pfbox").title = { sessions: "Type to filter sessions and tabs (fuzzy: name, folder, group)", files: "Type to filter files (fuzzy path)", notes: "Type to filter notes (fuzzy)", misc: "Type to filter schedules and meetings" }[tab]
-    || `Type to filter ${plt.title} (fuzzy: what it says, then its details)`;
+  const ph = { sessions: "Filter groups", files: "Filter files", notes: "Filter notes", misc: "Filter schedules" }[tab];
+  $("#pfbox").title = { sessions: "Type to filter sessions and tabs (fuzzy: name, folder, group)", files: "Type to filter files (fuzzy path)", notes: "Type to filter notes (fuzzy)", misc: "Type to filter schedules and meetings" }[tab];
   $("#pfbox").classList.toggle("has", !!S.filter);
   const fp = filterPos();
   if (touchFilter()) {  // a touch screen: a text field (no keys to type into the list; the on-screen keyboard needs a field)
@@ -322,7 +312,6 @@ function renderLeft() {
   renderMachineFilter();
   if (tab === "files" || tab === "notes") return renderFilesPanel();
   if (tab === "misc") return renderMiscPanel();
-  if (plt) return renderPluginList(plt);
   PROWS = sessionRows();
   if (!PROWS.some(r => r.k === S.pcursor)) {
     const here = PROWS.find(r => r.kind === "session" && r.sid === S.current && r.gid === S.group);
@@ -359,19 +348,6 @@ function renderLeft() {
       `${sessionMark(s)}<span class="nm">${esc(sessionTitle(s))}</span>` +
       `${machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span>${stopped ? `<button class="rsm" data-resume="${esc(s.id)}" title="Start its agent again">Resume</button>` : ""}</div>`;
   }).join("");
-  revealCursor();
-  renderPeek();
-}
-function renderPluginList(sb) {
-  PROWS = pluginListRows(sb.plugin, sb.source, S.filter);
-  if (!PROWS.some(r => r.k === S.pcursor)) S.pcursor = (PROWS.find(r => r.kind === "pitem") || PROWS[0] || {}).k || null;
-  if (!PROWS.length) {
-    hideTip();
-    plist.innerHTML = `<div class="pempty">${S.filter ? `Nothing matches “${esc(S.filter)}”.` : pluginListItems(sb.plugin, sb.source) ? `Nothing from ${esc(sb.plugin)} yet.` : "Loading…"}</div>`;
-    renderPeek();
-    return;
-  }
-  plist.innerHTML = PROWS.map(r => pluginRowHtml(r, r.k === S.pcursor ? " kc" : "")).join("");
   revealCursor();
   renderPeek();
 }
@@ -717,13 +693,6 @@ function recenter(box, el) {  // ⌃L: middle, then top, then bottom (a press af
 function openRow(r, { focus = true, pinned = false } = {}) {
   if (!r) return;
   if (S.left.tab === "misc") return openMiscRow(r);
-  if (plistTab()) {  // a plugin's list: its item opens (usually a native thread tab)
-    if (r.kind !== "pitem") return;
-    const sb = plistTab();
-    fromList = true;
-    try { openPluginItem(sb.plugin, sb.source, r.it); } finally { fromList = false; }
-    return;
-  }
   if (S.left.tab !== "sessions") {
     if (r.kind === "week") { weekNote(); return; }
     if (r.kind === "root" || r.kind === "fsec" || r.kind === "ldir") { toggleRoot(r); return; }
@@ -771,19 +740,19 @@ async function deleteRow(r) {
   if (r.kind === "session") return closeSession(r.sid);  // (asks)
   if (r.kind === "ftab") {
     const ok = await confirmDialog({ title: `Close “${ftabTitle(r.path)}”?`, ok: "Close",
-      body: `The tab closes in ${groupPath(r.gid)}, on every screen. ${/^(orbit|plugin):/.test(r.path) ? "" : "The file stays on disk. "}⌘⇧T reopens it.` });
+      body: `The tab closes in ${groupPath(r.gid)}, on every screen. ${/^orbit:/.test(r.path) ? "" : "The file stays on disk. "}⌘⇧T reopens it.` });
     if (ok) closeGroupTab(r);
     return;
   }
   toast(r.kind === "fleetgrp" ? "The Fleet is Orbit's own: close its helpers one by one" : "Nothing to close here");
 }
-/* ⌘R on a row: rename it. A group, a session, a file tab's file (a view, the Calendar, a plugin's tab has no name to
+/* ⌘R on a row: rename it. A group, a session, a file tab's file (a view, the Calendar has no name to
    change). */
 function renameRow(r) {
   if (!r) return;
   if (r.kind === "group") return renameGroup(r.gid);
   if (r.kind === "session") return renameSession(r.sid);
-  if (r.kind === "ftab" && !/^(orbit|plugin):/.test(r.path)) return renamePath(r.path);
+  if (r.kind === "ftab" && !/^orbit:/.test(r.path)) return renamePath(r.path);
   toast(r.kind === "ftab" ? "A view has no name to change" : "This one cannot be renamed");
 }
 function toggleDir(rel, open, root = panelRoot()) {
@@ -796,7 +765,6 @@ function toggleDir(rel, open, root = panelRoot()) {
 }
 function rowMenu(r, where) {
   if (!r) return;
-  if (plistTab()) { if (r.kind === "pitem") pluginItemMenu(plistTab().plugin, plistTab().source, r.it, where); return; }
   if (S.left.tab === "misc") {
     if (r.kind === "sched") return scheduleMenu(r.it, where);
     if (r.kind === "event") return eventMenu(r.ev, where);
@@ -1083,7 +1051,6 @@ plist.addEventListener("contextmenu", e => {
   const el = e.target.closest(".prow[data-k]");
   const at = { at: { x: e.clientX, y: e.clientY } };
   if (el) { S.pcursor = el.dataset.k; renderLeft(); rowMenu(prow(), at); }
-  else if (S.left.tab.startsWith("p:")) return;
   else if (S.left.tab === "misc") menu([{ label: "New schedule…", run: () => scheduleDialog() }, { label: "Settings…", key: "⌘,", run: settingsDialog }], at);
   else if (S.left.tab === "files") menu([{ label: "Add a folder to Places…", run: gotoFolder }, ctxRoot() ? { label: "Refresh", run: () => refreshTree(ctxRoot(), true) } : null].filter(Boolean), at);
   else if (S.left.tab !== "sessions" && panelRoot()) folderMenu(panelRoot(), at);  // empty space = the folder's menu
@@ -1139,13 +1106,7 @@ plist.addEventListener("blur", () => { if (tipPanel) hideTip(); });
 let PEEK_HOVER = null;
 function renderPeek() {
   const el = $("#ppeek"); if (!el) return;
-  const k = PEEK_HOVER || ((S.left.tab === "sessions" || plistTab()) && panelFocused() ? S.pcursor : null);
-  const pi = plistTab() && k && PROWS.find(x => x.k === k && x.kind === "pitem");
-  if (pi) {  // a plugin's item: what it says, its details
-    el.hidden = false;
-    el.innerHTML = `<div class="p1"><span class="t">${esc(pi.it.label)}</span></div>` + (pi.it.detail || pi.it.tag ? `<div class="p2">${esc([pi.it.detail, pi.it.tag].filter(Boolean).join(" · "))}</div>` : "");
-    return;
-  }
+  const k = PEEK_HOVER || (S.left.tab === "sessions" && panelFocused() ? S.pcursor : null);
   const r = k && PROWS.find(x => x.k === k && x.kind === "session");
   const s = r && S.sessions.get(r.sid);
   el.hidden = !s || S.left.tab !== "sessions";

@@ -1,6 +1,6 @@
 """The tab layout, kept by the server like the sessions: every screen has the same tabs.
 
-What the page arranges beside the sessions: its file tabs (files, notes, a plugin's views, Schedules, Calendar) per
+What the page arranges beside the sessions: its file tabs (files, notes, Schedules, Calendar) per
 group, the order of the tab row per group (sessions and files mixed), and a file tab's side tabs (a session's side
 tabs are desk/sides.py's). One JSON document, {"ftabs", "order", "sides"}, written whole by a page (with the revision
 it started from: a page behind the others gets 409 and the current layout instead) and sent to every page as

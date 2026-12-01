@@ -30,8 +30,7 @@ cannot be written to (the server does not own its process): ⌘O → Terminal at
 
 A session runs one coding agent, its **harness** (⌘N → Harness, `orbit-agent new --harness`): **Claude Code**
 (`claude`), **Codex** (`codex app-server`), **agy** and **OpenCode** (`opencode serve`: one per session, on 127.0.0.1
-with a password of its own; models are OpenCode's `provider/model`), or any agent a plugin adds through the
-[Orbit Harness Protocol](../builddoc/harness-protocol.md). Each offers the permission modes it can map; each one's own
+with a password of its own; models are OpenCode's `provider/model`). Each offers the permission modes it can map; each one's own
 conversations are offered by ⌘O → Other sessions (Resume). OpenCode asks the user only what its config says to ask:
 bypass answers those itself, accept edits the file edits, and anything else waits in OpenCode's own TUI, which ⌘T
 attaches to the session (the tab is marked until it is answered). Design: [builddoc/opencode.md](../builddoc/opencode.md).
@@ -118,8 +117,8 @@ Open **Orbit** from Spotlight, Launchpad or `~/Applications`. The app starts the
 window closes or the app quits (⌘Q)**, and the next launch reattaches to it. **Quit Orbit and Stop Agents** (⌥⌘Q)
 stops everything; View → Restart Server works on one an earlier launch left running (`~/.orbit/server.pid`).
 **Agents outlive a restart of the server**: they run in the Harness Server (`orbit/harness_server/`, a small daemon
-the server starts), so View → Restart Server or an update hands each session (Claude Code, Codex, agy, OpenCode,
-a plugin's agent) over to the next server, which reads on where the last one stopped: a request at work and its background
+the server starts), so View → Restart Server or an update hands each session (Claude Code, Codex, agy, OpenCode)
+over to the next server, which reads on where the last one stopped: a request at work and its background
 subagents go on (`builddoc/harness-server.md`). `orbit stop` stops the server of a state dir and leaves its agents
 running for the next `orbit serve`; `orbit stop --agents` ends them too. `orbit harness-server status | restart | stop`
 (restart, also ⋯ → Restart Harness Server… and View → Restart Harness Server…, after a confirmation: every agent
@@ -203,7 +202,7 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   machine (tagged with its name). A conversation named there (Claude Code's /rename, a Codex thread name) shows and is
   found by that name, else by Claude Code's own title. Picking one makes an Orbit session on that machine that resumes
   it, under that name, its history as cards. (Orbit's own names stay Orbit's: it reads those stores, never writes them.) One a process still runs is marked "running elsewhere" (both would write to it: quit it there first).
-  It opens at once: the server keeps an index of them (a file is read again only when it changed; a plugin agent's
+  It opens at once: the server keeps an index of them (a file is read again only when it changed; OpenCode's
   list comes in the background), and a typed query searches all of them, not only the newest.
 - **Fleet**: the helper sessions (⌘K quick asks, meeting Prep, `--fleet` schedules, `orbit-agent ask`) are listed
   under **Fleet** at the bottom of the Groups panel, with what each did last; one opens beside, in the side pane.
@@ -343,31 +342,11 @@ helper compiled on first use (`swiftc`, into `<state dir>/bin/`); macOS asks onc
 
 `$ORBIT_CALENDAR_BIN` replaces the helper (tests use `tests/fake_calendar.py`).
 
-## Plugins
+## Integrations
 
-A plugin adds to Orbit without changing it, so `git pull` updates Orbit and the plugin keeps working: a folder with
-a `plugin.toml` (usually a git repository of its own, in any language) in `~/.orbit/plugins/` or listed in
-`plugin_paths` (`~/.orbit/config.toml`). It can add **agents** (any CLI speaking the
-[Orbit Harness Protocol](../builddoc/harness-protocol.md) becomes a harness of ⌘N), **services** Orbit keeps running
-beside the server (a chat bridge, a webhook: they send requests to sessions with an origin, shown as "via …" on the
-card, and take the answers back), a **command** for agents (`orbit-agent p NAME …`), a sentence on the agents'
-`[orbit]` line, **secrets** kept on this machine, and things on the page, all drawn by Orbit from the data it gives
-(plugin API 2.0: no iframes): **threads** that read and reply like a conversation (a Slack thread: Orbit's Markdown,
-editor, ⌘F, image viewer, quote menu; on the phone too, under Misc), **lists** drawn like the Sessions list (an inbox in the left panel), **docs**
-(Markdown it pushes, in a tab or the side pane), **status items**, **actions** in the More menu and on answers,
-**notifications**, **shortcuts** for its tab and panels, **⌘O tabs** of items it keeps in Orbit (searched live through
-its service); an agent may show a quota in the status bar, and its conversations join Resume another session. [builddoc/plugins.md](../builddoc/plugins.md) is the guide and the
-HTTP API it may rely on.
-
-| Command | Does |
-|---|---|
-| `cli/orbit plugin list` | the plugins: loaded or why not, their services, which secrets are set |
-| `cli/orbit plugin check [DIR…]` | also asks each agent to `--describe` itself; DIR: a plugin folder not installed yet |
-| `cli/orbit plugin secret NAME KEY` · `restart NAME` · `logs NAME` | a secret (asked for, never echoed), its services, their log |
-
-Settings → Plugins shows the same and sets secrets. Examples: `examples/opencode/` (opencode as an agent),
-`examples/webhook/` (requests over HTTP, answers to a callback: the shape of a chat bridge), `examples/hello/` (a
-status item, a doc panel, actions, a list, a thread with replies, a ⌘O source).
+Orbit has no plugin system (removed in 0.2.0): an integration is a change to Orbit's code. A chat bridge or a webhook
+needs none: anything holding the token can send a request through the HTTP API with an origin (`{"label", "url"?,
+"data"?}`), shown as "via …" on the card; its agent is told where its answer goes.
 
 ## Run without the app
 
@@ -387,7 +366,7 @@ uv run python -m unittest discover -s tests -v
 ```
 
 CI (`.github/workflows/test.yml`) runs them on macOS and Linux for every push. The version is `__version__` in
-`orbit/__init__.py` (`orbit --version`); what changed, and what changed for plugins, is in [CHANGELOG.md](../CHANGELOG.md).
+`orbit/__init__.py` (`orbit --version`); what changed is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Layout
 
@@ -399,18 +378,16 @@ CI (`.github/workflows/test.yml`) runs them on macOS and Linux for every push. T
 | `orbit/machines/` | `remote.py` (the token, the remotes registry), `federation.py` (other servers' sessions, files and shells as this one's: `NAME~ID`, `/@NAME/…`) |
 | `orbit/harness_server/` | The Harness Server: a daemon (stdlib only) that runs the agent processes and journals their output, so they outlive a restart of the server; `client.py` (the launcher the drivers spawn through) |
 | `orbit/workspace/` | `files.py` (tree, read / save, ± Review), `notes.py` (the vault, wiki links, week note), `skills.py` |
-| `orbit/services/` | `schedule.py`, `calendar.py` (via `helpers/calendar.swift`), `usage.py` (plan usage), `shell.py` (the ⌘J shells on a pty), `plugin_services.py` (plugins' services), `plugin_items.py` (their item sources), `plugin_views.py` (their threads and docs, the `svc:` proxy), `keys.py` (Orbit's own API keys), `live/` (GPT Live voice calls: `session.py` the call, `ws.py` a stdlib websocket client) |
+| `orbit/services/` | `schedule.py`, `calendar.py` (via `helpers/calendar.swift`), `usage.py` (plan usage), `shell.py` (the ⌘J shells on a pty), `keys.py` (Orbit's own API keys), `live/` (GPT Live voice calls: `session.py` the call, `ws.py` a stdlib websocket client) |
 | `orbit/cli/` | `orbit.py` (the `orbit` command), `agent.py` (`orbit-agent`); launched by `cli/orbit` and `cli/orbit-agent` |
-| `orbit/plugins.py` | Plugins: finds and loads them, registers their harnesses (`drivers/protocol.py` runs those) and services (`services/plugin_services.py` keeps them running), their secrets, command and hint |
 | `orbit/home.py` | `~/.orbit` (moved once from the old `~/.aide`, a link left behind) |
 | `web/index.html` | The page's markup; it loads `web/styles/*.css` and `web/src/*.js` (plain scripts sharing one scope, in order: `core`, `markdown`, `state`, … `main` boots) |
-| `web/src/` | The UI by feature: `fileicons` (file-type and folder icons), `plugins` (what plugins add to the page), `pviews` (a plugin's thread, doc and list, drawn natively), `msglist` (the message list a conversation and a thread share), `lineedit` (Emacs keys in one-line fields), `cards`, `composer`, `attach`, `tabs`, `files`, `find`, `notes`, `left`, `side`, `review`, `schedules`, `settings`, `modal`, `finder`, `machines`, `shell`, `commands`, `keys`, `live` (the server's events), `voice` (a GPT Live call), `main` |
+| `web/src/` | The UI by feature: `fileicons` (file-type and folder icons), `msglist` (a conversation's message list), `lineedit` (Emacs keys in one-line fields), `cards`, `composer`, `attach`, `tabs`, `files`, `find`, `notes`, `left`, `side`, `review`, `schedules`, `settings`, `modal`, `finder`, `machines`, `shell`, `commands`, `keys`, `live` (the server's events), `voice` (a GPT Live call), `main` |
 | `web/styles/` | `base` (tokens), `layout`, `conversation`, `editor`, `side`, `panels`, `dialogs`, `settings`, `embed` |
 | `web/vendor/` · `web/cm/` | markdown-it, highlight.js, KaTeX, xterm.js and the CodeMirror bundle; its sources (`npm install && npm run build` writes `web/vendor/cm.js`) |
 | `app/` | Tauri 2 shell: native window (WKWebView), app menu; shows any orbit server, starts this Mac's |
 | `cli/` | The launchers (`orbit`, `orbit-agent`) |
 | `builddoc/` | The spec (`harness-protocol.md`: how an agent joins as a harness) |
-| `examples/` | Example plugins (`opencode/`: an agent; `webhook/`: a service; `hello/`: status item, doc panel, actions, list, thread) |
 
 ## License
 

@@ -203,63 +203,13 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 .runon { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; display:flex; gap:12px; flex:1 1 auto; cursor:default; }
 .runon:hover { color:var(--ink-2); }
 .runon span { overflow:hidden; text-overflow:ellipsis; }
-#send, .psend { width:30px; height:30px; border-radius:50%; border:0; background:var(--accent); color:var(--on-accent);
+#send { width:30px; height:30px; border-radius:50%; border:0; background:var(--accent); color:var(--on-accent);
   display:grid; place-items:center; flex:none; cursor:default; }
-#send:disabled, .psend:disabled { opacity:.4; }
+#send:disabled { opacity:.4; }
 /* By the composer's own width (a side tab can make it narrow in a wide window). */
-#send, .psend { margin-left:auto; }
+#send { margin-left:auto; }
 @container (max-width:420px) { .runon { display:none; } }
 @container (max-width:300px) { .runhint { display:none; } }  /* (very narrow: the buttons keep their room) */
-/* ===================================================================== a plugin's views (pviews.js, plugin API 2.0) */
-/* A thread: the conversation's own boxes and type (.col, .md, .head, .bubble, .composer); only what a chat has more. */
-.pthread { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; position:relative; }
-.pthread[hidden], .pdocv[hidden], .plistv[hidden] { display:none; }
-.tmsg { margin-bottom:18px; }
-.tmsg.cont { margin-top:-12px; }
-.tmsg:last-child { margin-bottom:8px; }
-.tmsg.req { margin-bottom:18px; }
-.tmsg.req .bubble .meta { gap:2px 10px; }
-.tmsg.pending .bubble { opacity:.75; }
-.tmsg .tpend { font-style:italic; }
-.tmsg .tfail { color:var(--err); white-space:normal; }
-.tauthor { gap:7px; margin-bottom:2px; }
-.tauthor .tm, .tauthor .ted { font-variant-numeric:tabular-nums; }
-.tav { width:18px; height:18px; border-radius:5px; flex:none; object-fit:cover; display:inline-grid; place-items:center;
-  color:#fff; font:600 calc(9px * var(--ui-k))/1 var(--font); }
-.tfimgs { margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; }
-.tfimgs img:not(.cm-editor img) { max-height:280px; max-width:min(100%, 420px); object-fit:contain; }
-.tfiles { margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; }
-.tfile { text-decoration:none; font-weight:calc(400 + var(--wd)); color:var(--ink-2); }
-.tfile:hover { color:var(--ink); box-shadow:0 0 0 1px var(--ink-3); }
-.treacts { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-.tmsg.req .treacts { justify-content:flex-end; }
-.treact { font-size:calc(12px * var(--ui-k)); padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--ink-2); background:var(--surface); }
-.treact.me { border-color:var(--accent); }
-.treplies { margin-top:6px; display:inline-flex; align-items:center; gap:4px; border:0; background:none; padding:2px 4px 2px 0;
-  color:var(--link); font:inherit; font-size:calc(12px * var(--ui-k)); cursor:default; }
-.treplies:hover { text-decoration:underline; }
-.tsub { text-align:center; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); margin:0 0 20px; }
-.tsub a { color:var(--link); text-decoration:none; }
-.pchips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
-.pchips[hidden] { display:none; }
-.pchip { gap:6px; padding:0 4px 0 6px; font-weight:calc(400 + var(--wd)); }
-.pchip img { width:20px; height:20px; object-fit:cover; border-radius:3px; }
-.pchip .nm { max-width:180px; overflow:hidden; text-overflow:ellipsis; }
-.pchip .x { border:0; background:none; color:var(--ink-3); padding:2px; display:grid; place-items:center; border-radius:4px; }
-.pchip .x:hover { color:var(--ink); background:var(--btn-hover); }
-.pcomposer .pnote { flex:1; }
-.pcomposer[hidden] { display:none; }
-/* A doc: the answers' type in the conversation's column; a list: the Sessions list's rows */
-.pdocv { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
-.pdocbox { flex:1; min-height:0; overflow-y:auto; outline:none; }
-#pside .pdocbox .col { padding:12px 14px 20px; }
-#pside .pdocbox .md { font-size:calc(var(--read-size) - 1px); }
-.plistv { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--panel); }
-.plistbox { flex:1; min-height:0; overflow-y:auto; padding:6px; outline:none; }
-.plistbox .prow.ss { padding-left:10px; }
-.prow.pitem .si.pnew::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); }
-.plistbox:focus .prow.kc { box-shadow:inset 0 0 0 1px var(--focus); }
-.pconv:focus-visible, .pdocbox:focus-visible, .plistbox:focus-visible { outline:none; }
 /* ===================================================================== a voice call (voice.js) */
 /* The microphone beside Send, like the attach button; in a call it is lit, a red dot while the microphone is open. */
 /* The voice button: five blue bars beside Send, as big as its arrow; in a call they follow the sound (voice.js),

@@ -8,7 +8,7 @@ own local day, so a day is the user's wherever a server runs. A source says who 
   voice     a voice call's request
   agents    another session or a terminal agent (orbit-agent send)
   schedule  a schedule or a wake (orbit-agent schedule / wake)
-  plugin    a plugin (a chat, a webhook)
+  external  sent from elsewhere through the API (a chat, a webhook: its origin's label)
   auto      the agent's own turn (a background task's report)
 
 A request from another agent carries its sender as a sixth field [sid, name, machine] (the card's origin when
@@ -26,7 +26,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-SOURCES = ("you", "voice", "agents", "schedule", "plugin", "auto")
+SOURCES = ("you", "voice", "agents", "schedule", "external", "auto")
 DAYS_MAX = 400
 FINAL = ("completed", "error", "cancelled", "paused")
 EDGE_DAYS, EDGES_MAX = 30, 8
@@ -44,8 +44,8 @@ def source(c: dict) -> str:
         return "agents"
     if o.get("kind") == "user-relay" or text.startswith("The user mentioned you from"):
         return "you"
-    if o.get("plugin"):
-        return "plugin"
+    if o.get("label"):
+        return "external"
     if text.startswith(('(schedule "', "(wake")):
         return "schedule"
     if text.startswith(("(from session ", "(from a terminal session", "Note from @@")):

@@ -1,7 +1,7 @@
 "use strict";
 /* ===================================================================== Commands (⌘⇧P; on a tablet the ⌘ button)
    Every action Orbit has, by name: the shortcut table's rows (commands.js SHORTCUTS, one entry per key where a row has
-   several; a row's fifth item names it, else its text up to the first "(" or ":"), the plugins' keys, the ⋯ menu's items. A tap or ⏎ runs one; the last used come first; each shows its key,
+   several; a row's fifth item names it, else its text up to the first "(" or ":"), the ⋯ menu's items. A tap or ⏎ runs one; the last used come first; each shows its key,
    so a keyboard user learns it here. On a touch screen the search field brings up the on-screen keyboard only once it
    is tapped (it would cover half the list). */
 const KEY_SYM = { C: "⌃", A: "⌥", S: "⇧", M: "⌘" };
@@ -30,7 +30,7 @@ function paletteCommands() {
     names.add(label); if (key) keys.add(keySig(key));
     out.push({ group, label, detail, key, run });
   };
-  for (const [g, rows] of [...SHORTCUTS, ...pluginShortcutGroups()]) for (const [k, desc, combo, fn, labels] of rows) {
+  for (const [g, rows] of SHORTCUTS) for (const [k, desc, combo, fn, labels] of rows) {
     if (!combo || combo === "MS:KeyP") continue;
     if (Array.isArray(combo)) {
       if (!labels) continue;  // (⌃⌥HJKL: a panel's edge, dragged by hand on a touch screen)

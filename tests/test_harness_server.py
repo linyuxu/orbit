@@ -858,16 +858,6 @@ PY = shlex.quote(sys.executable)
 FAKE_CODEX = f"{PY} {shlex.quote(str(HERE / 'fake_codex.py'))}"
 FAKE_AGY = f"{PY} {shlex.quote(str(HERE / 'fake_agy.py'))}"
 FAKE_OPENCODE = f"{PY} {shlex.quote(str(HERE / 'fake_opencode.py'))}"
-PROTO_TOML = f"""[plugin]
-name = "handco"
-version = "0.1.0"
-
-[harness.handfake]
-label = "Hand Fake"
-command = [{json.dumps(sys.executable)}, {json.dumps(str(HERE / "fake_protocol_agent.py"))}]
-"""
-
-
 def logged(path: Path) -> list[dict]:
     try:
         return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
@@ -876,11 +866,11 @@ def logged(path: Path) -> list[dict]:
 
 
 class PhaseTwoDeskTest(HostedDeskTest):
-    """§10: Codex (app-server), agy, OpenCode and a protocol agent handed off; two Desks on one state dir play a
+    """§10: Codex (app-server), agy and OpenCode handed off; two Desks on one state dir play a
     restart."""
 
     KEYS = ("ORBIT_CODEX_BIN", "ORBIT_CODEX_SESSIONS", "CODEX_HOME", "ORBIT_CODEX_EXEC", "ORBIT_AGY_BIN",
-            "ORBIT_AGY_CONVERSATIONS", "ORBIT_OPENCODE_BIN", "ORBIT_OPENCODE_DB", "FAKE_PROTOCOL_DIR", "FAKE_SUB_PAUSE",
+            "ORBIT_AGY_CONVERSATIONS", "ORBIT_OPENCODE_BIN", "ORBIT_OPENCODE_DB", "FAKE_SUB_PAUSE",
             "FAKE_THREAD_DELAY")
 
     def setUp(self):
@@ -888,40 +878,25 @@ class PhaseTwoDeskTest(HostedDeskTest):
         self._env2 = {k: os.environ.get(k) for k in self.KEYS}
         for k in self.KEYS:
             os.environ.pop(k, None)
-        self.codex, self.agy, self.proto = self.tmp / "codex" / "sessions", self.tmp / "agy", self.tmp / "proto"
+        self.codex, self.agy = self.tmp / "codex" / "sessions", self.tmp / "agy"
         self.opencode = self.tmp / "opencode"
         os.environ.update(ORBIT_CODEX_BIN=FAKE_CODEX, ORBIT_CODEX_SESSIONS=str(self.codex), CODEX_HOME=str(self.tmp / "codex"),
-                          ORBIT_AGY_BIN=FAKE_AGY, ORBIT_AGY_CONVERSATIONS=str(self.agy), FAKE_PROTOCOL_DIR=str(self.proto),
+                          ORBIT_AGY_BIN=FAKE_AGY, ORBIT_AGY_CONVERSATIONS=str(self.agy),
                           ORBIT_OPENCODE_BIN=FAKE_OPENCODE, ORBIT_OPENCODE_DB=str(self.opencode / "opencode.db"))
         from orbit.drivers.codex import CodexDriver
         CodexDriver._no_app.discard(FAKE_CODEX)
-        self.plugged = False
 
     def tearDown(self):
         try:
             super().tearDown()
         finally:
-            for f in (self.codex / "stdin.log", self.agy / "stdin.log", self.proto / "stdin.log", self.proto / "token.log",
-                      self.opencode / "argv.log"):
+            for f in (self.codex / "stdin.log", self.agy / "stdin.log", self.opencode / "argv.log"):
                 self.pids += [x["pid"] for x in logged(f) if alive(x["pid"])]
-            if self.plugged:
-                from orbit import plugins
-                plugins.unload()
             for k, v in self._env2.items():
                 if v is None:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
-
-    def plug(self):
-        """The protocol agent's plugin, loaded for this state dir (each call: as a new server start does)."""
-        from orbit import plugins
-        d = self.tmp / "plugins" / "handco"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "plugin.toml").write_text(PROTO_TOML)
-        self.plugged = True
-        found = plugins.load(self.state, [str(d)])
-        self.assertTrue(next(p for p in found if p["name"] == "handco")["ok"], found)
 
     def running(self, d, harness, text, mode="default", states=("running",)):
         sid = d.create(self.work, harness=harness, mode=mode)["id"]
@@ -1098,43 +1073,7 @@ class PhaseTwoDeskTest(HostedDeskTest):
         b = self.desk()
         self.assertEqual(self.card(b, sid, 1, ("completed",))["answer"], "first half, second half")
 
-    # ------------------------------------------------------------------ a protocol agent
-    def test_protocol_agent_restart_mid_request(self):
-        """The same process reads on; the next server never runs `--describe` (the hand-off says what it said), and
-        the agent's plugin token is still recognised."""
-        self.plug()
-        a = self.desk()
-        sid, pid = self.running(a, "handfake", "slow 3")
-        self.assertIn("described", self.handed(a, sid)["driver"])
-        self.plug()  # (the next server loads its plugins again)
-        described = len([x for x in logged(self.proto / "argv.log") if "--describe" in x])
-        b = self.desk()
-        self.assertEqual(b.sessions[sid].driver.proc.pid, pid)
-        self.assertEqual(len([x for x in logged(self.proto / "argv.log") if "--describe" in x]), described)
-        b.send(sid, "next")
-        self.assertEqual(self.card(b, sid, 1, ("completed",))["answer"], "done")
-        self.assertEqual(self.card(b, sid, 2, ("completed",))["answer"], "answer: next")
-        read = [json.loads(x["line"]) for x in logged(self.proto / "stdin.log") if x["pid"] == pid]
-        self.assertEqual([x["type"] for x in read], ["request", "request"])
-        self.assertFalse(any("restarted" in x["text"] for x in read))
-        from orbit import plugins
-        token = next(x["token"] for x in logged(self.proto / "token.log") if x["pid"] == pid)
-        self.assertEqual(plugins.TOKENS.get(token), "handco")
-
-    def test_protocol_agent_whose_plugin_is_gone(self):
-        """B cannot attach it (no such harness now): cut off, its process ended with the unattached ones."""
-        self.plug()
-        a = self.desk()
-        sid, pid = self.running(a, "handfake", "slow 6")
-        self.handed(a, sid)
-        from orbit import plugins
-        plugins.unload()
-        b = self.desk()
-        self.assertFalse(alive(pid))
-        self.assertEqual(b.cards(sid)[0]["state"], "paused")
-        self.assertTrue(b.sessions[sid].interrupted)
-
-    # ------------------------------------------------------------------ the Desk
+    # ------------------------------------------------------------------ stopping, catching up
     def test_no_stop_or_steer_while_stopping(self):
         from orbit.desk.session import Stopping
         d = self.desk(hosted=False)
@@ -1155,7 +1094,7 @@ class PhaseTwoDeskTest(HostedDeskTest):
         s = d.sessions[sid]
         self.assertTrue(until(lambda: s.state == "ready"))
         s.catching_up = True
-        d._on_event(s, DriverEvent("state", {"state": "ready", "error": "a protocol agent's error"}))
+        d._on_event(s, DriverEvent("state", {"state": "ready", "error": "an agent's error"}))
         self.assertTrue(s.catching_up)
         d._on_event(s, DriverEvent("state", {"state": "ready", "live": True}))
         self.assertFalse(s.catching_up)
@@ -1176,15 +1115,6 @@ class PhaseTwoDeskTest(HostedDeskTest):
         old.close()
         self.assertFalse(d.resume_command(sid)["alive"])
 
-    def test_plugin_tokens_survive_a_restart(self):
-        from orbit import plugins
-        self.plug()
-        first = {n: t for t, n in plugins.TOKENS.items()}
-        self.plug()
-        self.assertEqual({n: t for t, n in plugins.TOKENS.items()}, first)
-        f = self.state / "plugin-tokens.json"
-        self.assertEqual(json.loads(f.read_text()), first)
-        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
 
 
 class CheckpointTest(unittest.TestCase):
@@ -1246,16 +1176,6 @@ class CheckpointTest(unittest.TestCase):
         d._task_steps, d._asks, d.turn_text, d.busy = {"p3"}, {"per_1": "OpenCode asks permission: bash"}, ["so far"], True
         fresh = self.round_trip(d)
         self.assertEqual((fresh._said, fresh._subs, fresh.password, fresh._open), ({"p1", "p2"}, {"ses_2": "p3"}, d.password, True))
-
-    def test_protocol(self):
-        from orbit.drivers.protocol import protocol_driver
-        cls = protocol_driver("cpfake", {"command": ["/bin/false"]})
-        said = {"protocol": 1, "capabilities": {"steer": True, "terminal": True}, "efforts": ["low"]}
-        cls.primed({"described": said})  # (what the hand-off carries: never `--describe`)
-        self.assertEqual((cls.described, cls.steers, cls.has_terminal, cls.efforts), (said, True, True, ("low",)))
-        d = self.make(cls)
-        d.seq, d.req_id, d.conversation, d.terminal = 3, "r3", "conv", ["sh", "-c", "cat"]
-        self.assertEqual(self.round_trip(d).req_id, "r3")
 
     def test_codex_safety(self):
         """can_hand_off: the handshake done, the thread open, nothing queued for it, no Stop pending, a running

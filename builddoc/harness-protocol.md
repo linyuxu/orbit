@@ -1,5 +1,8 @@
 # Orbit Harness Protocol (v1.3)
 
+> **Status:** Orbit no longer runs protocol agents: plugins, which declared them, are removed (0.2.0). §1–5 stay as
+> the record of that interface; §6 is the driver contract Claude Code, Codex, agy and OpenCode implement.
+
 How a coding agent joins Orbit as a **harness**, next to Claude Code, Codex, agy and OpenCode. Two ways:
 
 - **Speak this protocol** (JSON lines on stdin / stdout). Orbit's generic `ProtocolDriver` runs it; the harness is a

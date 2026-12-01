@@ -57,7 +57,6 @@ function handleEsc() {
   if (FIND.open) { closeFind(); return; }                                            // 3
   if (panelFocused() && S.left.tab === "files" && typeof selClear === "function" && selClear()) { renderLeft(); return; }  // 4 (the Files selection first)
   if (panelFocused()) { S.filter = ""; renderLeft(); focusMain(); return; }          // 4 (the panel stays)
-  if (pviewEsc()) return;                                                            // 5 (a plugin's thread: its editor → its messages)
   if (document.activeElement === input) { conv.focus({ preventScroll: true }); return; } // 5
   focusMain();                                                                       // 6
 }
@@ -117,9 +116,9 @@ function onKey(e) {
     }
     return;
   }
-  if (shellFocused()) {  // the terminal keeps its keys (⌃X, ⌃L, ⌥…); ⌘ shortcuts, ⌃⌥HJKL and the plugins' keys stay the app's
+  if (shellFocused()) {  // the terminal keeps its keys (⌃X, ⌃L, ⌥…); ⌘ shortcuts and ⌃⌥HJKL stay the app's
     if (combo === "Escape") { consume(); shellEsc(); return; }
-    if (!isCmd(combo) && !/^CA:Key[HJKL]$/.test(combo) && !PLUGIN_KEYS.has(combo)) return;
+    if (!isCmd(combo) && !/^CA:Key[HJKL]$/.test(combo)) return;
     if (["M:KeyC", "M:KeyV", "M:KeyA"].includes(combo) && !BINDINGS.get(combo)) return;
   }
   if (ctrlX && Date.now() - ctrlX < 1500) {
@@ -137,7 +136,7 @@ function onKey(e) {
   if (combo === "Escape" && xKind() === "calendar" && inXView() && !XN.editing && !EMBED && S.side) { consume(); focusSide(); return; }  // the list → the session beside
   if (combo === "Escape" && typeof H !== "undefined" && H.editing && homeOn()) { consume(); leaveHomeEditor(); return; }  // a note on a group's home
   if (combo === "Escape") { consume(); handleEsc(); return; }
-  if (EMBED && ((isCmd(combo) && !EMBED_OWN.has(combo)) || /^CA:Key[HJKL]$/.test(combo) || /^AS:Bracket(Left|Right)$/.test(combo) || PLUGIN_KEYS.has(combo))) {
+  if (EMBED && ((isCmd(combo) && !EMBED_OWN.has(combo)) || /^CA:Key[HJKL]$/.test(combo) || /^AS:Bracket(Left|Right)$/.test(combo))) {
     consume(); window.parent.postMessage({ orbit: "key", combo }, location.origin); return;
   }
   if (panelFocused() && panelKey(e, combo)) { consume(); return; }
@@ -147,11 +146,6 @@ function onKey(e) {
   if (EMBED_REVIEW && !(e.target.closest && e.target.closest("textarea"))) {
     const mv = { ArrowUp: "up", ArrowDown: "down", PageUp: "pgup", PageDown: "pgdn", "C:KeyV": "pgdn", "A:KeyV": "pgup", Home: "home", End: "end", "AS:Comma": "home", "AS:Period": "end" }[combo];
     if (mv) { consume(); scrollBox($("#rvbody"), mv); return; }
-  }
-  if (!modal && !panelFocused()) {  // a plugin's view (pviews.js) whose scroll box has the keyboard
-    const mv = { ArrowUp: "up", ArrowDown: "down", PageUp: "pgup", PageDown: "pgdn", "C:KeyV": "pgdn", "A:KeyV": "pgup",
-                 Home: "home", End: "end", "AS:Comma": "home", "AS:Period": "end", Space: "pgdn", "S:Space": "pgup" }[combo];
-    if (mv && pviewScrollKey(mv)) { consume(); return; }
   }
   if (document.activeElement === conv || (document.activeElement === document.body && !S.file && !EMBED_REVIEW)) {
     const mv = { ArrowUp: "up", ArrowDown: "down", PageUp: "pgup", PageDown: "pgdn", "C:KeyV": "pgdn", "A:KeyV": "pgup",

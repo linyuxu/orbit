@@ -189,7 +189,7 @@ class Handoff:
 
     def _attachable(self, s: Session, h: dict) -> Driver | None:
         """The driver that reads on a handed-off process: only a reattachable ProcessDriver of the harness that
-        wrote the hand-off (its plugin gone, another harness: None, the session is cut off). Phase 1 wrote no
+        wrote the hand-off (its harness gone, another harness: None, the session is cut off). Phase 1 wrote no
         harness: only Claude Code was handed off then, under its session's own."""
         cls = DRIVERS.get(s.harness)
         if (cls is None or h.get("harness", s.harness) != s.harness or not issubclass(cls, ProcessDriver)

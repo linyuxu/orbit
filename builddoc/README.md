@@ -30,10 +30,10 @@ exceptions.
 
 | In | Out |
 |---|---|
-| Many agent sessions in tabs and groups; send, read rendered answers, follow progress | Harnesses with no machine-readable stream (those go in as plugins) |
-| Files (git-aware tree, CodeMirror editor), ± Review of uncommitted changes (a side tab), an Obsidian-compatible notes vault | Chat and team tools (they go in as plugins) |
+| Many agent sessions in tabs and groups; send, read rendered answers, follow progress | Harnesses with no machine-readable stream |
+| Files (git-aware tree, CodeMirror editor), ± Review of uncommitted changes (a side tab), an Obsidian-compatible notes vault | Chat and team tools (a bridge can send requests through the HTTP API) |
 | Search: find in tab, history across sessions and notes | Multi-user access, and anything public: other machines are the same user's, on a private network (§3) |
-| Agent-facing CLI and Orbit-for-agents context | Plugin system, graph view, mobile, an in-app browser pane (links open in the system browser; `orbit-agent show` pages and URLs open as a side tab) |
+| Agent-facing CLI and Orbit-for-agents context | A plugin system (removed in 0.2.0: integrations are code changes), graph view, mobile, an in-app browser pane (links open in the system browser; `orbit-agent show` pages and URLs open as a side tab) |
 | Schedule (agents that wake up), Calendar (read-only, optional) | Email, calendar write / sync |
 
 Decided (2026-11-17): **no right panel**: no in-app browser pane; ± Review (⌘⇧I) is a side tab kind. **Harnesses are Claude Code, Codex and agy**, each behind one harness-neutral driver contract (`driver.md`); a new harness is a new driver, never a change to the Desk or the page. (2026-11-23: OpenCode joins them, `opencode.md`.)

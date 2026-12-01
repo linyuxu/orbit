@@ -29,8 +29,7 @@ function connect() {
       for (const sid of [...S.cards.keys()]) if (!S.sessions.has(sid)) S.cards.delete(sid);
       renderAll(); renderSide();
       if (typeof voiceResync === "function") voiceResync();  // (a voice call: what became of it while the stream was away)
-      if (!EMBED) { loadPluginUi(); loadHosting(); }  // (also after a server restart: plugins, hosting may have changed)
-      else pviewsReloaded();  // (a side tab's view: what it missed)
+      if (!EMBED) loadHosting();  // (also after a server restart: hosting may have changed)
       if (EMBED_REVIEW) { renderReview(); return; }
       if (EMBED_X) { renderX(); return; }
       if (S.current && !S.file) { if (S.current !== had) { input.value = S.drafts[S.current] || ""; autosize(); updateSend(); } loadCards(S.current); }
@@ -71,21 +70,8 @@ function connect() {
       onCardPatch(m, list && list.find(x => x.id === m.id), upsertCard);
     } else if (m.t === "schedules") {
       S.schedules = m.schedules; if (m.archived) S.schedArchived = m.archived; schedulesChanged();
-    } else if (m.t === "plugin-badges") {
-      PUI.badges = m.badges || {}; renderLeft();
-    } else if (m.t === "plugin-open-tab") {
-      if (!EMBED && PUI.local) openPluginTab(m.plugin, m.kind, m.key, { title: m.title, focus: m.focus });
-    } else if (m.t === "plugin-notify") {
-      if (!EMBED) pluginNotified(m.note);
-    } else if (m.t === "plugin-status") {
-      PUI.status = m.status || []; renderPluginStatus();
-    } else if (m.t === "plugin-items" || m.t === "external-sessions") {  // (1.3) an open ⌘O on it redraws
+    } else if (m.t === "external-sessions") {  // an open ⌘O on it redraws
       if (modal && modal.kind === "finder" && modal.changed) modal.changed(m);
-      if (m.t === "plugin-items") pviewItemsEvent(m);  // (2.0) a list showing it
-    } else if (m.t === "plugin-thread") {  // (2.0) a thread a view shows changed
-      pviewThreadEvent(m);
-    } else if (m.t === "plugin-doc") {
-      pviewDocEvent(m);
     } else if (m.t === "settings") {
       const was = !!S.settings.calendar, notesWere = S.settings.meeting_notes;
       S.settings = m.settings;

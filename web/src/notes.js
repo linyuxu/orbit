@@ -66,8 +66,6 @@ function selectedCardText() {
    the quoted lines, at its end. A file says path:lines; an answer says session #id. From a side tab it goes to the
    main page's input. The button floats at the selection; ⌘E offers the same plus Quote to another session. */
 function quoteSource() {
-  const pq = pviewQuote();  // a plugin's thread or doc (pviews.js)
-  if (pq !== undefined) return pq;
   const pdq = pdfQuote();  // a PDF drawn here (pdfview.js): with its page
   if (pdq !== undefined) return pdq;
   if (S.file) {

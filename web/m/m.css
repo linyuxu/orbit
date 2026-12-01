@@ -551,50 +551,6 @@ body.kb .edta { padding-bottom:12px; }
 .switch.on span { transform:translateX(18px); }
 .arow.danger, .arow.danger svg { color:var(--err); }
 
-/* ===================================================================== a plugin's views (m-pviews.js, plugin API 2.0)
-   A list: the Sessions rows without a mark or an agent (label · tag · unread · time, the detail under it). A thread:
-   the conversation's boxes and type (.md, .ans .head, .req .bubble, the foot); only what a chat has more. */
-.srow.irow { grid-template-columns:minmax(0, 1fr); }
-.srow.irow .l1 { grid-area:1/1; }
-.srow.irow .l2 { grid-area:2/1; }
-.srow.irow::after { left:var(--pl); }
-.pthread .scroll > .inner { padding-bottom:0; }
-.tcards { padding:16px var(--pr) 20px var(--pl); }
-.page:not(.root) .tcards { padding-top:16px; }
-.tmsg { margin-bottom:22px; }
-.tmsg.cont { margin-top:-14px; }
-.tmsg:last-child { margin-bottom:4px; }
-.tmsg.req { margin-bottom:22px; }
-.tmsg.req .bubble > .md { margin:0 0 2px; }
-.tmsg.pending .bubble { opacity:.75; }
-.tmsg .tpend { font-style:italic; }
-.tmsg .tfail { color:var(--err); white-space:normal; }
-.tmsg.ans > .md { margin-top:4px; }
-.tauthor .st { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tauthor .tm, .tauthor .ted { flex:none; font-size:var(--fs-meta); font-variant-numeric:tabular-nums; }
-.tav { width:22px; height:22px; border-radius:6px; flex:none; object-fit:cover; display:inline-grid; place-items:center; color:#fff; font:600 10px/1 var(--font); }
-.tfimgs { margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; }
-.tfimgs img { max-width:100%; max-height:240px; object-fit:contain; border-radius:var(--r-s); border:1px solid var(--line); }
-.tfiles { margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; }
-.tfile { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:16px; background:var(--surface);
-  box-shadow:0 0 0 1px var(--line); color:var(--ink-2); font-size:var(--fs-ui); text-decoration:none; max-width:100%; }
-.tfile span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.treacts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
-.tmsg.req .treacts { justify-content:flex-end; }
-.treact { font-size:var(--fs-meta); line-height:20px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); color:var(--ink-2); background:var(--surface); }
-.treact.me { border-color:var(--accent); }
-.treplies { position:relative; margin-top:4px; display:inline-flex; align-items:center; gap:4px; height:30px; color:var(--link); font-size:var(--fs-ui); }
-.treplies::before { content:""; position:absolute; inset:-7px -8px; }
-.tfoot.ro .crow, .tfoot.ro .tchips { display:none; }
-.tchips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 8px 14px; }
-.tchips[hidden] { display:none; }
-.tchip { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 2px 0 6px; border-radius:var(--r-m); background:var(--surface);
-  box-shadow:0 0 0 1px var(--line); color:var(--ink-2); font-size:var(--fs-ui); max-width:100%; }
-.tchip img { width:26px; height:26px; object-fit:cover; border-radius:4px; }
-.tchip .nm { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tchip .x { position:relative; width:30px; height:30px; display:grid; place-items:center; color:var(--ink-3); }
-.tchip .x::before { content:""; position:absolute; inset:-4px; }
-
 /* ===================================================================== Usage (Misc → Usage) */
 .nrow .hint .warm, .urow .warm { color:var(--warn, #b26a00); } .nrow .hint .hot, .urow .hot { color:var(--err); }
 .usec { margin-top:14px; }

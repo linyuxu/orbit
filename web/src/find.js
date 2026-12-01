@@ -5,7 +5,6 @@ const findq = $("#findq");
 const hasHighlights = () => !!(window.CSS && CSS.highlights && window.Highlight);
 function findTarget() {
   const pd = pdfShown(); if (pd) return { kind: "pdf", pd };  // a PDF (pdfview.js): PDF.js finds in it
-  if (isPluginTab(S.file)) { const v = pviewShown(); return v && v.root ? { kind: "dom", root: v.root, box: v.box, list: v.list } : null; }  // a plugin's view
   if (S.file) { const ed = EDITORS.get(S.file); return ed && ed.ed ? { kind: "editor", ed: ed.ed } : null; }
   if (EMBED_REVIEW) return { kind: "dom", root: $("#rvbody"), box: $("#rvbody") };
   if (xOn()) return { kind: "dom", root: $("#xbody"), box: $("#xbody") };
@@ -20,7 +19,7 @@ function openFind(q) {
   if (t.root === $("#cards") && typeof showAllCards === "function") showAllCards();  // ⌘F finds in every card
   const bar = $("#findbar");
   bar.hidden = false;
-  bar.classList.toggle("file", !!S.file && !isPluginTab(S.file));
+  bar.classList.toggle("file", !!S.file);
   const sel = window.getSelection && String(window.getSelection() || "").trim();
   if (q != null) findq.value = q;
   else if (sel && sel.length < 80 && !sel.includes("\n")) findq.value = sel;

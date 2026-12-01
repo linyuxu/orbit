@@ -1,12 +1,11 @@
-"""The Calendar's meetings: where a meeting's note is (the `meeting_notes` setting, POST /api/calendar/note), and the
-plugins' [meeting] hooks (API 2.1): what relates to a meeting (POST /api/calendar/related) and what Prep should know.
+"""The Calendar's meetings: where a meeting's note is (the `meeting_notes` setting, POST /api/calendar/note), and what
+Prep asks a Fleet helper.
 
 Run: uv run python -m unittest discover -s tests -v
 """
 
 import json
 import os
-import sys
 import time
 import unittest
 from datetime import datetime
@@ -14,59 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 import test_skeleton
-from orbit import API_VERSION, plugins
 from orbit.desk import meetings
 from orbit.workspace import notes
 
-FAKE = r'''
-import json, os, sys
-me, hook = os.environ["ORBIT_PLUGIN"], sys.argv[1]
-ev = json.load(sys.stdin)["event"]
-with open(os.environ["FAKE_MEETING_LOG"], "a") as f:
-    f.write(json.dumps({"plugin": me, "hook": hook, "event": ev}) + "\n")
-if me == "broken":
-    sys.exit("no directory")
-if hook == "related":
-    print(json.dumps({"items": [
-        {"title": "Ticket ORB-1 " + ev["title"], "url": "https://tickets.example/ORB-1", "detail": "open"},
-        {"title": "Spec", "path": "/tmp/spec.md"},
-        {"title": "Bad link", "url": "javascript:alert(1)", "path": "relative/x.md"},
-        {"url": "https://no-title.example"},
-    ] + [{"title": f"more {i}"} for i in range(20)]}))
-else:
-    print(json.dumps({"context": "Last time: " + ev["title"] + " slipped a week."}))
-'''
-
-
 class MeetingsTest(test_skeleton.SkeletonTest):
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        t = Path(cls.tmp.name)
-        cls.log = t / "meeting.jsonl"
-        os.environ["FAKE_MEETING_LOG"] = str(cls.log)
-        script = t / "fake_meeting.py"
-        script.write_text(FAKE)
-        cls.dirs = {}
-        for name, table in (("acme", '[meeting]\nrelated = ["related"]\nprep = ["prep"]\n'),
-                            ("broken", '[meeting]\nrelated = ["related"]\n'),
-                            ("badkey", '[meeting]\nsoon = ["x"]\n'),
-                            ("nocli", None)):
-            d = cls.dirs[name] = t / name
-            d.mkdir()
-            cli = "" if name == "nocli" else f'[cli]\ncommand = [{json.dumps(sys.executable)}, {json.dumps(str(script))}]\n'
-            (d / "plugin.toml").write_text(f'[plugin]\nname = "{name}"\nrequires_api = ">=2.1,<3"\n' + cli
-                                           + (table or '[meeting]\nprep = ["prep"]\n'))
-
-    @classmethod
-    def tearDownClass(cls):
-        plugins.unload()
-        os.environ.pop("FAKE_MEETING_LOG", None)
-        super().tearDownClass()
-
     def setUp(self):
-        self.log.unlink(missing_ok=True)
-        plugins.unload()
         self.req("POST", "/api/settings", {"meeting_notes": "{vault}/Meetings/{date} {title}.md"})
 
     def event(self, title="Design review: v2/Plan", **kw):
@@ -116,34 +67,8 @@ class MeetingsTest(test_skeleton.SkeletonTest):
         self.assertEqual(meetings.note_path("{vault}/{title}.md", self.event(title="..")).name, "Meeting.md")
         self.assertEqual(self.req("POST", "/api/calendar/note", {"event": {"title": "x"}})[0], 400)  # (no start)
 
-    # ------------------------------------------------------------------ the plugins' [meeting] (API 2.1)
-    def test_manifest(self):
-        self.assertGreaterEqual(API_VERSION, (2, 1))
-        by = {p["name"]: p for p in plugins.load(self.state, [str(d) for d in self.dirs.values()])}
-        self.assertTrue(by["acme"]["ok"], by["acme"])
-        self.assertEqual(by["acme"]["meeting"], ["prep", "related"])
-        self.assertEqual(plugins.LOADED["acme"]["meeting"], {"related": ["related"], "prep": ["prep"]})
-        self.assertIn("[meeting]: a table", by["badkey"]["error"])
-        self.assertIn("[meeting] runs the plugin's [cli] command, which is missing", by["nocli"]["error"])
-
-    def test_related_items_checked_and_a_broken_plugin_left_out(self):
-        self.assertEqual(self.req("POST", "/api/calendar/related", {"event": self.event()})[1], {"items": [], "local": True})
-        plugins.load(self.state, [str(self.dirs["acme"]), str(self.dirs["broken"])])
-        code, d = self.req("POST", "/api/calendar/related", {"event": self.event()})
-        self.assertEqual(code, 200, d)
-        items = d["items"]
-        self.assertEqual(items[0], {"plugin": "acme", "title": "Ticket ORB-1 Design review: v2/Plan", "detail": "open",
-                                    "url": "https://tickets.example/ORB-1"})
-        self.assertEqual(items[1], {"plugin": "acme", "title": "Spec", "path": "/tmp/spec.md"})
-        self.assertEqual(items[2], {"plugin": "acme", "title": "Bad link"})  # (a javascript: URL, a relative path: dropped)
-        self.assertEqual(len(items), 7)  # (8 asked for per plugin: the one without a title is left out)
-        calls = [json.loads(x) for x in self.log.read_text().splitlines()]
-        self.assertEqual(sorted(c["plugin"] for c in calls), ["acme", "broken"])
-        self.assertEqual(len(calls[0]["event"]["notes"]), 4000)  # (the invitation cut)
-        self.assertIn("no directory", (self.state / "logs" / "plugins" / "broken.meeting.log").read_text())
-
-    def test_prep_gets_the_plugins_context(self):
-        plugins.load(self.state, [str(self.dirs["acme"])])
+    # ------------------------------------------------------------------ Prep
+    def test_prep_asks_a_helper_with_the_meeting(self):
         path = self.req("POST", "/api/calendar/note", {"event": self.event(), "create": True})[1]["path"]
         asked = []
         fake = lambda text, cwd: asked.append(text) or {"session": {"id": "s", "name": "Helper"}, "card": {"id": 1}}
@@ -151,7 +76,7 @@ class MeetingsTest(test_skeleton.SkeletonTest):
             code, d = self.req("POST", "/api/calendar/prep", {"event": self.event(), "path": path})
         self.assertEqual(code, 200, d)
         self.desk.card_hooks.pop(("s", 1), None)
-        self.assertIn("### From acme\nLast time: Design review: v2/Plan slipped a week.", asked[0])
+        self.assertIn("- Title: Design review: v2/Plan", asked[0])
         self.assertIn(f"notes in {os.path.realpath(notes.root())}", asked[0])
 
 

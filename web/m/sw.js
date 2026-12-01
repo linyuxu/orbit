@@ -9,7 +9,7 @@ const PUSH_BOX = "orbit-push";  // (a tapped notification's session, for the pag
 const WAIT = 2000;
 const SHELL = [
   "/m/", "/m/m.css", "/m/m-core.js", "/m/m-cards.js", "/m/m-list.js", "/m/m-conv.js", "/m/m-voice.js", "/m/m-sheets.js",
-  "/m/m-tabs.js", "/m/m-files.js", "/m/m-side.js", "/m/m-notes.js", "/m/m-misc.js", "/m/m-push.js", "/m/m-pviews.js", "/m/m.js",
+  "/m/m-tabs.js", "/m/m-files.js", "/m/m-side.js", "/m/m-notes.js", "/m/m-misc.js", "/m/m-push.js", "/m/m.js",
   "/m/icon-192.png", "/m/apple-touch-icon.png",
   "/styles/base.css", "/src/scriptguard.js", "/src/markdown-base.js", "/src/markdown.js", "/src/brands.js", "/src/fileicons.js", "/src/voice-core.js", "/src/cardpatch.js", "/src/homestats.js", "/styles/stats.css",
   "/vendor/markdown-it.min.js", "/vendor/highlight.min.js", "/vendor/katex.min.js", "/vendor/katex.min.css",

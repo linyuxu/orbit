@@ -23,8 +23,7 @@ setZoom(S.zoom, false);
   if (!EMBED && S.settings.calendar) loadCalToday();
   await loadVault();
   if (EMBED) {
-    if (EMBED.kind === "pview") await EMBED_PUI;  // a plugin's view beside: what the plugins declare first
-    S.file = EMBED.kind === "file" || EMBED.kind === "pview" ? EMBED.path : null;
+    S.file = EMBED.kind === "file" ? EMBED.path : null;
     if (S.file) S.ftabs = { [S.group]: [{ path: EMBED.path, pinned: true }] };
     if (EMBED.kind === "file" && EMBED.line) S.reveal = { path: EMBED.path, line: EMBED.line };
     if (EMBED_REVIEW) loadReview();

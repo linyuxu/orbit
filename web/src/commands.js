@@ -43,7 +43,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   const recent = () => [...new Set([hereOn(machine), lastOn(machine),
     ...[...S.sessions.values()].filter(x => onIt(x, machine)).map(folderOf)].filter(Boolean))];
   const defaultFolder = m => hereOn(m) || lastOn(m) || "~/";
-  // A harness that runs on this machine only (a local plugin's) is not offered for another machine.
+  // A harness that runs on this machine only is not offered for another machine.
   const harnessOpts = m => S.harnesses.filter(h => !m || !h.local_only).map(h => ({ value: h.id, label: h.label }));
   let harnessNow = harness;
   const v = await dialog({
@@ -208,7 +208,6 @@ function moreItems() {
     HOSTING && HOSTING.mode === "hosted" ? { label: "Restart Harness Server…", run: restartHarnessServer } : null,
     { label: "Reset panel sizes", run: resetPanels },
     { label: "Reset zoom", key: "⌘0", run: () => setZoom(ZOOM_DEFAULT) },
-    ...(EMBED || !pluginMenuItems().length ? [] : [{ sep: true }, ...pluginMenuItems()]),
     EMBED ? null : { label: S.follow ? "Follow: on (the left panel reveals the current tab)" : "Follow: off", run: () => { S.follow = !S.follow; saveUi(); followPanel(); renderLeft(); } },
   ].filter(Boolean);
 }
@@ -272,7 +271,7 @@ const SHORTCUTS = [
     ["⌘I", "Notifications: finished requests of other tabs", "M:KeyI", notifications],
   ]],
   ["Input and conversation", [
-    ["⌘⏎", "Send (while the agent works: queued as the next request; in a plugin's thread: the reply)", "M:Enter", () => { if (pviewKey("send")) return; if (!S.file && !EMBED_REVIEW) send(); }],
+    ["⌘⏎", "Send (while the agent works: queued as the next request)", "M:Enter", () => { if (!S.file && !EMBED_REVIEW) send(); }],
     ["⌘⌥⏎", "Send the input to another session, as you typed it (your message there; this tab stays; also the send button's right-click)", "MA:Enter", () => { if (!S.file && !EMBED_REVIEW) sendInputTo(); }, "Send to another session"],
     ["⌘⇧⏎", "Steer: while the agent works, the message joins the running request", "MS:Enter", () => { if (!S.file && !EMBED_REVIEW) send({ steer: true }); }, "Steer (join the running request)"],
     ["⏎", "New line"],
@@ -352,7 +351,7 @@ function shortcutSheet() {
       const draw = () => {
         const q = inp.value.trim();
         rows = [];
-        list.innerHTML = [...SHORTCUTS, ...pluginShortcutGroups()].map(([g, rs]) => {
+        list.innerHTML = SHORTCUTS.map(([g, rs]) => {
           const hit = rs.filter(([k, a]) => !q || fuzzy(q, `${k} ${a}`) >= 0);
           if (!hit.length) return "";
           return `<h4>${esc(g)}</h4>` + hit.map(r => { rows.push(r); const [k, a, c] = r, n = rows.length - 1;

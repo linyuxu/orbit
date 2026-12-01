@@ -1,6 +1,6 @@
 "use strict";
 /* ===================================================================== the tab layout, shared (orbit/desk/layout.py)
-   The file tabs of each group (files, notes, plugin views, Schedules, Calendar), the tab row's order, and a file tab's
+   The file tabs of each group (files, notes, Schedules, Calendar), the tab row's order, and a file tab's
    side tabs are the server's, like the sessions: every page shows the same. A change here goes there whole, a moment
    after (saveUi calls layoutChanged; the revision it started from goes with it: a page behind the others takes the
    current layout instead); a change anywhere comes back as a "layout" event. Which tab this page shows, a side panel
@@ -18,6 +18,7 @@ function applyLayout(L, rev) {
   if (!L) return;
   LAYOUT.rev = rev; LAYOUT.ready = true; LAYOUT.base = JSON.parse(JSON.stringify(L));
   S.ftabs = L.ftabs && typeof L.ftabs === "object" ? L.ftabs : {};
+  for (const g in S.ftabs) if (Array.isArray(S.ftabs[g])) S.ftabs[g] = S.ftabs[g].filter(t => !(t && typeof t.path === "string" && t.path.startsWith("plugin:")));  // (plugins: gone)
   S.tabOrder = L.order && typeof L.order === "object" ? L.order : {};
   const sides = L.sides && typeof L.sides === "object" ? L.sides : {};
   for (const k of Object.keys(S.sides)) {

@@ -32,7 +32,7 @@
 :root[data-theme="ginger"] .req .steer { border-radius:18px; }
 :root[data-theme="ginger"] .composer { border:2px solid #F3D3B5; border-radius:22px; box-shadow:0 4px 0 #F6E3D0, 0 8px 22px rgba(160,90,40,.07); }
 :root[data-theme="ginger"] .composer.focus { border-color:#E59A5E; }
-:root[data-theme="ginger"] #send, :root[data-theme="ginger"] .psend { background:linear-gradient(135deg, #F0B060, #DD7A33); box-shadow:0 2px 0 #B8622A; }
+:root[data-theme="ginger"] #send { background:linear-gradient(135deg, #F0B060, #DD7A33); box-shadow:0 2px 0 #B8622A; }
 :root[data-theme="ginger"] .btn { border-radius:999px; }
 :root[data-theme="ginger"] .menu, :root[data-theme="ginger"] .settings-modal { border-radius:18px; }
 :root[data-theme="ginger"] #toast { border-radius:999px; background:#5A3A26; }

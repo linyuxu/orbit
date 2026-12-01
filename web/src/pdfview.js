@@ -1,7 +1,7 @@
 "use strict";
 /* ===================================================================== PDFs, drawn by PDF.js (web/vendor/pdfjs)
    A PDF file, or a PDF on the web (through the server: /api/webpdf), is drawn in Orbit's own page, not by the browser's
-   viewer (a plugin: its text was out of reach, and a sandboxed frame had none at all). PDF.js lays its text over each
+   viewer (its text was out of reach, and a sandboxed frame had none at all). PDF.js lays its text over each
    page, so a selection is the page's: ⌘L / ❝ Quote quote it with where it is ("paper.pdf p.3"), ⌘F finds in it
    (find.js), ⌘C copies it. Pages are drawn as they come into view; the bar says the page and sets the zoom.
    Its keys while it has the keyboard, as a browser's: ⌘= ⌘− zoom, ⌘0 fits the page's width, ⌘R reloads it (where it

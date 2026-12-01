@@ -163,7 +163,6 @@ const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", icon: "type", render: settingsAppearance },
   { id: "voice", label: "Voice", icon: "mic", render: settingsVoice },
   { id: "machines", label: "Machines", icon: "server", render: (pane, keys) => machinesPane(pane, keys) },
-  { id: "plugins", label: "Plugins", icon: "plug", render: settingsPlugins },
   { id: "about", label: "About", icon: "info", render: settingsAbout },
 ];
 const OPEN_IN_OPTIONS = [
@@ -172,7 +171,7 @@ const OPEN_IN_OPTIONS = [
   { value: "side", label: "Side tab", title: "Orbit's side tab; a file of another repo opens with that repo as its folder" },
   { value: "default", label: "Default app", title: "The file's default app ($ORBIT_EDITOR if set)" },
 ];
-/* Orbit's own API keys of a provider (GET/POST /api/keys): write-only, like a plugin's secrets. Several, each with a
+/* Orbit's own API keys of a provider (GET/POST /api/keys): write-only. Several, each with a
    name, tried in this order: a call that one is refused (a bad key, no quota, rate-limited) goes on with the next.
    Each line: its name (edited in place), its last four characters, how it last did, ↑ (earlier in the order), Check
    and Remove; then a line to add one. This machine only. */
@@ -533,69 +532,10 @@ function settingsAppearance(pane, keys) {
   pv.innerHTML = `Highlight Tracking — the quick brown fox jumps · 中文混排：本周重点 3 件事 · <code>CAP = 1.10</code>`;
   pane.appendChild(pv);
 }
-/* Plugins (builddoc/plugins.md): what was found, loaded or why not; each one's harnesses, services (state, restart,
-   log), secrets (set here: write-only, this machine only) and command. */
-async function settingsPlugins(pane) {
-  pane.innerHTML = `<div class="set-desc">Loading…</div>`;
-  let d;
-  try { d = await api("GET", "/api/plugins"); } catch (e) { pane.textContent = e.message; return; }
-  pane.innerHTML = "";
-  const redraw = () => settingsPlugins(pane);
-  const top = setRow(pane, "Plugins", `Folders in <code>~/.orbit/plugins/</code> or listed in <code>plugin_paths</code> (<code>~/.orbit/config.toml</code>); a change needs a server restart. Plugin API ${esc(d.api)}.`);
-  top.innerHTML = `<button type="button" class="btn sm">Refresh</button>`;
-  top.querySelector("button").addEventListener("click", redraw);
-  if (!d.plugins.length) {
-    setRow(pane, "No plugins", "A plugin adds agents (harnesses), services that run beside Orbit (a chat bridge, a webhook), commands for agents. Orbit's <code>examples/</code> has two; <code>builddoc/plugins.md</code> says how to write one.");
-    return;
-  }
-  for (const p of d.plugins) {
-    setHeading(pane, `${p.name}${p.version ? " " + p.version : ""}`);
-    const st = setRow(pane, p.ok ? "Loaded" : (p.enabled ? "Not loaded" : "Disabled"),
-      (p.ok ? esc(p.description || "") + (p.error ? `${p.description ? "<br>" : ""}<span style="color:var(--err)">${esc(p.error)}</span>` : "")  // (loaded, with something ignored: a shortcut)
-        : esc(p.error || p.description || "")) + `<br><span class="mono">${esc(tilde(p.path))}</span>`);
-    st.innerHTML = `<span class="pl-dot ${p.ok ? "ok" : p.enabled ? "bad" : ""}"></span>`;
-    if (!p.ok) continue;
-    if (p.harnesses.length) setRow(pane, "Agents", esc(p.harnesses.join(" · ")) + " — in ⌘N");
-    for (const s of p.services || []) {
-      const what = { running: "running", "needs secrets": "waiting for its secrets", starting: "starting", restarting: `restarting (${s.restarts})`, failed: "failed", exited: "exited", stopped: "stopped" }[s.state] || s.state;
-      const ctl = setRow(pane, `Service ${s.id}`, `<span class="pl-dot ${s.state === "running" ? "ok" : s.state === "failed" ? "bad" : ""}"></span>${esc(what)}`
-        + (s.since && s.state === "running" ? ` since ${esc(dayTime(s.since))}` : "") + (s.error ? ` · ${esc(s.error)}` : ""));
-      if (!d.local) continue;
-      ctl.innerHTML = `<button type="button" class="btn sm" data-a="log">Log</button><button type="button" class="btn sm" data-a="restart">Restart</button>`;
-      const log = document.createElement("pre"); log.className = "pl-log"; log.hidden = true;
-      ctl.closest(".set-row").after(log);
-      ctl.addEventListener("click", async e => {
-        const a = e.target.closest("[data-a]"); if (!a) return;
-        if (a.dataset.a === "restart") {
-          try { await api("POST", `/api/plugins/${p.name}/restart`, { service: s.id }); toast(`${p.name}.${s.id} restarted`); } catch (x) { toast(x.message); }
-          return redraw();
-        }
-        if (!log.hidden) { log.hidden = true; return; }
-        try { log.textContent = (await api("GET", `/api/plugins/${p.name}/log?service=${encodeURIComponent(s.id)}&lines=200`)).log || "(empty)"; }
-        catch (x) { log.textContent = x.message; }
-        log.hidden = false; log.scrollTop = log.scrollHeight;
-      });
-    }
-    for (const sec of p.secrets || []) {
-      const ctl = setRow(pane, sec.key, sec.set ? "Set (kept on this machine, 0600; never shown)" : "<b>Not set</b>");
-      if (!d.local) continue;
-      ctl.innerHTML = `<input type="password" class="fin pl-sec" placeholder="${sec.set ? "Replace…" : "Value"}" autocomplete="off"><button type="button" class="btn sm" data-a="save">Save</button>${sec.set ? `<button type="button" class="btn sm" data-a="clear">Clear</button>` : ""}`;
-      const inp = ctl.querySelector("input");
-      const put = async value => {
-        try { await api("POST", `/api/plugins/${p.name}/secret`, { key: sec.key, value }); toast(`${sec.key} ${value === null ? "cleared" : "saved"}; ${p.name}'s services restarted`); redraw(); }
-        catch (x) { toast(x.message); }
-      };
-      ctl.addEventListener("click", e => { const a = e.target.closest("[data-a]"); if (!a) return; if (a.dataset.a === "clear") put(null); else if (inp.value) put(inp.value); });
-      inp.addEventListener("keydown", e => { if (e.key === "Enter" && inp.value) { e.preventDefault(); e.stopPropagation(); put(inp.value); } });
-    }
-    if (p.cli || p.hint) setRow(pane, "For agents", (p.cli ? `<code>orbit-agent p ${esc(p.name)} …</code>` : "") + (p.hint ? ` ${esc(p.hint)}` : ""));
-  }
-  if (!d.local) setRow(pane, "", "Services, secrets and logs are managed on the server's own machine.");
-}
 function settingsAbout(pane) {
   const here = ["127.0.0.1", "localhost"].includes(location.hostname) ? `this Mac (${location.host})` : location.host;
   const sv = setRow(pane, "Orbit server", `The backend this window shows: ${esc(here)}. Agents keep running when the app closes.`);
-  api("GET", "/api/version").then(v => { sv.textContent = `${v.version} · plugin API ${v.api}`; }).catch(() => {});
+  api("GET", "/api/version").then(v => { sv.textContent = v.version; }).catch(() => {});
   if (inApp()) {
     const c = setRow(pane, "Connect to another server", "Show an orbit server on another machine (its URL, from Copy URL there), or this Mac's again.");
     c.innerHTML = `<button type="button" class="btn sm">Connect…</button>`;

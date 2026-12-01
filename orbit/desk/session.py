@@ -59,19 +59,12 @@ def orbit_line(s: "Session") -> str:
             "(recurring work; a watch runs CMD for free and wakes you only on new events). Be proactive: when work needs a "
             "later look, schedule it yourself and say so; never sleep or poll in a turn. Show files and pages with "
             "orbit-agent instead of pasting long content. Before working with another session, read Orbit's skill "
-            f"{ORBIT_SKILLS / 'orbit-agents' / 'SKILL.md'}." + _harness_hint(s) + _plugin_hints())
+            f"{ORBIT_SKILLS / 'orbit-agents' / 'SKILL.md'}." + _harness_hint(s))
 
 
 def _harness_hint(s: "Session") -> str:
     cls = DRIVERS.get(s.harness)
     return getattr(cls, "agent_hint", "") if cls else ""
-
-
-def _plugin_hints() -> str:
-    """What the user's plugins add for agents (their [agent] hint), still on the one line."""
-    from orbit import plugins
-    h = plugins.hints()
-    return (" Plugins (`orbit-agent p NAME ARGS…` runs a plugin's command): " + "; ".join(h) + ".") if h else ""
 
 
 def orbit_skill_hint(text: str) -> str:
@@ -94,7 +87,7 @@ def clip(text: str, n: int) -> str:
 
 
 MODES = ["default", "acceptEdits", "auto", "plan", "bypassPermissions"]  # every mode Orbit knows; a harness says which it maps (Driver.modes)
-ORIGINS_KEPT = 500  # a session remembers where its last 500 plugin-sent requests came from (and their client ids)
+ORIGINS_KEPT = 500  # a session remembers where its last 500 requests sent from elsewhere came from (and their client ids)
 NOTES_KEPT = 200  # and its last 200 note cards
 DEFAULT_GROUPS = [{"id": "main", "name": "Main"}, {"id": "projects", "name": "Projects"}, {"id": "personal", "name": "Personal"}]
 FLEET_GROUP = "fleet"  # helper sessions live outside the user's groups: no tab, no left-panel row
@@ -130,7 +123,7 @@ class Session:
         self.pending: list[dict] = meta.get("pending", [])  # queued requests not yet sent: survive restarts
         self.fleet: bool = meta.get("fleet", False)  # a Fleet helper (⌘K quick asks, `orbit-agent ask`)
         self.hidden: list[int] = meta.get("hidden", [])  # cards replaced by an edited request (ids only)
-        self.origins: dict[str, dict] = meta.get("origins", {})  # card id → where the request came from (a plugin)
+        self.origins: dict[str, dict] = meta.get("origins", {})  # card id → where the request came from (a webhook, a chat)
         self.client_ids: dict[str, int] = meta.get("client_ids", {})  # a sender's id for a request → its card (sent once)
         self.notes: list[dict] = meta.get("notes", [])  # note cards (a voice call's transcript): not requests, kept here
         self.voice: dict = meta.get("voice") or {}  # its agent's voice instructions, reminder, ack (services/live/agentvoice.py)

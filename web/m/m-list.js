@@ -157,7 +157,7 @@ function rowHtml(s) {
     `<span class="l1"><span class="nm">${esc(sessionTitle(s))}</span>${machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span></span>` +
     `<span class="l2${pv.dim ? " dim" : ""}">${esc(pv.text)}</span></button>`;
 }
-/* ---- the tab layout every screen shares (orbit/desk/layout.py): a group's file tabs (files, notes, a plugin's views,
+/* ---- the tab layout every screen shares (orbit/desk/layout.py): a group's file tabs (files, notes,
    Schedules, Calendar), in its tab row's order, under its sessions; a tap opens one where the app keeps that kind. */
 async function loadLayoutTabs() {
   try { S.layout = await api("GET", "/api/layout"); renderList(); } catch {}
@@ -165,15 +165,12 @@ async function loadLayoutTabs() {
 function groupTabs(gid) {
   const L = S.layout && S.layout.layout; if (!L) return [];
   const ord = ((L.order || {})[gid]) || [], pos = p => { const k = ord.indexOf("f:" + p); return k < 0 ? 1e9 : k; };
-  return [...(((L.ftabs || {})[gid]) || [])].filter(t => t && t.path).sort((a, b) => pos(a.path) - pos(b.path));
+  return [...(((L.ftabs || {})[gid]) || [])].filter(t => t && t.path && !t.path.startsWith("plugin:")).sort((a, b) => pos(a.path) - pos(b.path));
 }
-const parsePluginTab = p => { const m = /^plugin:([a-z0-9_-]+)\/(~doc|~list|[a-z0-9_-]+)\/(.*)$/.exec(p || ""); try { return m && { plugin: m[1], kind: m[2], key: decodeURIComponent(m[3]) }; } catch { return null; } };
 function ftabInfo(t) {
   const p = t.path;
   if (p === "orbit:calendar") return { icon: "calendar", title: "Calendar", sub: "" };
   if (p === "orbit:schedules") return { icon: "clock", title: "Schedules", sub: "" };
-  const pv = parsePluginTab(p);
-  if (pv) return { icon: "plug", title: t.title || pv.key || pv.kind, sub: pv.plugin };
   const m = /^\/@([\w-]+)(\/.*)$/.exec(p);
   return { icon: isNotePath(p) ? "note" : "file", title: basename(p), sub: m ? `${m[1]}: ${tilde(dirname(m[2]))}` : tilde(dirname(p)) };
 }
@@ -187,12 +184,6 @@ function openFtab(path) {
   const go = (area, page) => { pushPage(page, "sessions"); if (page.refresh) page.refresh(); };  // (here, over the list: Back comes back to it)
   if (path === "orbit:calendar") { go("misc", calendarPage()); loadMisc(); return; }
   if (path === "orbit:schedules") { go("misc", schedulesPage()); loadMisc(); return; }
-  const pv = parsePluginTab(path);
-  if (pv) {
-    go("misc", pv.kind === "~doc" ? pdocPage(pv.plugin, pv.key, t.title) : pv.kind === "~list" ? plistPage({ plugin: pv.plugin, source: pv.key, title: t.title || pv.key })
-      : pthreadPage(pv.plugin, pv.kind, pv.key, t.title));
-    return;
-  }
   if (isNotePath(path)) go("notes", notePage(path)); else go("files", filePage(path));
 }
 function workingStripHtml() {
@@ -257,7 +248,7 @@ $("#slist").addEventListener("click", e => {
 });
 
 /* ===================================================================== pull to refresh
-   A list's own (the Sessions list's, a plugin's list): the native bounce is off (overscroll-behavior), so a pull from
+   A list's own (the Sessions list's): the native bounce is off (overscroll-behavior), so a pull from
    the top moves the list down after the finger (damped); past the line, letting go runs `refresh` (the spinner stays
    until it is done, half a second at least). */
 const PULL_SVG = '<svg width="22" height="22" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-dasharray="24 9"/></svg>';

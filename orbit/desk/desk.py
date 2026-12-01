@@ -262,7 +262,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             seen = {key.split(":", 1)[1]: v for key, v in self.seen_models.items() if key.startswith(k + ":")}
             out.append({"id": k, "label": cls.label, "models": cls.models(), "efforts": list(cls.efforts),
                         "modes": list(cls.modes), "default_seen": seen.get("", ""), "seen": seen,
-                        "steers": bool(cls.steers), "local_only": bool(cls.local_only), "icon": cls.icon_url})
+                        "steers": bool(cls.steers), "local_only": bool(cls.local_only)})
         return out
 
     def rename(self, sid: str, name: str) -> dict:
@@ -514,7 +514,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
     def external(self, limit: int = 40, q: str = "") -> list[dict]:
         """Conversations started outside Orbit (a terminal, anywhere) that a harness can resume: newest first, or with
         q the ones that match it, best first (from the server's index: desk/external_index.py; never waits on a
-        plugin harness, whose list comes in the background)."""
+        listed harness, whose list comes in the background)."""
         from orbit.desk import external_index
         try:  # {harness: {Orbit session: its conversation}} (see Driver.link)
             ids = json.loads((self.state_dir / "harness-ids.json").read_text())

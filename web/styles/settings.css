@@ -76,8 +76,6 @@
 .set-pane .pl-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--ink-3); margin-right:6px; vertical-align:1px; }
 .set-pane .pl-dot.ok { background:var(--ok, #2e9d58); }
 .set-pane .pl-dot.bad { background:var(--err); }
-.set-pane .pl-log { max-height:220px; overflow:auto; margin:0 0 10px; padding:8px 10px; background:var(--code-bg); border-radius:var(--r-s); font:calc(11px * var(--ui-k))/1.45 var(--mono); white-space:pre-wrap; }
-.set-pane .pl-sec { width:170px; }
 .set-pane .set-ctl .btn + .btn, .set-pane .set-ctl .fin + .btn { margin-left:6px; }
 .set-pane .mono { font-family:var(--mono); font-size:calc(11px * var(--ui-k)); }
 

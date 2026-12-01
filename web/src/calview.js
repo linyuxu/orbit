@@ -3,8 +3,8 @@
 /* A main tab (⌘⌃C) or a side tab: today's and tomorrow's meetings (W: a week, paged), one 44px row each — the time,
    the organizer's initial, the title, `now` / `overlap`, "organizer · accepted/total", Join. Blocks (all day,
    declined, canceled, free, untitled, placeholders, your own) hide behind a per-day "N blocks". A meeting opens in
-   place (→, a click; several can be open): its people, the invitation, related sessions and what plugins relate to it
-   (API 2.1, [meeting] related), Prep / Copy link. The cursor's meeting's note is in a pane pinned under the list
+   place (→, a click; several can be open): its people, the invitation, related sessions,
+   Prep / Copy link. The cursor's meeting's note is in a pane pinned under the list
    (calnote.js). The side pane stays free for a session. */
 XV.span = LS.get("calSpan", "days");  // "days": today + tomorrow · "week": 7 days from the paged week's start
 XV.opened = new Set();                // meetings opened in place
@@ -14,30 +14,9 @@ const CAL_STOP = new Set(("the and for with sync weekly meeting meet call chat d
 const calKey = ev => ev.id + ":" + ev.start;
 const calRange = ev => ev.all_day ? "all day" : `${hm24(ev.start)}–${hm24(ev.end)}`;
 const calInitial = s => (String(s || "?").trim().replace(/^[^\p{L}\p{N}]+/u, "")[0] || "?").toUpperCase();
-/* A person's square: their photo when a plugin says who they are (Plugin API 1.2, [people]: GET /api/people), else the
-   initial. Names are asked for once, in a batch, after the draw; what comes back redraws what shows them. */
-const PEOPLE = new Map(), PEOPLE_ASK = new Set();  // normalised name -> {avatar, handle} | null (not known)
-let PEOPLE_OFF = false;
-const personKey = n => String(n || "").split(/\s+/).filter(Boolean).join(" ");
+/* A person's square: their initial. */
 function calAvatar(name, cls = "") {
-  const k = personKey(name), p = PEOPLE.get(k);
-  if (k && !PEOPLE.has(k) && !PEOPLE_OFF) { PEOPLE_ASK.add(k); clearTimeout(calAvatar.t); calAvatar.t = setTimeout(askPeople, 60); }
-  const tip = esc(name || "") + (p && p.handle ? ` (@${esc(p.handle)})` : "");
-  return p && p.avatar ? `<span class="mav${cls}" title="${tip}"><img src="${esc(p.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
-    : `<span class="mav${cls}" title="${tip}">${esc(calInitial(name))}</span>`;
-}
-async function askPeople() {
-  const names = [...PEOPLE_ASK]; PEOPLE_ASK.clear();
-  if (!names.length || PEOPLE_OFF) return;
-  names.forEach(n => PEOPLE.set(n, null));  // (asked: not again while the answer is on its way)
-  let got;
-  try { got = (await api("POST", "/api/people", { names })).people || {}; }
-  catch { PEOPLE_OFF = true; return; }  // (another machine's page: 403; initials stay)
-  let any = false;
-  for (const [n, v] of Object.entries(got)) if (v && (v.avatar || v.handle)) { PEOPLE.set(personKey(n), v); any = true; }
-  if (!any) return;
-  if (typeof xKind === "function" && xKind() === "calendar") renderX();
-  const pop = document.getElementById("meetpop"); if (pop && modal && modal.kind === "meetpop" && modal.redraw) modal.redraw();
+  return `<span class="mav${cls}" title="${esc(name || "")}">${esc(calInitial(name))}</span>`;
 }
 function calAccepted(ev) {
   const g = ev.guests || [];
@@ -50,21 +29,6 @@ function calRelated(ev) {
   if (!words.length) return [];
   return [...S.sessions.values()].filter(s => !s.fleet && !s.closed && words.some(w =>
     (s.name + " " + (s.last ? s.last.text : "")).toLowerCase().includes(w))).slice(0, 4);
-}
-/* What the plugins relate to a meeting (POST /api/calendar/related), asked once per meeting when it is opened. */
-const CAL_REL = new Map();  // calKey -> [{plugin, title, detail?, url?, path?}] (null: being asked)
-function calPluginRelated(ev) {
-  const k = calKey(ev);
-  if (!CAL_REL.has(k)) {
-    CAL_REL.set(k, null);
-    api("POST", "/api/calendar/related", { event: ev }).then(d => {
-      CAL_REL.set(k, d.items || []);
-      if (!(d.items || []).length || xKind() !== "calendar" || !XV.opened.has(k)) return;
-      renderX();
-      const box = XV.cur === k && $(`#xbody .cal-open[data-for="${CSS.escape(k)}"]`); if (box) box.scrollIntoView({ block: "nearest" });
-    }).catch(() => CAL_REL.set(k, []));
-  }
-  return CAL_REL.get(k) || [];
 }
 function calLinkify(text) {
   return esc(text || "").replace(/https?:\/\/[^\s<>"')]+/g, u => `<a href="${u}" data-url="${u}">${u}</a>`);
@@ -136,9 +100,8 @@ function calOpenHtml(ev, k) {
   const guests = (ev.guests || (ev.people || []).map(name => ({ name, status: "" }))).filter(g => !g.me);
   const people = guests.length ? `<div class="mpeople">${guests.map(g => `<span class="mchip ${esc(g.status || "")}" title="${esc(g.name)}${g.status ? " · " + esc(g.status) : ""}">${calAvatar(g.name, " sm")}${esc(g.name)}</span>`).join("")}</div>` : "";
   const desc = (ev.notes || "").trim();
-  const rel = calRelated(ev), prel = calPluginRelated(ev);
-  const relHtml = rel.map(s => `<span class="mses" data-ses="${esc(s.id)}" title="Open beside (the side pane)">${sessionMark(s, 12)}${esc(s.name)}</span>`).join("")
-    + prel.map((x, i) => `<span class="mses mprel" data-prel="${esc(k)}:${i}" title="${esc([x.detail, x.url || (x.path && tilde(x.path)), "from " + x.plugin].filter(Boolean).join(" · "))}">${I(x.url ? "external" : x.path ? "file" : "link", 12)}${esc(x.title)}</span>`).join("");
+  const rel = calRelated(ev);
+  const relHtml = rel.map(s => `<span class="mses" data-ses="${esc(s.id)}" title="Open beside (the side pane)">${sessionMark(s, 12)}${esc(s.name)}</span>`).join("");
   return `<div class="cal-open" data-for="${esc(k)}">` +
     `<div class="mline">${esc([dayLabel(ev.start), calRange(ev), ev.calendar, ev.location, ev.recurring ? "repeats" : ""].filter(Boolean).join(" · "))}</div>` +
     people +
@@ -186,13 +149,13 @@ function calMenu(r, where) {
     { label: "Copy link", key: "C", disabled: !ev.link, run: () => calCopyLink(ev) },
     { label: "Prep: an agent prepares me, into the note", key: "P", run: () => prepMeeting(ev) },
     EMBED ? null : { label: "Quote to session", sub: () => calQuoteSub(ev) },
-    { label: "Refresh", key: "R", run: () => { S.calCache.clear(); CAL_REL.clear(); loadX(true); } },
+    { label: "Refresh", key: "R", run: () => { S.calCache.clear(); loadX(true); } },
   ].filter(Boolean), where);
 }
 /* Keys in the Calendar (the list has the keyboard; the note's editor keeps its own). */
 function calKeyDown(combo) {
   const r = calRow();
-  if (combo === "KeyR") { S.calCache.clear(); CAL_REL.clear(); loadX(true); return true; }
+  if (combo === "KeyR") { S.calCache.clear(); loadX(true); return true; }
   if (combo === "KeyW") { calSpan(XV.span === "week" ? "days" : "week"); return true; }
   if (XV.span === "week" && (combo === "A:ArrowLeft" || combo === "A:ArrowRight")) { xWeek(combo === "A:ArrowLeft" ? -1 : 1); return true; }
   if (XV.span === "week" && combo === "KeyT") { xWeek(0); return true; }
@@ -219,13 +182,6 @@ $("#xview").addEventListener("click", e => {
   if (row && !t.closest("[data-join]")) { done(); calOpen(row.dataset.xk); $("#xbody").focus({ preventScroll: true }); return; }
   const join = t.closest("[data-join]"); if (join) { done(); const r = XV.rows.find(x => x.k === join.dataset.join); if (r) openUrl(r.ev.link); return; }
   const blk = t.closest("[data-blk]"); if (blk) { done(); const d = +blk.dataset.blk; if (XV.blocks.has(d)) XV.blocks.delete(d); else XV.blocks.add(d); renderX(); return; }
-  const pr = t.closest("[data-prel]");
-  if (pr) {
-    done();
-    const at = pr.dataset.prel.lastIndexOf(":"), x = (CAL_REL.get(pr.dataset.prel.slice(0, at)) || [])[+pr.dataset.prel.slice(at + 1)];
-    if (x && x.url) openUrl(x.url); else if (x && x.path) openFile(x.path); else if (x) toast(x.detail || x.title);
-    return;
-  }
   const ses = t.closest("[data-ses]"); if (ses) { done(); openSide({ kind: "session", sid: ses.dataset.ses }, { focus: true }); return; }
   const url = t.closest("[data-url]"); if (url) { done(); openUrl(url.dataset.url); return; }
   const act = t.closest("[data-ma]");

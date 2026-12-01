@@ -228,7 +228,7 @@ class Proc:
             pass
 
     def write_meta(self) -> None:
-        """argv, cwd, tag, times, pid, the exit code. Never the environment (it can hold a plugin's secrets)."""
+        """argv, cwd, tag, times, pid, the exit code. Never the environment (it can hold secrets)."""
         m = {"proc": self.id, "argv": self.argv, "cwd": self.cwd, "tag": self.tag, "started": self.started,
              "pid": self.pid, "code": self.code, "ended": self.exit_ts, "truncated_before": self.truncated_before}
         try:

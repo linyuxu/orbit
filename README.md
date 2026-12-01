@@ -104,9 +104,9 @@ cli/orbit tools install
 ## Learn more
 
 - [docs/guide.md](docs/guide.md): everything in detail (the server, other machines, the app, shells, notes,
-  schedules, plugins, the code layout).
-- [builddoc/](builddoc/): the design documents; [builddoc/plugins.md](builddoc/plugins.md) to extend Orbit without
-  changing it; [builddoc/harness-protocol.md](builddoc/harness-protocol.md) to add an agent.
+  schedules, the code layout).
+- [builddoc/](builddoc/): the design documents; [builddoc/harness-protocol.md](builddoc/harness-protocol.md) §6: the
+  driver contract a harness module implements.
 - [CHANGELOG.md](CHANGELOG.md): what changed.
 - Tests: `uv run python -m unittest discover -s tests` (the pictures above: `uv run --with playwright python
   docs/make_screenshots.py`, made from a demo with no API calls).

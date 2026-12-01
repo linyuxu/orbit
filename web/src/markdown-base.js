@@ -1,7 +1,6 @@
 "use strict";
 /* ===================================================================== markdown */
-/* One instance per mode with the same rules: `md` for answers and notes (+ markdown.js: mentions, file links, local
-   images), `pmd` for what a plugin sends (plugin mode, below: no local paths, only safe links). */
+/* `md`: answers and notes (+ markdown.js: mentions, file links, local images). */
 function makeMd() {
 const md = window.markdownit({ html: false, linkify: true, breaks: false, typographer: false,
   highlight(code, lang) {

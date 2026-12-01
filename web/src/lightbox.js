@@ -109,12 +109,12 @@ if (window.__ORBIT_APP__ || (() => { try { return window.parent !== window && wi
     return null;
   };
 }
-/* A picture in a view (a plugin's thread or doc, a group's home, the calendar): a click shows it here, unless it is a
+/* A picture in a view (a group's home, the calendar): a click shows it here, unless it is a
    link's or a button's (a message list's pictures: msglist.js mdClick, the same). */
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.tagName !== "IMG" || lbOn() || t.closest("a, button, .ej, #lightbox, .tav, .gicon, .lk-prev")) return;
-  if (!t.closest("#xview, .pview, .pthread, .pdoc, .hw .wb, .md")) return;
+  if (!t.closest("#xview, .hw .wb, .md")) return;
   if (t.closest(".md") && t.closest("#cards, .msgs")) return;  // (taken there)
   e.preventDefault();
   openLightbox(t.currentSrc || t.src);

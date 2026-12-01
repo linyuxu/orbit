@@ -19,7 +19,7 @@ class Driving:
     """Desk methods: driving the harness: its process, its events into cards, the queue, model, mode, restart."""
 
     def _make_driver(self, s: Session, resume: bool) -> Driver:
-        cls = DRIVERS.get(s.harness) or unavailable(s.harness)  # (its plugin gone: the session says why)
+        cls = DRIVERS.get(s.harness) or unavailable(s.harness)  # (its harness gone: the session says why)
         holder: dict[str, Driver] = {}
 
         def emit(ev: DriverEvent) -> None:
@@ -391,14 +391,13 @@ class Driving:
                 text = nxt["text"]
                 hint = orbit_skill_hint(text)  # (one [orbit] line in all: history strips exactly one)
                 o = nxt.get("origin") or {}
-                if o.get("label") == "Voice" and not o.get("plugin") and "live" in (o.get("data") or {}):  # GPT Live
+                if o.get("label") == "Voice" and "live" in (o.get("data") or {}):  # GPT Live
                     hint = (hint + " This request came by voice (the user's transcribed speech: it may mishear words); "
                             "the start of your answer is spoken back to them, so lead with the takeaway in a sentence "
                             "or two; code, tables and details stay in Orbit. If they ask to end the call (hang up, turn the voice "
                             "off), run `orbit-agent hangup`.").strip()
-                elif o.get("label") or o.get("plugin"):  # a plugin sent it: the agent knows where its answer goes
-                    via = " ".join(f"This request came via {o.get('label') or o.get('plugin')}"
-                                   f"{' (the ' + o['plugin'] + ' plugin)' if o.get('plugin') else ''}; your answer is "
+                elif o.get("label"):  # sent from elsewhere (a chat, a webhook): the agent knows where its answer goes
+                    via = " ".join(f"This request came via {o['label']}; your answer is "
                                    "sent back there, so write it for that reader.".split())
                     hint = (hint + " " + via).strip()
                 if s.fork_carry:  # a fork its harness could not make: the conversation so far goes with the first request

@@ -35,17 +35,15 @@ function placeFocus(key, was) {
 }
 /* Show the session view, the file view or ± Review in the main pane. */
 function showMain() {
-  const isX = xOn(), isP = isPluginTab(S.file), isW = isWebTab(S.file), isFile = !!S.file && !isX && !isP && !isW;
+  const isX = xOn(), isW = isWebTab(S.file), isFile = !!S.file && !isX && !isW;
   if (xKind() !== "home" && typeof homeUnshown === "function") homeUnshown();
   $("#sessview").hidden = !!S.file || EMBED_REVIEW || isX;
   $("#fileview").hidden = !isFile;
-  $("#pview").hidden = !isP;
   $("#webtab").hidden = !isW;
   $("#reviewview").hidden = !EMBED_REVIEW;
   $("#xview").hidden = !isX;
   if (!isX && XN.editing) leaveCalNote(false);  // left the Calendar tab while writing its note: saved
   if (isX) { if (EMBED_X) renderX(); else { renderStatus(); loadX(); } return; }
-  if (isP) { showPluginTab(S.file); return; }
   if (isW) { showWebTab(S.file); return; }
   if (isFile) { showFile(S.file); return; }
   if (EMBED_REVIEW) return;
@@ -333,7 +331,7 @@ $("#cards").addEventListener("click", e => {
 });
 $("#cards").addEventListener("contextmenu", e => {
   const fr = e.target.closest("code.fref"), s = cur();
-  if (!fr && s && e.target.closest(".ans") && !getSelection().toString()) {  // an answer: the plugins' actions on it
+  if (!fr && s && e.target.closest(".ans") && !getSelection().toString()) {  // an answer: its menu (copy, quote, pin, the journal)
     const id = +((e.target.closest(".card") || {}).id || "").replace("card-", "");
     const c = (S.cards.get(s.id) || []).find(x => x.id === id);
     if (answerMenu(c, { at: { x: e.clientX, y: e.clientY } })) e.preventDefault();

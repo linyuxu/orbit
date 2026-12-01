@@ -15,7 +15,7 @@ Split it in two:
 | Process | Owns | Restarts |
 |---|---|---|
 | **Harness Server** (`orbit/harness_server/`) | the agent processes: spawn, stdin, an output journal on disk, signals, exit codes, memory; later the ⌘J ptys | rarely: small, stdlib only, almost never changed |
-| **Orbit Server** (`orbit/server`, `orbit/desk`, `orbit/drivers` …) | everything else: drivers (each harness's output), sessions, cards, queue, API, pages, plugins, schedules, federation, notes, files | any time: a restart no longer touches the agents |
+| **Orbit Server** (`orbit/server`, `orbit/desk`, `orbit/drivers` …) | everything else: drivers (each harness's output), sessions, cards, queue, API, pages, schedules, federation, notes, files | any time: a restart no longer touches the agents |
 | Front ends (the app, a browser, the phone) | clients of the Orbit Server, unchanged | any time |
 
 The drivers stay in the Orbit Server on purpose: they change with every harness release. The Harness Server knows
@@ -41,7 +41,7 @@ In `<state>/harness/` (mode 0700, created before anything in it):
   104-byte `sun_path` limit of macOS), `server.lock` (an exclusive `flock` held for its life: one instance; a stale
   socket is unlinked only while holding it), `server.pid`, `server.log` (rotated at 5 MB, one old copy kept).
 - `procs/<proc>/meta.json`: argv, cwd, tag, started, pid, exit code once exited. Never the environment (protocol
-  agents get plugin secrets through it). `procs/<proc>/journal.<n>`: the output journal (§2.3).
+  agents get secrets through it). `procs/<proc>/journal.<n>`: the output journal (§2.3).
 
 Start: `chdir("/")`, its own session (`start_new_session`), stdio to its log, `RLIMIT_NOFILE` raised (a GUI-started
 process gets 256; each agent holds four). `procs/` left by an earlier instance is deleted: a process is never adopted
@@ -336,6 +336,8 @@ is plain JSON (sets → sorted lists, int keys → strings and back, no object r
 
 ### 10.3 Protocol agents (a plugin's `[harness.<id>]`)
 
+(Gone with plugins in 0.2.0; kept as the record.)
+
 - The hand-off is invisible to the agent (the same process, the same pipes), so every protocol agent qualifies; no
   protocol change and no opt-in.
 - Safe: the base rule. Checkpoint: `seq`, `req_id`, `conversation`, `terminal`. (`describe()` is cached per class.)
@@ -399,12 +401,11 @@ missing):
 2. **Signals during start-up.** SIGTERM/SIGINT/SIGUSR1 handlers are installed before `host()`; a signal during
    start-up is remembered and acted on as soon as the server is up (a hand-off again, or stop with the agents), so
    `_take_handoffs` is never cut in half.
-3. **Plugin tokens survive a restart** (else a handed-off protocol agent's calls back are no longer recognised): a
-   plugin keeps its `ORBIT_PLUGIN_TOKEN` across server starts, in `<state>/plugin-tokens.json` (0600). Test it.
+3. (Plugin tokens: gone with plugins in 0.2.0.)
 4. **B attaches only what it can.** The hand-off records `harness` (and Codex `exec: false`). B attaches only when
    its new driver is a `ProcessDriver`, `reattachable`, of the same harness (Codex: `restore` forces
    `_set_exec(False)`); `attach` is wrapped in a try. Otherwise the session is cut off (`interrupted`, resumed as
-   today) and the process is ended with the unattached ones. Plugin gone, `ORBIT_CODEX_EXEC` toggled: tested.
+   today) and the process is ended with the unattached ones. `ORBIT_CODEX_EXEC` toggled: tested.
 5. **No Stop or steer slips into a hand-off.** `Desk.stop` and steer refuse (503) while `stopping_all`, like send;
    the `can_hand_off()` check and `detach()` run under the driver's lock; the Stop escalation timer does nothing to a
    detached process.
@@ -460,8 +461,6 @@ Where §10 left a detail open, and the few places it was changed:
 - **Signals at start-up**: one handler for SIGTERM, SIGINT and SIGUSR1 from right after the lock; it records the
   wish (SIGUSR1 wins) and, once the HTTP server exists, stops it. A wish recorded during start-up is acted on just
   before `serve_forever` (tested: a SIGTERM while the hand-offs are taken; they are handed off again).
-- **Plugin tokens**: `<state>/plugin-tokens.json` `{plugin: token}`, 0600, rewritten at each `plugins.load` (tokens
-  of plugins not loaded this time are kept); not writable: logged, and they change at the next start as before.
 - **Status bar**: the first, disabled line of the status bar's ⋯ menu, from `GET /api/harness-server` asked at each
   `hello` of the event stream (page load and every server restart). This machine only (§10.6.9).
 - **Fakes**: `fake_codex_app.py` `slow N`, `gapask N`, `nested`, `$FAKE_THREAD_DELAY`, `stdin.log`; `fake_agy.py`

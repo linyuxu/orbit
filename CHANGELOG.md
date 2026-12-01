@@ -1,12 +1,16 @@
 # Changelog
 
-Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Settings → About); the plugin API it
-offers is `API_VERSION` there, which a plugin's `requires_api` is checked against. A plugin API change says so here:
-**added** (a minor version: old plugins keep working) or **changed** (a major version).
+Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Settings → About).
 
 ## 0.2.0 (unreleased)
 
-Plugins: Orbit can be extended without changing it, and updated with `git pull` without touching the extensions.
+- **Plugins are removed** (the plugin API entries below are history): an integration is a change to Orbit's code.
+  Gone: `orbit/plugins.py`, `services/plugin_{services,items,views}.py`, `drivers/protocol.py` (Harness Protocol
+  agents: only plugins declared them), `/api/plugins/…`, `/api/plugin-ui`, `/api/palette`, `/api/people`,
+  `/api/calendar/related`, `orbit plugin …`, `orbit-agent p`, Settings → Plugins, a plugin's left tabs, main and
+  side tabs, status items, ⌘O sources, the Calendar's plugin related items and photos (initials stay), the phone's
+  plugin views, `examples/`, and `API_VERSION`. A chat bridge or a webhook still sends requests through the HTTP API
+  with an origin ("via …" on the card); the Group home's source for them is "Elsewhere". About 10,000 lines less.
 
 - Formulas are KaTeX's own again: the Calendar's meeting panel named its rules .mopen / .mrel, KaTeX's names for an
   opening delimiter and a relation, so every ( and = of a formula was a grey flex box 138 px in (answers, notes, views).

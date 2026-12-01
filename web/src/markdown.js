@@ -100,36 +100,3 @@ function renderMd(src) {
   mdCache.set(key, html);
   return html;
 }
-/* Plugin mode (plugin API 2.0, builddoc/plugin-views.md §8.6): what a plugin sends (a thread's messages, a doc) is
-   drawn with the answers' rules but never reaches this machine's files: no /api/raw, no file links, no ~/; images
-   only https: and svc: (its service's files, through Orbit: /api/plugins/NAME/svc/…); links only https:, http:,
-   mailto: and the plugin's declared schemes. Anything else is left as its text. */
-const pmd = makeMd();
-const svcUrl = (plugin, u) => (typeof withToken === "function" ? withToken : x => x)(`/api/plugins/${encodeURIComponent(plugin)}/svc${u.slice(4)}`);
-const pluginLinkOk = (href, schemes) => { const m = /^([a-z][a-z0-9+.-]*):/i.exec(href || ""); return !!m && (/^(https?|mailto)$/i.test(m[1]) && !/^https?:(?!\/\/)/i.test(href) || (schemes || []).includes(m[1].toLowerCase())); };
-const pluginImgSrc = (src, plugin) => /^https:\/\//i.test(src) ? src : /^svc:\/[^/]/i.test(src) ? svcUrl(plugin, src) : null;
-{
-  const linkOpen = pmd.renderer.rules.link_open, img = pmd.renderer.rules.image;
-  pmd.renderer.rules.link_open = (tokens, idx, opts, env, self) => {
-    env.dropLink = !pluginLinkOk(tokens[idx].attrGet("href"), env.schemes);
-    return env.dropLink ? "" : linkOpen(tokens, idx, opts, env, self);
-  };
-  pmd.renderer.rules.link_close = (tokens, idx, opts, env, self) => {
-    if (env.dropLink) { env.dropLink = false; return ""; }
-    return self.renderToken(tokens, idx, opts);
-  };
-  pmd.renderer.rules.image = (tokens, idx, opts, env, self) => {
-    const t = tokens[idx], src = pluginImgSrc(t.attrGet("src") || "", env.plugin);
-    if (!src) return esc(t.content || "");
-    t.attrSet("src", src);
-    return img ? img(tokens, idx, opts, env, self) : self.renderToken(tokens, idx, opts);
-  };
-}
-function renderPluginMd(src, plugin, schemes = []) {
-  const key = "\u0001" + plugin + "\0" + schemes.join(",") + "\0" + src;
-  if (mdCache.has(key)) return mdCache.get(key);
-  const html = pmd.render(src || "", { plugin, schemes });
-  if (mdCache.size > 400) mdCache.clear();
-  mdCache.set(key, html);
-  return html;
-}

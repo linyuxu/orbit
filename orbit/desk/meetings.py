@@ -142,7 +142,6 @@ class Meetings:
 
     # ---------- Prep: a Fleet helper prepares you for a meeting; its brief is appended to the meeting's note
     def meeting_prep(self, event: dict, path: str) -> dict:
-        from orbit import plugins
         from orbit.workspace import files, notes
         note = files._abs(path)
         if not note.is_file():
@@ -162,9 +161,6 @@ class Meetings:
                 "person · what they will ask or want); open items and decisions to make; links to the sessions, notes and "
                 "files that matter (as paths). Your answer is "
                 "appended to the meeting note as it is; do not edit the note yourself.")
-        extra = plugins.meeting_context(event)  # (API 2.1) what the plugins' [meeting] prep adds
-        if extra:
-            text += "\n\nWhat my tools add about it:\n" + "\n".join(f"\n### From {x['plugin']}\n{x['text']}" for x in extra)
         r = self.fleet_ask(text, str(note.parent))
         sid, cid = r["session"]["id"], r["card"]["id"]
         self.card_hooks[(sid, cid)] = lambda c: self._prep_done(c, note, r["session"]["name"])

@@ -10,7 +10,6 @@ An item is the spec of what a side tab shows (the page's side.js draws them): {"
   review    ± Review of a folder: root, sid
   session   another session's conversation: sid
   schedules, calendar   Orbit's own views
-  pview     a plugin's view: path, title
 Kept in <state>/side.json ({sid: state}); SIDE_KEPT items each.
 """
 
@@ -24,7 +23,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-KINDS = {"web", "file", "review", "session", "schedules", "calendar", "pview"}
+KINDS = {"web", "file", "review", "session", "schedules", "calendar"}
 SIDE_KEPT = 20
 ID_RE = re.compile(r"^[\w-]{1,40}$")
 SPEC_MAX = 4000  # characters of JSON

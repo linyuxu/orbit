@@ -1,5 +1,5 @@
 """A PDF on the web, beside or as a tab (GET /api/webkind, /api/webpdf; web/src/side.js framePdf): a sandboxed frame has
-no plugins, so the browser's PDF viewer never ran there (blank). The server passes a PDF on (only a PDF: anything else
+no PDF viewer, so the browser's never ran there (blank). The server passes a PDF on (only a PDF: anything else
 could run as Orbit's page) for a frame of Orbit's own. The sites here are a local server's.
 
 Run: uv run python -m unittest discover -s tests -v

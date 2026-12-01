@@ -111,13 +111,28 @@ function cardHtml(c) {
   try { return cardHtml0(c); } finally { MD_MACHINE = ""; MD_CWD = ""; }
 }
 const VOICE_SENT_TIP = "Asked in a voice call (GPT Live). The agent got the words below as they were transcribed; what you said while it waited to start is joined into this one request. It also got one line not shown here: “This request came by voice (the user's transcribed speech: it may mishear words); the start of your answer is spoken back to them, so lead with the takeaway in a sentence or two; code, tables and details stay in Orbit.”";
-/* Where a request came from, when a plugin sent it (Slack, a webhook …): "via <label>", a link if it gave one. */
+/* Where a request came from, when it was sent from elsewhere (a chat, a webhook …): "via <label>", a link if it gave one. */
 function originHtml(o) {
-  if (!o || !(o.label || o.plugin)) return "";
-  if (o.label === "Voice" && !o.plugin) return `<div class="origin" title="${esc(VOICE_SENT_TIP)}">${I("mic", 11)}via Voice</div>`;
-  const what = esc(o.label || o.plugin), tip = esc(`Sent by the ${o.plugin || "a"} plugin`);
+  if (!o || !o.label) return "";
+  if (o.label === "Voice") return `<div class="origin" title="${esc(VOICE_SENT_TIP)}">${I("mic", 11)}via Voice</div>`;
+  const what = esc(o.label), tip = esc(`Sent through Orbit's API by ${o.label}`);
   const url = o.url && /^(https?|slack):\/\//.test(o.url) ? o.url : "";
-  return `<div class="origin" title="${tip}">${I("plug", 11)}via ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${what}</a>` : what}</div>`;
+  return `<div class="origin" title="${tip}">${I("external", 11)}via ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${what}</a>` : what}</div>`;
+}
+/* An answer's menu (right-click, or its ⋯ on a touch screen): copy, quote, the journal, pin to the group's home. */
+function answerMenu(c, at) {
+  if (!c || !c.answer) return false;
+  const s = S.sessions.get(c.sid) || cur();
+  const q = s ? { text: c.answer, ref: `${s.name} #${c.id}` } : null;
+  const others = s ? [...S.sessions.values()].filter(x => !x.fleet && x.id !== s.id) : [];
+  menu([
+    { label: "Copy answer", run: () => copyText(c.answer || "") },
+    q ? { label: "Quote into the input", run: () => quoteTo(q, EMBED ? undefined : s.id) } : null,
+    q && !EMBED && others.length ? { label: "Quote to", sub: () => others.map(x => ({ label: x.name, run: () => quoteTo(q, x.id) })) } : null,
+    s && !EMBED ? { label: `Add to ${journalName()}`, key: "⌘⇧D", run: () => weekNote({ text: c.answer.trim(), cid: String(c.id), sid: s.id, name: s.name }) } : null,
+    s && !EMBED ? { label: `Pin to ${groupPath(s.fleet ? S.group : s.group)}'s home`, run: () => pinToGroup(c.answer, { gid: s.fleet ? S.group : s.group, sid: s.id, cid: String(c.id), by: s.name }) } : null,
+  ].filter(Boolean), at);
+  return true;
 }
 /* A note card (a voice call's transcript): kept in the conversation, not a request. */
 /* A note card (a voice call's transcript): folded to its head and what it asked (the requests are cards of their
@@ -438,9 +453,7 @@ function openCard(sid, cid) {
 }
 function notifications() {
   if (modal && modal.kind === "bell") { closeModal(); return; }
-  const items = S.notes.length ? S.notes.map(n => n.kind === "plugin" ? {  // a plugin's notification
-    label: `${n.name}${n.text ? " — " + n.text : ""}`, key: ago(n.time),
-    run: () => n.open ? openPluginTab(n.plugin, n.open.kind, n.open.key, { title: n.open.title }) : null } : n.kind === "attention" ? {
+  const items = S.notes.length ? S.notes.map(n => n.kind === "attention" ? {
     label: `${n.name} needs you in its terminal — ${n.text}`, key: ago(n.time), run: () => { switchTo(n.sid); toggleTerminal(); } } : {
     label: `${n.name} ${n.auto ? "· on its own" : "#" + n.cid}${n.state === "error" ? " · failed" : ""} — ${n.text || "(no text)"}`, key: ago(n.time),
     run: () => openCard(n.sid, n.cid) }) : [{ label: "Nothing new", disabled: true }];
@@ -466,7 +479,7 @@ conv.addEventListener("scroll", earlierSoon, { passive: true });
    follows every new line), or held where the user scrolled to (the card at the top of the view and its offset). Only
    the user changes which: their own scrolling (wheel, trackpad, the scroll bar, page keys), ⌘L or Latest (the end
    again), sending a request (the end). A resize, a new answer or a picture loading never does. The message list view
-   (msglist.js) does it, as for a plugin's thread. */
+   (msglist.js) does it. */
 const SCROLL = LS.get("convScroll", {});  // sid -> {card, off}: held there; absent: at the end
 const CONVL = new MsgList({
   box: conv, items: $("#cards"), jump: $("#jump"), itemSel: ".card",
@@ -482,7 +495,7 @@ function saveAnchor() { CONVL.saveAnchor(); }
 function restoreAnchor() { return CONVL.restoreAnchor(); }
 function stick() { CONVL.stick(); }
 function updateJump() { CONVL.updateJump(); }
-function scrollLatest() { if (pviewKey("latest")) return; CONVL.latest(); }
+function scrollLatest() { CONVL.latest(); }
 function scrollConv(how) { CONVL.scroll(how); }
 
 /* A long request folds to its first 12 lines (U4): "Show all" opens it (kept per card). */

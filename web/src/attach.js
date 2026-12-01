@@ -85,7 +85,6 @@ function dropTarget(el) {
   if (!el) return null;
   if (el.closest("#fbody .cm-editor") && S.file && EDITORS.get(S.file) && EDITORS.get(S.file).ed) return { kind: "editor", path: S.file };
   if (el.closest("#sessview") && S.current && !S.file) return { kind: "input" };
-  if (el.closest(".pthread") && pviewShown() && pviewShown().kind === "thread") return { kind: "pthread", view: pviewShown() };
   if (el.closest("#side iframe")) return { kind: "frame", frame: el.closest("iframe") };
   return { kind: "open" };
 }
@@ -141,7 +140,6 @@ window.orbitDrop = ev => {
   if (ev.type !== "drop" || !t || !ev.paths || !ev.paths.length) return;
   if (t.kind === "editor") { const ed = EDITORS.get(t.path); dropIntoEditor(t.path, ed.ed.posAt(cx, cy), ev.paths.map(src => ({ src }))); }
   else if (t.kind === "input") insertPaths(ev.paths);
-  else if (t.kind === "pthread") { t.view.files.push(...ev.paths.map(p => ({ name: basename(p), path: p, image: IMG_RE.test(p) }))); drawChips(t.view); }  // (files of this machine: sent as they are)
   else ev.paths.forEach(p => openFile(p));
 };
 // A browser drop outside the session view and the editors must not navigate the page away to the file.

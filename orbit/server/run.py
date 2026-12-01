@@ -64,10 +64,6 @@ def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: lis
     if desk.live is None:
         from orbit.services.live import Live
         desk.live = Live(desk)
-    from orbit.services import plugin_items
-    plugin_items.BROADCAST = desk.broadcast  # (1.3) a source that changed: an open ⌘O redraws
-    from orbit.services import plugin_views
-    plugin_views.BROADCAST = desk.broadcast  # (2.0) a thread or doc that changed: its open views redraw
     handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port})
     binds = list(binds or ["127.0.0.1"])
     if "0.0.0.0" in binds:
@@ -132,9 +128,6 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None:
-    from orbit import plugins
-    for p in plugins.load(state_dir(a.state_dir)):  # before the Desk: its sessions may run a plugin's harness
-        print(f"orbit: plugin {p['name']} {p['version']}: " + ("loaded" if p["ok"] else p["error"]), flush=True)
     desk = Desk(state_dir(a.state_dir))
     # The agents run in the Harness Server (they outlive this server); the hand-off of the last one is taken, and
     # every process nobody took over ends, before any session can start one (and before the port opens).
@@ -160,9 +153,6 @@ def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None
             print(f"orbit: other machines reach it at {', '.join(st['addresses'])}:{a.port} (Settings → Machines)", flush=True)
         except (OSError, ValueError) as e:
             print(f"orbit: could not serve other machines: {e}", flush=True)
-    from orbit.services import plugin_items, plugin_services
-    plugin_services.start_all()  # the plugins' services: the server listens, they can call it
-    plugin_items.start()  # (1.3) item sources refreshed by a command: in the background, every `every`
     # Requests the last server cut off when it stopped go on (their agents resume their conversations).
     # Agents that ran on outside Orbit (a driver's link_alive) are followed first: those requests go to them.
     threading.Timer(1.0, lambda: (desk.follow_living(), desk.resume_interrupted())).start()
@@ -192,10 +182,6 @@ def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None
     try:
         srv.serve_forever()
     finally:
-        plugin_services.stop_all()
-        plugin_items.flush()
-        from orbit.services import plugin_views
-        plugin_views.flush()
         desk.shutdown()
         try:
             if pid_file.read_text().strip() == str(os.getpid()):

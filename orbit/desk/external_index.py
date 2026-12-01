@@ -4,8 +4,8 @@ the server keeps per harness, so the dialog opens at once and a typed query sear
 - A harness whose conversations are files (Claude Code, Codex: Driver.external_files) is read once; each open of the
   dialog then only looks at the files' modification times and reads again the ones that changed, newest first, for
   SCAN_BUDGET s; what is left is read in the background (the pages hear `external-sessions` when it is done).
-- A plugin harness pushes its conversations to its `conversations` item source (services/plugin_items.py), or else
-  its `--list-conversations` runs in the background when the dialog opens and its list is older than LIST_EVERY s.
+- A harness that lists its conversations otherwise (Driver.external_sessions: OpenCode asks its server) is asked in
+  the background when the dialog opens and its list is older than LIST_EVERY s.
   The dialog never waits for it: it shows what the index has, and redraws when the list comes in.
 
 A query is matched here, against the whole index, with the page's matcher (fuzzy over the label and the rest, or 4+
@@ -20,8 +20,8 @@ import threading
 import time
 from typing import Any, Callable
 
-LIST_EVERY = 30.0  # s: a plugin harness's list is asked for again (in the background) when older
-LIST_LIMIT = 1000  # rows asked of `--list-conversations`
+LIST_EVERY = 30.0  # s: a listed harness's list is asked for again (in the background) when older
+LIST_LIMIT = 1000  # rows asked of a listed harness
 SCAN_BUDGET = 0.25  # s an open of the dialog spends reading changed files; the rest is read in the background
 
 
@@ -47,13 +47,13 @@ class ExternalIndex:
     # ------------------------------------------------------------------ reading the stores
     def refresh(self, drivers: dict[str, Any], files_only: bool = False) -> None:
         """What an open of the dialog does: the file stores looked at again (changed files read, briefly), the
-        plugin harnesses' lists asked for in the background when old. Never waits for a plugin. (files_only: the
+        listed harnesses' lists asked for in the background when old. Never waits for one. (files_only: the
         server's start reads the file stores once, in the background, so the first open has them.)"""
         end = time.monotonic() + SCAN_BUDGET  # (for all of them together)
         for h, cls in list(drivers.items()):
             if _harness_listed_by_files(cls):
                 self._scan(h, cls, end)
-            elif _lists_conversations(cls) and not self._pushed(cls) and not files_only:
+            elif _lists_conversations(cls) and not files_only:
                 self._ask(h, cls)
 
     def _take(self, h: str) -> bool:
@@ -114,11 +114,6 @@ class ExternalIndex:
             return None
         return {**x, "harness": x.get("harness") or h} if x else None
 
-    @staticmethod
-    def _pushed(cls) -> bool:
-        from orbit.services import plugin_items
-        return bool(getattr(cls, "plugin", "")) and cls.plugin in plugin_items.conversations()
-
     def _ask(self, h: str, cls) -> None:
         with self.lock:
             if h in self.busy or time.time() - self.listed.get(h, 0) < LIST_EVERY:
@@ -152,8 +147,6 @@ class ExternalIndex:
     # ------------------------------------------------------------------ the rows
     def all(self, drivers: dict[str, Any]) -> list[dict]:
         """Every conversation the index has, newest first (before skipping Orbit's own)."""
-        from orbit.services import plugin_items
-        pushed = plugin_items.conversations()
         out: list[dict] = []
         for h, cls in list(drivers.items()):
             if _harness_listed_by_files(cls):
@@ -164,8 +157,6 @@ class ExternalIndex:
                 except Exception:  # noqa: BLE001
                     extra = {}
                 out += [{**r, **extra.get(r["id"], {})} if r["id"] in extra else r for r in rows]
-            elif getattr(cls, "plugin", "") in pushed:
-                out += [pushed_row(h, cls, x) for x in pushed[cls.plugin] if x.get("harness", h) == h]
             else:
                 with self.lock:
                     out += list(self.rows.get(h, []))
@@ -174,13 +165,6 @@ class ExternalIndex:
     def pending(self) -> list[str]:
         with self.lock:
             return sorted(self.busy)
-
-
-def pushed_row(h: str, cls, x: dict) -> dict:
-    """A pushed item of a plugin's `conversations` source as an external_sessions row."""
-    return {"harness": h, "id": x["key"], "cwd": x.get("cwd", ""), "first": x.get("detail", "")[:300],
-            "name": "", "title": x["label"][:200], "time": x.get("time") or 0, "live": None,
-            **({"match": x["match"]} if x.get("match") else {})}
 
 
 # ---------------------------------------------------------------------- the page's matcher (finder.js, core.js)

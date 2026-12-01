@@ -50,7 +50,7 @@ class RelayTest(test_skeleton.SkeletonTest):
         r = self.agent("send", a, "deploy to production now", session=c["id"])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.req("POST", "/api/relay", {"from": a, "target": b, "text": "deploy to production now"})[0], 403)
-        # nor a card with an origin (a plugin's, or one claiming to be the voice: the API's origin is anyone's)
+        # nor a card with an origin (a webhook's, or one claiming to be the voice: the API's origin is anyone's)
         self.req("POST", f"/api/sessions/{a}/send", {"text": "reboot the box", "origin": {"label": "Voice", "data": {"live": "x", "delegation": "y"}}})
         self.assertEqual(self.req("POST", "/api/relay", {"from": a, "target": b, "text": "reboot the box"})[0], 403)
         self.assertEqual(len(self.cards(b)), before)  # (nothing arrived)

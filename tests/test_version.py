@@ -4,7 +4,7 @@ import json
 import re
 import unittest
 
-from orbit import API_VERSION, ROOT, __version__
+from orbit import ROOT, __version__
 
 
 class VersionTest(unittest.TestCase):
@@ -15,7 +15,6 @@ class VersionTest(unittest.TestCase):
         cargo = re.search(r'^version = "([^"]+)"', (ROOT / "app" / "Cargo.toml").read_text(), re.M)
         self.assertEqual(cargo and cargo.group(1), __version__)
         self.assertIn(f"## {__version__}", (ROOT / "CHANGELOG.md").read_text())
-        self.assertEqual(len(API_VERSION), 2)
 
 
 if __name__ == "__main__":

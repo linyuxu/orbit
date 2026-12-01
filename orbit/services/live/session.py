@@ -1531,7 +1531,7 @@ class Call:
     # ------------------------------------------------------------------ the session's state → silent context
     def _follow_cards(self) -> None:
         """The desk's event stream (a remote session's cards come here too, as name~sid): every card of the bound
-        session updates the state the voice is told (whoever made it: typed, a plugin, a follow-up); this call's own
+        session updates the state the voice is told (whoever made it: typed, a webhook, a follow-up); this call's own
         requests are also followed to their result."""
         q = self.q
         self._seed()

@@ -1,6 +1,6 @@
 "use strict";
 /* ===================================================================== a message list view */
-/* What a conversation and a plugin's native thread share (builddoc/plugin-views.md §8.3): a scroll box of messages
+/* A conversation's message list: a scroll box of messages
    that is either stuck to its end (it follows every new line) or held where the user scrolled to (the message at the
    top of the view and its offset, kept per view: anchors keyed by the view and the message id, as strings). Only the
    user changes which: their own scrolling (wheel, trackpad, the scroll bar, page keys), Latest or ⌘L (the end again),

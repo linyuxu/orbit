@@ -8,10 +8,6 @@
                               orbit-agents skill in ~/.claude/skills, ~/.codex/skills and ~/.gemini/skills (agy)
     orbit tools uninstall     remove exactly those links (only links that point into this repository)
     orbit tools status        what is installed where
-    orbit plugin list         the plugins (<state dir>/plugins/*, plugin_paths in config.toml): loaded or why not
-    orbit plugin check [DIR]  load them (and DIR) and ask each harness to describe itself: what would go wrong
-    orbit plugin secret NAME KEY [--clear]   keep one of a plugin's secrets (asked for; never echoed, never sent out)
-    orbit plugin restart NAME [SERVICE]      restart a plugin's services   ·   orbit plugin logs NAME [SERVICE] [-n N]
     orbit stop [--agents]     stop this machine's server of the state dir (--state-dir, as serve). Plain: a restart-
                               style stop, its agents run on in the Harness Server until the next `orbit serve`
                               takes them over (direct mode: they end too, and it says so). --agents: every agent
@@ -269,84 +265,6 @@ def _server(method: str, path: str, body: dict | None = None) -> dict | None:
         return None
 
 
-def cmd_plugin_manage(action: str, args: list[str], clear: bool, lines: int) -> int:
-    """secret NAME KEY · restart NAME [SERVICE] · logs NAME [SERVICE]"""
-    if not args:
-        sys.exit(f"orbit plugin {action}: which plugin?")
-    name = args[0]
-    if action == "secret":
-        if len(args) < 2:
-            sys.exit("orbit plugin secret NAME KEY [--clear]")
-        key, value = args[1], None
-        if not clear:
-            import getpass
-            value = getpass.getpass(f"{name} {key}: ") if sys.stdin.isatty() else sys.stdin.read().strip()
-            if not value:
-                sys.exit("orbit: nothing given (--clear forgets a secret)")
-        if _server("POST", f"/api/plugins/{name}/secret", {"key": key, "value": value}) is None:
-            from orbit import plugins
-            from orbit.server.run import state_dir
-            plugins.load(state_dir(STATE))  # no server running: write it here (its services get it when it starts)
-            try:
-                plugins.set_secret(name, key, value)
-            except (KeyError, ValueError) as e:
-                sys.exit(f"orbit: {e}")
-        print(f"{name}: {key} " + ("forgotten" if clear else "kept (its services restarted)"))
-        return 0
-    svc = args[1] if len(args) > 1 else ""
-    if action == "restart":
-        d = _server("POST", f"/api/plugins/{name}/restart", {"service": svc})
-        if d is None:
-            sys.exit("orbit: the server is not running (its services start with it)")
-        for s in d["services"]:
-            print(f"{name}.{s['id']}: {s['state']}")
-        return 0
-    from urllib.parse import quote
-    d = _server("GET", f"/api/plugins/{name}/log?lines={lines}" + (f"&service={quote(svc)}" if svc else ""))
-    if d is None:
-        sys.exit("orbit: the server is not running")
-    print(d["log"])
-    return 0
-
-
-def cmd_plugin(action: str, dirs: list[str]) -> int:
-    from orbit import API_VERSION, plugins
-    from orbit.server.run import state_dir
-    state = state_dir(STATE)
-    dirs = [str(Path(d).expanduser().resolve()) for d in dirs]  # (relative to here, not to the state dir)
-    found = plugins.check(state, dirs) if action == "check" else plugins.load(state, dirs)
-    print(f"Orbit plugin API {API_VERSION[0]}.{API_VERSION[1]} · {state / 'plugins'}")
-    if not found:
-        print("No plugins. Put one in that folder (a git clone), or list its folder in plugin_paths (config.toml).")
-        return 0
-    bad = 0
-    for p in found:
-        mark = "ok " if p["ok"] else ("off" if not p["enabled"] else "ERR")
-        bad += not p["ok"] and p["enabled"]
-        print(f"{mark} {p['name']} {p['version']}  {p['path']}")
-        if p["harnesses"]:
-            print(f"    harnesses: {', '.join(p['harnesses'])}")
-        if p.get("people"):  # (API 1.2) [people]: check asks it about one name
-            said = p.get("people_check")
-            print("    people: says who a name is" + (f" · {said}" if said else ""))
-        srv = _server("GET", "/api/plugins") if action == "list" else None
-        live = {x["name"]: x for x in (srv or {}).get("plugins") or []}
-        why = "(not loaded by the running server: restart it)" if srv else "(the server is not running)"
-        for s in ((live.get(p["name"]) or {}).get("services") or [{"id": x, "state": why} for x in p.get("services") or []]
-                  if action == "list" else []):
-            print(f"    service {s['id']}: {s['state']}" + (f" · {s['error']}" if s.get("error") else ""))
-        m = plugins.LOADED.get(p["name"])
-        if m and m["secrets"]:
-            have = plugins.get_secrets(p["name"])
-            print("    secrets: " + ", ".join(f"{k} ({'set' if k in have else 'NOT SET'})" for k in m["secrets"]))
-        for hid, d in (p.get("described") or {}).items():
-            print(f"    {hid}: {d['label']} · models {', '.join(d['models']) or '(its default)'} · steer {'yes' if d['steer'] else 'no'}"
-                  + (" · this machine only" if d["local_only"] else ""))
-        if p["error"]:
-            print(f"    {p['error']}")
-    return 1 if bad else 0
-
-
 def _harness_restart(state: Path) -> int | None:
     """`orbit harness-server restart` through this state dir's running Orbit Server (it closes its agents, then
     starts a new Harness Server). None: no Orbit Server runs for it."""
@@ -489,8 +407,8 @@ def cmd_stop(agents: bool, wait: float = 30.0) -> int:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="orbit", description="Run and manage Orbit (agents use `orbit-agent`).")
-    from orbit import API_VERSION, __version__
-    ap.add_argument("--version", action="version", version=f"orbit {__version__} (plugin API {API_VERSION[0]}.{API_VERSION[1]})")
+    from orbit import __version__
+    ap.add_argument("--version", action="version", version=f"orbit {__version__}")
     ap.add_argument("--state-dir", dest="state_top", default=None, help="the server's state folder (default $ORBIT_STATE_DIR, else $ORBIT_HOME, else ~/.orbit)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sv = sub.add_parser("serve", help="run the server (the backend)")
@@ -515,12 +433,6 @@ def main(argv: list[str] | None = None) -> None:
     rm.add_argument("action", choices=["add", "ls", "rm"])
     rm.add_argument("name", nargs="?", default="")
     rm.add_argument("url", nargs="?", default="")
-    pl = sub.add_parser("plugin", help="plugins: list, check, secrets, restart their services, their logs")
-    pl.add_argument("action", choices=["list", "check", "secret", "restart", "logs"])
-    pl.add_argument("dirs", nargs="*", help="check: plugin folders besides the installed ones; secret: NAME KEY; "
-                                             "restart, logs: NAME [SERVICE]")
-    pl.add_argument("--clear", action="store_true", help="secret: forget it")
-    pl.add_argument("-n", "--lines", type=int, default=200, help="logs: how many lines")
     st = sub.add_parser("stop", help="stop the server of the state dir: its agents run on in the Harness Server "
                                      "(--agents: they end too)")
     st.add_argument("--state-dir", default=None)
@@ -550,10 +462,6 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "url":
         sys.exit(cmd_url(a.host))
-    if a.cmd == "plugin":
-        if a.action in ("secret", "restart", "logs"):
-            sys.exit(cmd_plugin_manage(a.action, a.dirs, a.clear, a.lines))
-        sys.exit(cmd_plugin(a.action, a.dirs))
     if a.cmd == "token":
         sys.exit(cmd_token(a.rotate))
     if a.cmd == "https":

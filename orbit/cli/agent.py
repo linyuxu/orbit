@@ -50,7 +50,6 @@
     orbit-agent schedule journal ID|NAME      the job's journal (every run reads it first and appends to it)
     orbit-agent schedule rm|run|pause|resume ID|NAME
     orbit-agent calendar [--days N] [--json] the user's meetings from today (when Calendar is on in Orbit's Settings)
-    orbit-agent p [--stdin] [NAME ARGS…]     a plugin's command (its [cli]), with its secrets; no NAME: which plugins have one
 
 Agents started by Orbit have $ORBIT_SESSION set, so what they open, show or note names them. $ORBIT_PORT picks the
 server; without it, the one running on $ORBIT_STATE_DIR (else $ORBIT_HOME, else ~/.orbit), else 8770.
@@ -772,22 +771,6 @@ def cmd_calendar(a: argparse.Namespace) -> None:
         print("No events.")
 
 
-# ------------------------------------------------------------------ plugins
-def cmd_p(a: argparse.Namespace) -> None:
-    """A plugin's command ([cli] in its plugin.toml), run by the server with the plugin's secrets."""
-    if not a.name:
-        d = call("GET", "/api/plugins")
-        cmds = [p for p in d["plugins"] if p.get("cli")]
-        print("\n".join(f"{p['name']}: {p.get('hint') or p.get('description') or ''}" for p in cmds)
-              or "No plugin has a command (plugin.toml [cli]).")
-        return
-    stdin = sys.stdin.read() if a.stdin else ""  # only when asked: an agent's stdin may be a pipe that never ends
-    r = call("POST", f"/api/plugins/{a.name}/run", {"args": a.args, "stdin": stdin, "session": me()}, timeout=180)
-    sys.stdout.write(r.get("stdout", ""))
-    sys.stderr.write(r.get("stderr", ""))
-    sys.exit(int(r.get("code", 1)))
-
-
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="orbit-agent", description="Work with a running Orbit.",
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n")[1])
@@ -944,12 +927,6 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("--until", default="", help="no run after this time of day (HH:MM)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=cmd_schedule)
-
-    pp = sub.add_parser("p", help="run a plugin's command (no NAME: the plugins that have one)")
-    pp.add_argument("--stdin", action="store_true", help="pass this command's stdin to it (before NAME)")
-    pp.add_argument("name", nargs="?", default="")
-    pp.add_argument("args", nargs=argparse.REMAINDER, help="its arguments")
-    pp.set_defaults(func=cmd_p)
 
     ca = sub.add_parser("calendar", help="the user's meetings (read-only)")
     ca.add_argument("--days", type=int, default=1, help="how many days from today (default 1)")

@@ -1,7 +1,6 @@
 """The harness-neutral driver contract (builddoc/harness-protocol.md §6).
 
-A driver adapts one harness (Claude Code, Codex, agy, OpenCode, or any agent speaking the Orbit Harness Protocol
-through `ProtocolDriver`) to the Desk. The Desk never knows which harness it talks to: it calls the methods below and
+A driver adapts one harness (Claude Code, Codex, agy, OpenCode) to the Desk. The Desk never knows which harness it talks to: it calls the methods below and
 receives `DriverEvent`s through the `emit` callback given at construction. All of them run on one engine (process.py:
 ProcessDriver), which owns the process and the request's life; a harness module says only what differs.
 
@@ -131,7 +130,6 @@ class Driver:
     identity = "harness-id"  # "orbit-id": its conversation id is the Orbit session's; "harness-id": linked (link())
     native_fork = True  # the harness forks a conversation itself; else a fork's first request carries the conversation over
     agent_hint = ""  # appended to the [orbit] line for this harness's agents (what differs when it runs in Orbit)
-    icon_url = ""  # its mark for the page (a plugin harness's ui/ icon; the built-ins' are the page's own)
     terminal: list[str] = []  # an instance's: the argv that attaches to the agent's terminal (⌘T), [] when it has none
     # Its process can be handed off at a restart of the server and read on by the next one (builddoc/harness-server.md
     # §4): checkpoint() is what the driver needs to read on, restore() its reverse on a new instance, attach() takes
@@ -298,13 +296,13 @@ def session_link(cls: type[Driver], sid: str, state_dir: str) -> str:
 
 
 def unavailable(harness: str) -> type[Driver]:
-    """The driver of a session whose harness is gone (its plugin removed or disabled): not ready, and says why."""
+    """The driver of a session whose harness is gone (no longer in this Orbit): not ready, and says why."""
     class Unavailable(Driver):
         label = harness
 
         def start(self) -> None:
             self.emit(DriverEvent("state", {"state": "not ready", "error": f"the harness {harness!r} is not available: "
-                                            "its plugin is not loaded (orbit plugin list)"}))
+                                            "this Orbit has no driver for it"}))
 
         def send(self, text: str) -> None:
             raise RuntimeError(f"the harness {harness!r} is not available")

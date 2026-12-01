@@ -17,7 +17,7 @@ function sideEntry(key = sideKey()) {
     try { localStorage.removeItem("orbit.side"); } catch {}
   }
   const e = S.sides[key];
-  if (e && e.list) e.list = e.list.filter(sp => sp.kind !== "plugin");  // (a plugin's iframe page: gone in plugin API 2.0)
+  if (e && e.list) e.list = e.list.filter(sp => sp.kind !== "plugin" && sp.kind !== "pview");  // (plugins: gone)
   if (!e || !e.list || !e.list.length) return null;
   e.i = Math.max(0, Math.min(e.i | 0, e.list.length - 1));
   for (const sp of e.list) if (!sp.id) sp.id = sideId();
@@ -82,7 +82,6 @@ function sideTitle(spec) {
   if (spec.kind === "file") return basename(spec.path);
   if (spec.kind === "review") return "± Review · " + basename(spec.root);
   if (spec.kind === "web") return spec.title || "Page";
-  if (spec.kind === "pview") return spec.title || pluginTabInfo(spec.path).title;  // a plugin's view (pviews.js)
   if (spec.kind === "schedules") return "Schedules";
   if (spec.kind === "calendar") return "Calendar";
   return "Side tab";
@@ -91,7 +90,6 @@ function sideTitle(spec) {
 function sideIcon(spec) {
   if (spec.kind === "session") { const s = S.sessions.get(spec.sid); return s ? sessionMark(s, 13) : `<span class="fi">${I("terminal", 13)}</span>`; }
   if (spec.kind === "file") return `<span class="fi">${isView(spec.path) ? I(viewInfo(spec.path).icon, 13) : fileIcon(spec.path)}</span>`;
-  if (spec.kind === "pview") return `<span class="fi">${I(pluginTabInfo(spec.path).icon, 13)}</span>`;
   const ic = { review: "swap", web: "external", schedules: "clock", calendar: "calendar" }[spec.kind] || "file";
   return `<span class="fi">${I(ic, 13)}</span>`;
 }
@@ -143,7 +141,7 @@ function ensureFrame(spec) {
 /* A site in a side tab: its bar (where it is, Reload, Copy link, Open in the browser). A site that refuses to be framed
    (most sign-in pages, GitHub, Google) shows blank, and a page cannot tell: the bar is always there for it. */
 const webExternal = sp => !!sp && sp.kind === "web" && /^https?:\/\//i.test(sp.url || "");
-/* A site that is a PDF (an arXiv paper, a .pdf link) stays blank in a sandboxed frame (a sandbox has no plugins, and
+/* A site that is a PDF (an arXiv paper, a .pdf link) stays blank in a sandboxed frame (a sandbox has no PDF viewer, and
    the browser's PDF viewer is one): it is shown through the server (/api/webpdf, only a PDF, never sniffed) in a frame
    of Orbit's own without a sandbox, as a PDF file is. Known by its address, else by what the site says it serves. */
 const WEBKIND = new Map();
@@ -494,7 +492,6 @@ addEventListener("message", e => {
   else if (m.orbit === "open-card") openUrl(`orbit://session/${m.sid}${m.cid ? "#" + m.cid : ""}`);
   else if (m.orbit === "review-count") { S.review.count = m.count; renderReviewBadge(); }
   else if (m.orbit === "quote") quoteTo({ text: String(m.text || ""), ref: String(m.ref || "") }, S.current);  // (from beside: the main session)
-  else if (m.orbit === "open-ptab") openPluginTab(String(m.plugin || ""), String(m.kind || ""), String(m.key ?? ""), { title: m.title || "", focus: m.focus !== false });
 });
 /* A quote for a session beside (notes.js quoteBeside): sent once its frame has loaded. Kept by session, not by side
    tab id: the server's state of a new side tab may come back with its own id, and a new frame. */

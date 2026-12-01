@@ -20,8 +20,8 @@ class Requests:
 
     def send(self, sid: str, text: str, origin: dict | None = None, client_id: str | None = None, first: bool = False,
              silent: bool = False) -> dict:
-        """A request (queued behind any running one). origin: where it came from (a plugin: {"plugin", "label",
-        "url"?, "data"?}), kept with the card and shown on it, so the plugin can take the answer back there.
+        """A request (queued behind any running one). origin: where it came from (a chat, a webhook: {"label",
+        "url"?, "data"?}), kept with the card and shown on it, so the sender can take the answer back there.
         client_id: the sender's own id for this request: the same id again returns the card it made (with
         "duplicate": true) instead of a second one, so a retried or repeated send runs once (kept across restarts).
         first: ahead of the requests waiting (the next to run), not behind them (the voice's "do this first").
@@ -164,7 +164,7 @@ class Requests:
             self._card_changed(c)
         nxt = self.send(sid, f"Continue request #{cid} where you stopped.", origin=c.get("origin"))
         with self.lock:
-            c["continued_by"] = nxt["id"]  # (a plugin waiting for #cid follows it there)
+            c["continued_by"] = nxt["id"]  # (a sender waiting for #cid follows it there)
             self._card_changed(c)
         return nxt
 

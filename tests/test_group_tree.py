@@ -189,7 +189,7 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("GET", f"/api/groups/{sub}/stats")[1]["sessions"][0]["name"], "b")
         self.assertEqual(self.req("GET", f"/api/sessions/{a['id']}/stats?since=0")[0], 200)
         for card, want in [({"kind": "auto"}, "auto"), ({"origin": {"kind": "agent", "from": {"sid": "x"}}}, "agents"), ({"origin": {"label": "Voice"}}, "voice"), ({"origin": {"kind": "user-relay"}}, "you"),
-                           ({"origin": {"plugin": "slack", "label": "Slack"}}, "plugin"), ({"text": '(schedule "daily") go'}, "schedule"),
+                           ({"origin": {"label": "Slack"}}, "external"), ({"text": '(schedule "daily") go'}, "schedule"),
                            ({"text": "(from a terminal session in ~/x; …) hi"}, "agents"), ({"text": "Note from @@x (session 1) …"}, "agents"),
                            ({"text": "The user mentioned you from @@x …"}, "you"), ({"text": "plain"}, "you")]:
             self.assertEqual(source(card), want, card)

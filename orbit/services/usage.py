@@ -5,9 +5,7 @@ Claude Code: `claude -p /usage` prints the plan's windows ("Current week (all mo
 `rate_limits` (primary / secondary windows: used_percent, window_minutes, resets_at, plan_type) in its rollout files;
 the newest one is read. agy (Antigravity): `agy -p /usage` prints its quota windows, one per line, tab-separated
 ("Gemini Models · Weekly Limit Remaining · 99% · 2026-12-01T04:52:00Z"); a local command too (no model call, no
-conversation made). OpenCode reports nothing (no plan of its own: each provider bills). A plugin's
-agent answers `--usage` (Harness Protocol §3): its limits, and (plugin API 1.3) maybe a `quota` line ("8 USD left")
-the status bar shows after its meter.
+conversation made). OpenCode reports nothing (no plan of its own: each provider bills).
 
 Results are cached; a background thread refreshes them every REFRESH seconds once the page has asked.
 """
@@ -191,8 +189,6 @@ class Usage:
             except Exception:  # noqa: BLE001 - one harness's figures must not hide the others
                 x = None
             if x and not x.get("missing"):
-                if getattr(cls, "usage_fraction", False):  # a protocol agent says 0–1; the page (like Claude and Codex) shows percent
-                    x = {**x, "limits": [{**l, "used": round(float(l.get("used") or 0) * 100, 1)} for l in x.get("limits") or [] if isinstance(l, dict)]}
                 found.append({"id": name, "label": cls.label, **x})
         with self.lock:
             self.data = {"harnesses": found, "at": time.time()}

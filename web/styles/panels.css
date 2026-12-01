@@ -5,7 +5,6 @@
 .ptab { height:calc(26px * var(--ui-k)); flex:0 1 auto; min-width:0; border:0; background:none; border-radius:var(--r-s); color:var(--ink-3);
   font:600 calc(12px * var(--ui-k)) var(--font); padding:0 calc(6px * var(--ui-k));
   cursor:default; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-flex; align-items:center; }
-.ptab.picon { flex:none; overflow:visible; }
 .ptab:hover { color:var(--ink-2); }
 .ptab.cur { background:var(--surface); color:var(--ink); box-shadow:0 0 0 1px var(--line); }
 .pfrow { --filter-height:calc(28px * var(--ui-k)); flex:none; display:flex; align-items:center; gap:calc(2px * var(--ui-k));
@@ -158,7 +157,7 @@
 #usagepop .lims .lim { margin-right:0; }
 #usagepop .lims .lim .k { min-width:86px; }
 #usagepop .ur .lim.vhint { color:var(--ink-3); margin-top:6px; }
-#usagepop .ur > div > .lim { margin-top:6px; }  /* a plugin agent's quota (plugin API 1.3), plain text after its meter */
+#usagepop .ur > div > .lim { margin-top:6px; }
 #usagepop { position:fixed; z-index:60; width:380px; background:var(--surface); border-radius:var(--r-m); box-shadow:var(--menu-shadow); padding:12px 14px; font-size:calc(12px * var(--ui-k)); }
 #usagepop .uh { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
 #usagepop .uh b { font-size:calc(13px * var(--ui-k)); } #usagepop .uh .sub { color:var(--ink-3); }
@@ -206,19 +205,6 @@
 /* the filter's text around its caret (the part after it gives way when long) */
 .pfbox .fb { white-space:pre; flex:0 1 auto; min-width:0; overflow:hidden; display:flex; justify-content:flex-end; }  /* long: it gives way at its start, the caret and what you just typed stay in sight */
 .pfbox .fa { white-space:pre; overflow:hidden; text-overflow:ellipsis; flex:0 1 auto; min-width:0; }
-#sb-plugins { display:inline-flex; gap:4px; }
-#sb-plugins[hidden] { display:none; }
-.plst { border:0; background:none; font:calc(11px * var(--ui-k)) var(--font); color:var(--ink-2); padding:1px 6px; border-radius:4px; cursor:default; }
-.plst:hover { background:var(--btn-hover); color:var(--ink); }
-.plst.lv-warn { color:var(--run); }
-.plst.lv-error { color:var(--err); }
-/* plugin pages (API 1.1): a left-panel tab, main tabs */
-#pside { flex:1; min-height:0; display:flex; }
-#pside[hidden], #pview[hidden] { display:none; }
-#pview { flex:1; min-height:0; display:flex; background:var(--bg); }
-.ptab .pbadge { margin-left:4px; flex:none; font:600 calc(9.5px * var(--ui-k))/14px var(--font); min-width:14px; text-align:center; padding:0 4px; border-radius:7px; background:var(--accent); color:var(--bg); }
-.ptab .pbadge.lv-warn { background:var(--run); }
-.ptab .pbadge.lv-error { background:var(--err); }
 .tab .attn { font:700 calc(10px * var(--ui-k)) var(--font); color:#fff; background:var(--run); border-radius:7px;
   padding:0 calc(5px * var(--ui-k)); margin-left:calc(4px * var(--ui-k)); }
 /* Misc: one row per tab (Calendar, Schedules): its icon, name, and what is next there */

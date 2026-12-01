@@ -51,7 +51,6 @@ async function closeFile(path) {
   const ft = fileTabs(), i = ft.findIndex(x => x.path === path);
   if (i >= 0) ft.splice(i, 1);
   disposeEditor(path);
-  if (isPluginTab(path)) dropPluginTabFrame(path);
   if (isWebTab(path)) dropWebFrame(path);
   closeAllSides("f:" + path);
   S.closedFiles = [{ path, t: Date.now() / 1000, gid: S.group }, ...S.closedFiles.filter(f => f.path !== path)].slice(0, 30);
@@ -426,7 +425,6 @@ function moveFileTab(path, from, to) {
 }
 const moveTabItems = (path, from) => groupMenuItems(gid => moveFileTab(path, from, gid), { current: from });
 function fileMenu(path, where) {
-  if (isPluginTab(path)) return pluginTabMenu(path, where);
   const t = fileTabs().find(x => x.path === path);
   const root = ctxRoot();
   menu([
