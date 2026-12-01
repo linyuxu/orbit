@@ -77,6 +77,7 @@ function renderConv() {
   CONV.from = from;
   $("#cards").innerHTML = (from ? `<div class="earlier"><button class="pill quiet" data-earlier>Show ${from} earlier request${from === 1 ? "" : "s"}</button></div>` : "") +
     list.slice(from).map(cardDiv).join("");
+  if (typeof decorateAll === "function") decorateAll();  // (questions asked in place: their marks and cards, asides.js)
   if (held && restoreAnchor()) { updateJump(); return; }
   SCROLLS.atEnd = true;
   stick();
@@ -89,6 +90,7 @@ function showEarlier() {
   $("#cards").insertAdjacentHTML("afterbegin", (from ? `<div class="earlier"><button class="pill quiet" data-earlier>Show ${from} earlier request${from === 1 ? "" : "s"}</button></div>` : "") +
     list.slice(from, to).map(cardDiv).join(""));
   CONV.from = from;
+  if (typeof decorateAll === "function") decorateAll();
   if (anchor) progScroll(conv.scrollTop + anchor.getBoundingClientRect().top - y);
 }
 function renderCard(c) {
@@ -105,6 +107,7 @@ function renderCard(c) {
   }
   const lists = [...el.querySelectorAll(".steps ol")].map(o => o.scrollTop);
   el.innerHTML = cardHtml(c);
+  if (typeof isAside === "function") { if (isAside(c)) asideChanged(c); else decorateCard(el); }  // (asides.js)
   el.querySelectorAll(".steps ol").forEach((o, i) => { o.scrollTop = ACTIVE.has(c.state) ? o.scrollHeight : lists[i] || 0; });
   stick();
 }
@@ -435,6 +438,8 @@ function sessionMenu(sid = S.current) {
     { label: "Resume", icon: "play", disabled: s.state === "ready" || working, run: () => sessionAction(s.id, "resume") },
     { label: "Restart", icon: "refresh", run: () => sessionAction(s.id, "restart") },
     { label: "Copy link", icon: "link", run: () => copyText(`orbit://session/${s.id}`, "Link copied: it opens this session in Orbit on the Mac") },
+    ...(sid === S.current && typeof asidesMenuItems === "function" ? asidesMenuItems().map(x => ({ label: x.label, icon: "chat",  // (asked in place: go to one)
+      run: () => actionSheet(x.label, x.sub().map(y => ({ label: y.label, sub: y.key, icon: "chat", run: y.run }))) })) : []),
     { label: "Close session…", icon: "x", danger: true, run: () => closeSessionAsk(s) },
   ]);
 }
@@ -468,7 +473,7 @@ $("#cback").addEventListener("click", goBack);
    Text selected in an answer shows a Quote pill under the selection (iOS puts its own menu above it); a tap puts
    "> where" and the quoted lines at the end of the session's input, with the cursor after them. The pill keeps the selection (pointerdown is not let through). */
 const quoteBlock = q => `> ${q.ref}\n` + q.text.replace(/\s+$/, "").split("\n").map(l => "> " + l).join("\n") + "\n\n";
-const QUOTE = { q: null, el: null };
+const QUOTE = { q: null, el: null, ask: null, anchor: null };
 function quoteSourceM() {
   const sel = getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -494,16 +499,27 @@ function placeQuote() {
     QUOTE.el.addEventListener("click", () => { if (QUOTE.q) quoteInto(QUOTE.q); });
     document.body.appendChild(QUOTE.el);
   }
+  if (!QUOTE.ask) {  // Ask (asides.js): a question about the selection, asked and answered under it
+    QUOTE.ask = document.createElement("button");
+    QUOTE.ask.className = "mquote mask"; QUOTE.ask.type = "button";
+    QUOTE.ask.innerHTML = `${I("chat", 14)}<span>Ask</span>`;
+    QUOTE.ask.addEventListener("pointerdown", e => e.preventDefault());
+    QUOTE.ask.addEventListener("click", () => { const a = QUOTE.anchor; QUOTE.el.classList.remove("show"); QUOTE.ask.classList.remove("show"); QUOTE.q = null; if (a) askAt(a); });
+    document.body.appendChild(QUOTE.ask);
+  }
   QUOTE.q = q;
-  if (!q) { QUOTE.el.classList.remove("show"); return; }
+  QUOTE.anchor = q && typeof asideAnchorFromSelection === "function" ? asideAnchorFromSelection() : null;
+  if (!q) { QUOTE.el.classList.remove("show"); QUOTE.ask.classList.remove("show"); return; }
   const rs = q.range.getClientRects(), r = rs[rs.length - 1] || q.range.getBoundingClientRect();
   const vv = window.visualViewport, top0 = vv ? vv.offsetTop : 0, h = vv ? vv.height : innerHeight;
-  const bw = 96, bh = 36;
+  const bw = QUOTE.anchor ? 184 : 96, bh = 36;  // (Quote, and Ask beside it when it is an answer's text)
   let y = r.bottom + 12;  // under the selection's end; above it when that is off the visible part
   if (y + bh > top0 + h - 8) y = Math.max(top0 + 8, r.top - bh - 52);
   const x = Math.max(8, Math.min(innerWidth - bw - 8, r.right - bw / 2));
   QUOTE.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   QUOTE.el.classList.add("show");
+  if (QUOTE.anchor) { QUOTE.ask.style.transform = `translate(${Math.round(x + 96)}px, ${Math.round(y)}px)`; QUOTE.ask.classList.add("show"); }
+  else QUOTE.ask.classList.remove("show");
 }
 function quoteInto(q) {
   const block = quoteBlock(q);
@@ -511,7 +527,7 @@ function quoteInto(q) {
   ta.insertAt(add, v.length);
   inputEd.focus();
   getSelection().removeAllRanges();
-  QUOTE.el.classList.remove("show"); QUOTE.q = null;
+  QUOTE.el.classList.remove("show"); QUOTE.q = null; if (QUOTE.ask) QUOTE.ask.classList.remove("show");
   toast("Quoted: write your reply under it");
 }
 let quoteTimer = 0;

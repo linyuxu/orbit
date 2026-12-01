@@ -9,7 +9,11 @@
    Nothing is kept but the requests: an aside is the session's cards whose origin is {kind: "aside", id, card, quote,
    prefix, suffix, ask} (handler.py _origin), its anchor their origin's: the text quoted, with what comes before and
    after it (as W3C text-quote annotations), found again in the answer whenever it is drawn. So it survives a redraw,
-   a reload, every screen; resolved (greyed) is the origin's too (POST …/aside). */
+   a reload, every screen; resolved (greyed) is the origin's too (POST …/aside).
+
+   The phone's app (web/m) loads this file too: its cards are drawn alike (.card > .ans > .md); it asks from the pill
+   beside its Quote (m-conv.js), lists asides in its session sheet, and has no Ask button of this page's nor ⌘E. */
+const ASIDE_DESK = !!document.getElementById("quotebtn");  // (the desktop's page; else the phone's)
 const ASIDE = { open: new Set(), draft: null, typed: new Map() };
 const isAside = c => !!(c && c.origin && c.origin.kind === "aside");
 const shortQ = (q, n = 60) => { const t = String(q || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
@@ -77,7 +81,7 @@ function markRange(r, id, done) {
 /* ---------- the anchor of what is selected in an answer (null: not one answer's text) */
 function asideAnchorFromSelection() {
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount || !S.current || S.file || EMBED) return null;
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !S.current || S.file || (typeof EMBED !== "undefined" && EMBED)) return null;
   const r = sel.getRangeAt(0), el = n => n.nodeType === 1 ? n : n.parentElement;
   const md = el(r.commonAncestorContainer) && el(r.commonAncestorContainer).closest(".ans > .md");
   const card = md && md.closest(".card");
@@ -100,7 +104,7 @@ function askAt(a) {  // (a: the anchor, taken when the selection was made: a tou
   hideAskBtn();
   decorateCard(document.getElementById("card-" + a.card));
   const ta = $(`.abox[data-abox="${CSS.escape(ASIDE.draft.id)}"] textarea`);
-  if (ta) { ta.focus(); ta.closest(".abox").scrollIntoView({ block: "nearest" }); }
+  if (ta) { ta.focus(); ta.closest(".abox").scrollIntoView({ block: ASIDE_DESK ? "nearest" : "center" }); }
 }
 
 /* ---------- drawing: marks and markers on the anchored answer, the open asides' cards under their text */
@@ -130,7 +134,7 @@ function boxHtml(a) {
          `<button class="btn sm" data-aresolve="${esc(a.id)}" title="${done ? "Open it again" : "Resolved: greyed, folded"}">${done ? "Reopen" : "Resolve"}</button>` : "") +
     `<button class="ibtn sm" data-afold="${esc(a.id)}" title="${n ? "Fold (Esc)" : "Cancel (Esc)"}">${I("x", 12)}</button></div>` +
     `<div class="athread">${threadHtml(a)}</div>` +
-    `<div class="aform"><textarea data-ainput="${esc(a.id)}" rows="1" placeholder="${n ? "Ask a follow-up" : "Ask about this"} · ⏎ sends · Esc folds"></textarea></div></div>`;
+    `<div class="aform"><textarea data-ainput="${esc(a.id)}" rows="1" enterkeyhint="send" placeholder="${n ? "Ask a follow-up" : "Ask about this"}${ASIDE_DESK ? " · ⏎ sends · Esc folds" : ""}"></textarea></div></div>`;
 }
 /* Where a card goes: under the paragraph (list item, heading, quote) the text ends in; a code block's or a table's: under it. */
 function placeBox(md, after, a) {
@@ -234,7 +238,7 @@ function asideFold(id) {
   ASIDE.open.delete(id); ASIDE.typed.delete(id);
   if (ASIDE.draft && ASIDE.draft.id === id) ASIDE.draft = null;
   if (a) { decorateCard(document.getElementById("card-" + a.anchor.card)); const lost = a.cards[0] && $(`#card-${a.cards[0].id} .alost`); if (lost) lost.innerHTML = ""; }
-  focusMain();
+  if (typeof focusMain === "function") focusMain();
 }
 function asideToggle(id) {
   if (ASIDE.open.has(id)) { asideFold(id); return; }
@@ -246,7 +250,9 @@ function asideToggle(id) {
 function asideGo(id) {
   const a = asidesOf(S.current).get(id); if (!a) return;
   ASIDE.open.add(id);
-  if (!document.getElementById("card-" + a.anchor.card)) showAllCards();
+  for (let k = 0; k < 50 && !document.getElementById("card-" + a.anchor.card) && $("[data-earlier]"); k++) {  // (an earlier answer: drawn)
+    if (typeof showAllCards === "function") showAllCards(); else showEarlier();
+  }
   decorateCard(document.getElementById("card-" + a.anchor.card)); asideLost();
   const box = $(`.abox[data-abox="${CSS.escape(id)}"]`); if (!box) return;
   setAtEnd(false);
@@ -280,11 +286,11 @@ function asidesMenuItems() {
   }) }];
 }
 
-/* ---------- the Ask button: beside Quote, at a selection in an answer */
+/* ---------- the Ask button: beside Quote, at a selection in an answer (the desktop's; the phone's pill: m-conv.js) */
 const askBtn = document.createElement("button");
 askBtn.id = "askbtn"; askBtn.title = "Ask about the selection, here: the answer shows under it (⌘E → Ask here)";
 askBtn.innerHTML = `${I("chat", 13)}<span>Ask</span>`;
-document.body.appendChild(askBtn);
+if (ASIDE_DESK) document.body.appendChild(askBtn);
 function hideAskBtn() { askBtn.classList.remove("show"); }
 function placeAskBtn() {
   const qb = $("#quotebtn");
@@ -293,9 +299,11 @@ function placeAskBtn() {
   askBtn.style.top = qb.style.top;
   askBtn.classList.add("show");
 }
-document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
-document.addEventListener("scroll", hideAskBtn, true);
-askBtn.addEventListener("mousedown", e => { e.preventDefault(); askHere(); });
+if (ASIDE_DESK) {
+  document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
+  document.addEventListener("scroll", hideAskBtn, true);
+  askBtn.addEventListener("mousedown", e => { e.preventDefault(); askHere(); });
+}
 
 /* ---------- the clicks and keys of marks, markers, folded lines and cards */
 $("#cards").addEventListener("click", e => {

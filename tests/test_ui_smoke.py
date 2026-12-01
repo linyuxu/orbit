@@ -2354,6 +2354,47 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 finally:
                     ctx.close()
 
+    def test_phone_asks_in_place(self):
+        """The phone asks in place as the Mac does (asides.js, shared): text selected in an answer shows Ask beside Quote;
+        a tap opens the card under the paragraph; return sends it to the session; the answer shows there and the
+        conversation has one folded line; a follow-up goes on; the session sheet lists the asides."""
+        sid = self.new_session("phone-asides")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "Alpha beta gamma delta epsilon"})
+        self.wait_card(sid, 1, ("completed",))
+        select = """() => { const md = document.querySelector('#card-1 .ans > .md'); const w = document.createTreeWalker(md, NodeFilter.SHOW_TEXT);
+          for (let n; (n = w.nextNode());) { const i = n.data.indexOf('gamma delta'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 11);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; } } return false; }"""
+        for name, b in self.browsers.items():
+            n0 = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_selector("#card-1 .ans > .md", timeout=8000)
+                self.assertTrue(page.evaluate(select), name)
+                page.wait_for_selector(".mquote.mask.show", timeout=3000)  # (Ask, beside Quote)
+                page.click(".mquote.mask")
+                page.wait_for_selector("#card-1 .abox textarea", timeout=3000)
+                self.assertEqual(page.inner_text("#card-1 mark.ahl"), "gamma delta", name)
+                page.fill("#card-1 .abox textarea", "what is gamma?"); page.press("#card-1 .abox textarea", "Enter")
+                c = self.wait_card(sid, n0 + 1, ("completed",))
+                self.assertEqual((c["origin"]["kind"], c["origin"]["quote"], c["origin"]["ask"]), ("aside", "gamma delta", "what is gamma?"), name)
+                page.wait_for_function("() => /About this part/.test((document.querySelector('#card-1 .abox .aans') || {}).textContent || '')", timeout=8000)
+                self.assertIn("Asked about", page.inner_text(f"#card-{n0 + 1} .aline"), name)
+                page.wait_for_timeout(200); page.screenshot(path=f"/tmp/orbit-phone-aside-{name}.png")
+                page.fill("#card-1 .abox textarea", "and delta?"); page.press("#card-1 .abox textarea", "Enter")
+                self.wait_card(sid, n0 + 2, ("completed",))
+                page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
+                page.click("#card-1 .abox [data-afold]")
+                self.assertEqual(page.locator("#card-1 .abox").count(), 0, name)
+                self.assertGreaterEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1, name)  # (the session sheet's Asides)
+                page.click(f"#card-{n0 + 1} .aline")
+                page.wait_for_selector("#card-1 .abox", timeout=3000)
+            finally:
+                ctx.close()
+
     def test_phone_usage_has_openai(self):
         self.new_session("usage")
         code, e = self.req("POST", "/api/settings", {"live_budget": 10})

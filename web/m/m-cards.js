@@ -135,6 +135,7 @@ function autoReqHtml(c) {
 }
 function cardHtml0(c) {
   if (c.kind === "note") return noteHtml(c);
+  if (typeof isAside === "function" && isAside(c)) return asideLineHtml(c);  // (asked in place: one folded line, asides.js)
   const active = ACTIVE.has(c.state), tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
   const acts = c.state === "queued"

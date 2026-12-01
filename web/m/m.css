@@ -843,3 +843,38 @@ img.gicon { border-radius:4px; object-fit:cover; }
 .hstats .hsbody { padding:4px var(--pad, 16px) 8px; }
 .hstats .hempty { color:var(--ink-3); font-size:14px; padding:4px 0; }
 .hstats .kpis { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }  /* (two to a row: labels whole) */
+
+/* ===================================================================== Ask in place (asides.js, shared with the Mac's page)
+   The text asked about tinted; a 💬 after it opens and folds its card under the paragraph; the conversation's folded line. */
+.mquote.mask { background:var(--run); color:var(--on-run); }
+mark.ahl { background:var(--run-soft); color:inherit; border-radius:2px; box-shadow:0 1.5px 0 var(--run); }
+mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
+.amark { display:inline-flex; align-items:center; gap:2px; height:22px; min-width:26px; justify-content:center; padding:0 6px; margin:0 3px;
+  vertical-align:-2px; border-radius:11px; background:var(--run-soft); color:var(--run); font:600 12px var(--font); }
+.amark.done { background:var(--hover); color:var(--ink-3); }
+.amark.on { background:var(--run); color:var(--on-run); }
+.abox { margin:10px 0 14px; padding:10px 12px 12px; border:var(--hair) solid var(--line); border-left:3px solid var(--run); border-radius:12px;
+  background:var(--surface); font-size:15px; }
+.abox.done { border-left-color:var(--line); opacity:.75; }
+.abox.flash { animation:aflash 1.2s ease-out; }
+@keyframes aflash { from { box-shadow:0 0 0 3px var(--run-soft); } to { box-shadow:none; } }
+.abox .ahead { display:flex; align-items:center; gap:8px; color:var(--ink-3); font-size:var(--fs-meta); }
+.abox .aabout { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.abox .ahead button { min-width:32px; height:30px; display:inline-flex; align-items:center; justify-content:center; padding:0 8px; border-radius:8px; color:var(--ink-2); }
+.abox .ahead .btn { border:var(--hair) solid var(--line); font-size:13px; }
+.abox .aitem { margin-top:10px; }
+.abox .aitem + .aitem { border-top:var(--hair) dashed var(--line); padding-top:10px; }
+.abox .aask { display:inline-block; max-width:100%; padding:6px 12px; border-radius:12px; background:var(--req-bg); white-space:pre-wrap; overflow-wrap:anywhere; }
+.abox .astatus { display:flex; align-items:center; gap:8px; margin-top:8px; color:var(--ink-3); font-size:var(--fs-meta); }
+.abox .astatus .btn { height:28px; padding:0 10px; border:var(--hair) solid var(--line); border-radius:8px; color:var(--ink-2); }
+.abox .aans { margin-top:8px; padding-left:10px; border-left:2px solid var(--line); }
+.abox .aans > :first-child { margin-top:0; } .abox .aans > :last-child { margin-bottom:0; }
+.abox .aform { margin-top:10px; }
+.abox textarea { width:100%; box-sizing:border-box; resize:none; min-height:38px; padding:8px 10px; border:var(--hair) solid var(--line); border-radius:10px;
+  background:var(--bg); color:var(--ink); font:16px/1.4 var(--font); outline:none; }  /* (16px: iOS does not zoom into it) */
+.card .aline { display:flex; align-items:center; gap:6px; max-width:100%; min-height:34px; padding:0 12px; border:var(--hair) dashed var(--line);
+  border-radius:17px; color:var(--ink-3); font-size:14px; text-align:left; }
+.card .aline .atx { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card .aline .ast { flex:none; }
+.card .aline.done { opacity:.6; }
+.card .aline:active { background:var(--hover); }
