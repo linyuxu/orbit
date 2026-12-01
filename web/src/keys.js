@@ -113,6 +113,8 @@ function onKey(e) {
   combo = emacsArrow(combo);  // ⌃F ⌃B ⌃P ⌃N: → ← ↑ ↓ from here on (not where text is edited)
   // A review comment box owns ⌘⏎ (add) and Esc (cancel).
   if (EMBED_REVIEW && !modal && e.target.closest && e.target.closest(".cbox") && (combo === "M:Enter" || combo === "Escape")) return;
+  // A question asked in place owns ⏎ (send) and Esc (fold) in its field (asides.js).
+  if (!modal && e.target.closest && e.target.closest(".abox") && (combo === "Enter" || combo === "Escape")) return;
   if (MENTION.open && document.activeElement === input && !modal && mentionKey(combo)) { consume(); return; }
   if (combo === "ArrowUp" && document.activeElement === input && !input.value && !modal) { consume(); inputHistory(); return; }
   if (combo === "Escape" && document.activeElement === input && S.editing && !input.value && !modal) { consume(); stopEdit(); return; }

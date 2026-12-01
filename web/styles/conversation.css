@@ -284,3 +284,45 @@ body.embed #callbtn, body.embed .callst { display:none; }
 .callst.back { cursor:default; text-decoration:underline dotted; text-underline-offset:3px; }
 #voiceorb.muted .vorb { filter:saturate(.2) opacity(.7); }
 #voiceorb.muted .vorbst { color:var(--err); }
+
+/* ===================================================================== Ask in place (asides.js) */
+#askbtn { position:fixed; z-index:40; height:26px; padding:0 9px 0 7px; display:none; align-items:center; gap:5px; border:0;
+  border-radius:var(--r-s); background:var(--ink); color:var(--bg); font-size:calc(12px * var(--ui-k)); box-shadow:var(--shadow); cursor:default; }
+#askbtn.show { display:inline-flex; }
+#askbtn:hover { opacity:.9; }
+/* The text asked about: a quiet underline-ish tint; a 💬 after it (how many, past one) opens and folds its card. */
+mark.ahl { background:var(--run-soft); color:inherit; border-radius:2px; box-shadow:0 1.5px 0 var(--run); cursor:pointer; }
+mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
+.amark { display:inline-flex; align-items:center; gap:2px; height:17px; padding:0 4px; margin:0 2px; vertical-align:1px; border:0;
+  border-radius:9px; background:var(--run-soft); color:var(--run); font:600 calc(10.5px * var(--ui-k)) var(--font); cursor:pointer; }
+.amark.done { background:var(--hover); color:var(--ink-3); }
+.amark.on { background:var(--run); color:var(--surface); }
+/* An aside's card, under the text: the question(s), progress, the answer as a callout; the field for the next one. */
+.abox { margin:8px 0 12px; padding:8px 12px 10px; border:1px solid var(--line); border-left:3px solid var(--run); border-radius:var(--r-m);
+  background:var(--surface); font-size:calc(13.5px * var(--ui-k)); }
+.abox.done { border-left-color:var(--line); opacity:.75; }
+.abox.flash { animation:agflash 1.2s ease-out; }
+li > .abox { margin-left:-4px; }
+.abox .ahead { display:flex; align-items:center; gap:6px; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); }
+.abox .aabout { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.abox .ahead .btn.sm { height:22px; padding:0 8px; font-size:calc(11.5px * var(--ui-k)); }
+.abox .aitem { margin-top:8px; }
+.abox .aitem + .aitem { border-top:1px dashed var(--line); padding-top:8px; }
+.abox .aask { display:inline-block; max-width:100%; padding:4px 10px; border-radius:10px; background:var(--req-bg); color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+.abox .astatus { display:flex; align-items:center; gap:7px; margin-top:6px; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); }
+.abox .astatus .btn.sm { height:22px; padding:0 8px; margin-left:4px; }
+.abox .aans { margin-top:6px; padding:2px 0 0 10px; border-left:2px solid var(--line); }
+.abox .aans > :first-child { margin-top:0; }
+.abox .aans > :last-child { margin-bottom:0; }
+.abox .aform { margin-top:8px; }
+.abox textarea { width:100%; box-sizing:border-box; resize:none; min-height:32px; padding:6px 9px; border:1px solid var(--line); border-radius:8px;
+  background:var(--bg); color:var(--ink); font:calc(13.5px * var(--ui-k))/1.45 var(--font); outline:none; }
+.abox textarea:focus { border-color:var(--focus); }
+/* In the conversation: an aside's request as one folded line (a click: to it, under its text). */
+.card .aline { display:flex; align-items:center; gap:6px; max-width:100%; padding:4px 10px; border:1px dashed var(--line); border-radius:14px;
+  background:none; color:var(--ink-3); font:calc(12.5px * var(--ui-k)) var(--font); text-align:left; cursor:pointer; }
+.card .aline:hover { color:var(--ink); background:var(--hover); }
+.card .aline .atx { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card .aline .ast { flex:none; }
+.card .aline.done { opacity:.6; }
+.card:has(> .aline) { margin-bottom:14px; }

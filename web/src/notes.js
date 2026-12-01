@@ -137,7 +137,9 @@ const quoteAt = q => { const r = q.at(), k = rectScale(); return r ? { x: r.left
 function quoteMenu(q) {
   const others = [...S.sessions.values()].filter(x => !x.fleet && x.id !== S.current);
   const sp = !EMBED && q.file ? sideSession() : null;
+  const ask = !q.file && typeof asideAnchorFromSelection === "function" && asideAnchorFromSelection();
   menu([
+    ask ? { label: "Ask here", key: "A", run: askHere } : null,
     !EMBED && q.file ? (sp ? { label: `Quote beside: ${S.sessions.get(sp.sid).name}`, key: "Q", run: () => quoteBeside(q) }
                            : { label: "Quote into a session beside", key: "Q", sub: () => quoteTargets().map(x => ({ label: x.name, run: () => quoteBeside(q, x.id) })) })
       : { label: EMBED ? "Quote into the main input" : `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(q) },
@@ -178,7 +180,9 @@ function placeSelBar(q) {
   if (!q) { if (performance.now() - selHeld > 900) { selBar.classList.remove("show"); selNow = null; } return; }
   const card = !q.file ? selectedCardText() : null;
   selNow = { q, card };
-  selBar.innerHTML = [["quote", I("quote", 14) + "Quote"], EMBED ? null : ["to", "Quote to…"], card && !EMBED ? ["journal", "Journal"] : null, ["copy", "Copy"]]
+  const ask = !q.file && typeof asideAnchorFromSelection === "function" && asideAnchorFromSelection();
+  selNow.ask = ask ? { ...ask } : null;
+  selBar.innerHTML = [["quote", I("quote", 14) + "Quote"], ask ? ["ask", I("chat", 14) + "Ask"] : null, EMBED ? null : ["to", "Quote to…"], card && !EMBED ? ["journal", "Journal"] : null, ["copy", "Copy"]]
     .filter(Boolean).map(([a, l]) => `<button data-sb="${a}">${l}</button>`).join("");
   selBar.classList.add("show");
   const r = q.at(), k = rectScale(), vw = innerWidth / S.zoom, vh = innerHeight / S.zoom, w = selBar.offsetWidth;
@@ -191,10 +195,11 @@ selBar.addEventListener("touchstart", () => { selHeld = performance.now(); }, { 
 selBar.addEventListener("mousedown", e => { e.preventDefault(); selHeld = performance.now(); });
 selBar.addEventListener("click", e => {
   const b = e.target.closest("[data-sb]"); if (!b || !selNow) return;
-  const { q, card } = selNow;
+  const { q, card } = selNow, selNow0 = selNow;
   selBar.classList.remove("show"); selNow = null; selHeld = 0;
   const a = b.dataset.sb;
   if (a === "quote") quoteTo(q);
+  else if (a === "ask") askAt(selNow0.ask);
   else if (a === "journal") weekNote(card);
   else if (a === "copy") copyText(q.text);
   else {

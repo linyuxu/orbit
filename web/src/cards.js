@@ -171,6 +171,7 @@ function autoReqHtml(c) {
 }
 function cardHtml0(c) {
   if (c.kind === "note") return noteHtml(c);
+  if (typeof isAside === "function" && isAside(c)) return asideLineHtml(c);  // (asked in place: one folded line here, asides.js)
   const active = ACTIVE.has(c.state);
   const tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
@@ -349,6 +350,7 @@ function renderConv() {
   if (FIND.open && FIND.target && FIND.target.root === box) from = 0;
   CONV.sid = S.current; CONV.from = from;
   box.innerHTML = shown.length ? earlierHtml(from) + shown.slice(from).map(cardDiv).join("") : emptyHtml();
+  if (typeof decorateAll === "function") decorateAll();  // (questions asked in place: their marks and cards, asides.js)
   if (S.pendingFindQ) { const q = S.pendingFindQ; S.pendingFindQ = null; setTimeout(() => openFind(q), 0); }
   else refreshFind();
   if (S.pendingScroll != null) {
@@ -369,6 +371,7 @@ function showEarlier(n = CONV_WINDOW) {
   const btn = $("#earlier"); if (btn) btn.remove();
   $("#cards").insertAdjacentHTML("afterbegin", earlierHtml(from) + shown.slice(from, to).map(cardDiv).join(""));
   CONV.from = from;
+  if (typeof decorateAll === "function") decorateAll();
   if (anchor) conv.scrollTop += (anchor.getBoundingClientRect().top - y) / rectScale();  // whatever the browser's own anchoring did
 }
 const showAllCards = () => showEarlier(Infinity);
@@ -392,6 +395,7 @@ function renderCard(c) {
   const stepsList = el.querySelector(".steps ol");
   const scroll = stepsList ? stepsList.scrollTop : 0;
   el.innerHTML = cardHtml(c);
+  if (typeof isAside === "function") { if (isAside(c)) asideChanged(c); else decorateCard(el); }  // (asides.js)
   const ns = el.querySelector(".steps ol");
   if (ns) ns.scrollTop = ACTIVE.has(c.state) ? ns.scrollHeight : scroll;
   stick();

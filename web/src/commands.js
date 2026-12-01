@@ -109,6 +109,7 @@ function tabMenu(sid = S.current, where) {
     EMBED ? null : { label: "Move to", sub: groups },
     { label: "Copy link", run: () => copyText(`orbit://session/${sid}`) },
     { label: "Copy resume command", run: () => copyResumeCommand(sid) },
+    ...(sid === S.current && !EMBED && typeof asidesMenuItems === "function" ? asidesMenuItems() : []),  // (questions asked in place: go to one)
     { sep: true },
     EMBED ? null : { label: "Shell here", key: "⌘J", run: () => shellHere(sid) },
     { label: "Open folder in a terminal", run: () => api("POST", "/api/open-terminal", { sid }).then(r => toast(`Opened ${tilde(s.cwd)} in ${r.app}`)).catch(e => toast(e.message)) },

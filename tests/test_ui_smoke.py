@@ -305,7 +305,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("""(() => { const md = document.querySelector('.ans .md'), r = document.createRange(); r.selectNodeContents(md);
               const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); })()""")
             page.wait_for_timeout(400)
-            self.assertEqual(page.evaluate("[...document.querySelectorAll('#selbar.show button')].map(b => b.textContent)"), ["Quote", "Quote to…", "Journal", "Copy"])
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('#selbar.show button')].map(b => b.textContent)"), ["Quote", "Ask", "Quote to…", "Journal", "Copy"])  # (Ask: asides.js)
             self.assertFalse(page.evaluate("document.querySelector('#quotebtn').classList.contains('show')"))
             page.tap("#selbar [data-sb=quote]"); page.wait_for_timeout(300)
             self.assertIn("answer: hello", page.evaluate("input.value"))
@@ -2028,6 +2028,57 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue(shown(pb))
         finally:
             ca.close(); cb.close()
+
+    def test_ask_in_place_answers_under_the_text(self):
+        """Ask in place: text selected in an answer → Ask → a card under that paragraph; ⏎ sends it to the session (a
+        request whose origin is the aside: its quote and what is around it); the conversation shows it as one folded
+        line, its answer shows in the card; a follow-up goes on there; Resolve greys it; after a reload the text is
+        found again (its 💬 opens the card with both); ⌘E lists it."""
+        sid = self.new_session("asides")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "The quick brown fox jumps over the lazy dog"})
+        self.wait_card(sid, 1, ("completed",))
+        select = """() => { const md = document.querySelector('#card-1 .ans > .md'); const w = document.createTreeWalker(md, NodeFilter.SHOW_TEXT);
+          for (let n; (n = w.nextNode());) { const i = n.data.indexOf('brown fox'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 9);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; } } return false; }"""
+        for name, page in self.each():
+            n0 = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_selector("#card-1 .ans > .md", timeout=8000)
+            self.assertTrue(page.evaluate(select), name)
+            self.assertEqual(page.evaluate("asideAnchorFromSelection()")["quote"], "brown fox", name)
+            page.evaluate("askHere(); 0")
+            page.wait_for_selector("#card-1 .abox textarea", timeout=3000)
+            self.assertTrue(page.evaluate("document.activeElement.matches('.abox textarea')"), name)
+            self.assertEqual(page.inner_text("#card-1 mark.ahl"), "brown fox", name)
+            page.keyboard.type("why brown?"); page.keyboard.press("Enter")
+            c = self.wait_card(sid, n0 + 1, ("completed",))
+            self.assertEqual((c["origin"]["kind"], c["origin"]["quote"], c["origin"]["ask"], c["origin"]["card"]), ("aside", "brown fox", "why brown?", 1), name)
+            self.assertIn("> brown fox", c["text"])
+            page.wait_for_function(f"() => /About this part/.test((document.querySelector('#card-1 .abox .aans') || {{}}).textContent || '')", timeout=8000)
+            self.assertIn("Asked about", page.inner_text(f"#card-{n0 + 1} .aline"), name)  # (one folded line in the conversation)
+            self.assertEqual(page.locator(f"#card-{n0 + 1} .ans").count(), 0, name)
+            page.screenshot(path=f"/tmp/orbit-aside-{name}.png")
+            # a follow-up, in the card
+            page.click("#card-1 .abox textarea"); page.keyboard.type("and the fox?"); page.keyboard.press("Enter")
+            self.wait_card(sid, n0 + 2, ("completed",))
+            page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
+            self.assertEqual(page.inner_text("#card-1 .amark").strip(), "2", name)
+            self.assertEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1 + (1 if name == "webkit" else 0), name)  # (⌘E → Asides; the second browser: the first's too)
+            # resolved: greyed, folded; on the server
+            page.click("#card-1 .abox [data-aresolve]")
+            page.wait_for_function("() => !document.querySelector('#card-1 .abox') && document.querySelector('#card-1 mark.ahl.done')", timeout=5000)
+            self.assertTrue(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"][n0]["origin"].get("resolved"), name)
+            # a reload: found again; its marker opens it
+            page.reload(); page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_selector("#card-1 .amark", timeout=8000)
+            page.click(f"#card-1 .amark[data-aside={json.dumps(c['origin']['id'])}]")
+            page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=5000)
+            page.click("#card-1 .abox [data-afold]")
+            self.assertEqual(page.locator("#card-1 .abox").count(), 0, name)
+            page.click(f"#card-{n0 + 1} .aline")  # (the folded line: to it)
+            page.wait_for_selector("#card-1 .abox", timeout=3000)
+            page.evaluate("getSelection().removeAllRanges(); 0")
 
     def test_option_word_keys_never_type_a_symbol(self):
         """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method

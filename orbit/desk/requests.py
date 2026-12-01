@@ -136,6 +136,24 @@ class Requests:
         self.save()
         return snap
 
+    def aside_resolve(self, sid: str, aid: str, resolved: bool) -> list[int]:
+        """A question asked in place (its requests: origin kind "aside", that id) resolved, or not: on every screen."""
+        s = self.get(sid)
+        self._ensure_loaded(s)
+        done = []
+        with self.lock:
+            for c in s.cards:
+                o = c.get("origin") or {}
+                if o.get("kind") == "aside" and o.get("id") == aid:
+                    o = {**o, "resolved": True} if resolved else {k: v for k, v in o.items() if k != "resolved"}
+                    c["origin"] = s.origins[str(c["id"])] = o
+                    self._card_changed(c)
+                    done.append(c["id"])
+        if not done:
+            raise ValueError(f"no aside {aid!r}")
+        self.save()
+        return done
+
     def withdraw(self, sid: str, cid: int) -> None:
         """Take back a request still waiting in the queue."""
         s = self.get(sid)

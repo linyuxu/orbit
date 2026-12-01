@@ -111,6 +111,12 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         """A request's origin as sent ({"label", "url"?, "data"?}: a webhook, a chat that sent it), checked."""
         if not isinstance(o, dict):
             return None
+        if o.get("kind") == "aside":  # a question asked in place, about a part of an answer (web/src/asides.js): its anchor
+            a = {"kind": "aside", "id": str(o.get("id") or "")[:40], "card": o.get("card"),
+                 **{k: str(o.get(k) or "")[:n] for k, n in (("quote", 2000), ("prefix", 80), ("suffix", 80), ("ask", 8000))}}
+            if not re.fullmatch(r"[\w-]{1,40}", a["id"]) or not isinstance(a["card"], int) or not a["quote"].strip():
+                raise ValueError("origin aside: id, card (the answer's #) and quote")
+            return a
         if o.get("kind") == "agent":  # another session's request (orbit-agent send / steer): who, for Orbit; no label
             f = o.get("from") if isinstance(o.get("from"), dict) else {}  # (a label would read as a webhook's on the card)
             who = {k: str(f.get(k) or "")[:n] for k, n in (("sid", 80), ("name", 120), ("machine", 64))}
@@ -1270,7 +1276,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice)", p)
+            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside)", p)
             if m:
                 sid, action = m.groups()
                 if action == "voice":  # its agent shapes and feeds the voice of a call with it (orbit-agent voice)
@@ -1318,6 +1324,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 if action == "withdraw":
                     self.desk.withdraw(sid, int(b.get("cid", 0)))
                     return self._json({"ok": True})
+                if action == "aside":  # {id, resolved}: a question asked in place, put away (greyed) or back
+                    return self._json({"cards": self.desk.aside_resolve(sid, str(b.get("id") or ""), bool(b.get("resolved")))})
                 if action == "edit":
                     return self._json(self.desk.edit(sid, int(b.get("cid", 0)), b.get("text", "")))
                 if action == "mention":
