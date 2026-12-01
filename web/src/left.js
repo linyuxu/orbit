@@ -281,6 +281,48 @@ function sessionRows() {
   return rows;
 }
 /* A group's file tabs (not sessions) in its tab row's order. */
+/* One tree's keys, the same in every tree (the Groups, the Files tab, Notes, Schedules; interaction.md): ← folds an
+   open node, else goes to its parent (← ← ← folds a tree up to its top); → opens a folded node, else goes to its
+   first child (on a leaf: nothing); Space folds / opens a node (on a leaf: its parent folds, the cursor on it).
+   node: {folder, open, setOpen(bool), parent() → a key or null, go(key), down()}. */
+function treeKey(combo, node) {
+  if (combo === "ArrowLeft") {
+    if (node.folder && node.open) node.setOpen(false);
+    else { const up = node.parent(); if (up) node.go(up); }
+  } else if (combo === "ArrowRight") {
+    if (node.folder && !node.open) node.setOpen(true);
+    else if (node.folder) node.down();
+  } else if (combo === "Space") {
+    if (node.folder) node.setOpen(!node.open);
+    else { const up = node.parent(); if (up) { node.go(up); const p = node.at(up); if (p && p.folder && p.open) p.setOpen(false); } }
+  }
+  return true;
+}
+/* A row of the left panel as a tree node (treeKey); null: not one of a tree. */
+function panelNode(tab, r) {
+  const go = k => { S.pcursor = k; renderLeft(); }, down = () => movePanel(1), at = k => { const x = PROWS.find(y => y.k === k); return x && panelNode(tab, x); };
+  if (tab === "sessions") {
+    const grp = (r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine") && r.fold;
+    if (r.kind === "newgroup") return null;
+    return { folder: grp, open: !r.shut, setOpen: o => setFolded(r.gid, !o), parent: () => parentRowKey(r), go, down, at };
+  }
+  if (tab !== "files" && tab !== "notes") return null;
+  const upTo = () => {  // the row of the folder it is in: the one above at a smaller depth (a section head is none)
+    const i = PROWS.indexOf(r); for (let j = i - 1; j >= 0; j--) if ((PROWS[j].depth || 0) < (r.depth || 0) && PROWS[j].kind !== "fsec") return PROWS[j].k;
+    return null;
+  };
+  if (r.kind === "root" || r.kind === "ldir" || r.kind === "fsec") {
+    const folder = r.kind !== "fsec" || !!r.fold;
+    return { folder, open: !!r.open, setOpen: o => { if (!o || !r.off) toggleRoot(r, o); }, parent: upTo, go, down, at };
+  }
+  if (r.kind === "lfile" || r.kind === "note") return { folder: false, open: false, setOpen: () => {}, parent: upTo, go, down, at };
+  if (r.rel) {  // a folder or a file of a tree (Files: under its root; Notes: the vault)
+    const K = r.root ? "r:" + r.root : null, P = r.root ? r.root + "|" : "";
+    const parent = () => r.rel.includes("/") && !r.flat ? "d:" + P + r.rel.replace(/\/[^/]*$/, "") : K;
+    return { folder: r.kind === "dir", open: !!r.open, setOpen: o => toggleDir(r.rel, o, rowRoot(r)), parent, go, down, at };
+  }
+  return null;
+}
 /* The row a row belongs to in the Groups tree (← goes there): a session's or a tab's group, a subgroup's parent, a top
    group's (or the Fleet's) machine section; a section has none. Only a row that is shown. */
 function parentRowKey(r) {
@@ -969,43 +1011,10 @@ function panelKey(e, combo) {
   if (combo === "M:Enter") { openRow(r, { pinned: true }); return true; }
   if (combo === "M:KeyE") { rowMenu(r, { anchor: plist.querySelector(".prow.kc") }); return true; }
   if (document.activeElement && document.activeElement.id === "pfin") return false;  // (the touch filter field: its own keys edit it)
-  if (tab === "files" && r && (r.kind === "root" || r.kind === "ldir" || r.kind === "fsec" || r.kind === "lfile" || r.kind === "note")) {  // (fold, unfold, up a level)
-    const upTo = () => {  // the row of the folder it is in: the one above at a smaller depth
-      const i = PROWS.indexOf(r); for (let j = i - 1; j >= 0; j--) if ((PROWS[j].depth || 0) < (r.depth || 0) && PROWS[j].kind !== "fsec") return PROWS[j];
-    };
-    if (combo === "ArrowLeft") {
-      if ((r.kind === "root" || r.kind === "ldir" || (r.kind === "fsec" && r.fold)) && r.open) toggleRoot(r, false);
-      else { const up = upTo(); if (up) { S.pcursor = up.k; renderLeft(); } }
-      return true;
-    }
-    if (combo === "ArrowRight") { if ((r.kind === "root" || r.kind === "ldir" || (r.kind === "fsec" && r.fold)) && !r.open && !r.off) toggleRoot(r, true); else movePanel(1); return true; }
-  }
-  if ((tab === "files" || tab === "notes") && r && r.rel) {
-    const K = r.root ? "r:" + r.root : null, P = r.root ? r.root + "|" : "";  // (the Files tab: keys say the root)
-    if (combo === "ArrowLeft") {
-      if (r.kind === "dir" && r.open) toggleDir(r.rel, false, rowRoot(r));
-      else if (r.rel.includes("/") && !r.flat) { S.pcursor = "d:" + P + r.rel.replace(/\/[^/]*$/, ""); renderLeft(); }
-      else if (K) { S.pcursor = K; renderLeft(); }
-      return true;
-    }
-    if (combo === "ArrowRight") { if (r.kind === "dir" && !r.open) toggleDir(r.rel, true, rowRoot(r)); else movePanel(1); return true; }
-  }
-  if (tab === "sessions" && r && !S.filter && (combo === "ArrowLeft" || combo === "ArrowRight")) {  // fold, unfold, as in a tree
-    const grp = r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine";
-    if (combo === "ArrowLeft") {  // as in a file tree: an open node folds; a folded one (or a leaf) goes to its parent,
-      // so ← ← ← folds everything up to the machine's section
-      const up = parentRowKey(r);
-      if (grp && !r.shut && r.fold) setFolded(r.gid, true);
-      else if (up) { S.pcursor = up; renderLeft(); }
-    }
-    else if (grp && r.shut) setFolded(r.gid, false); else movePanel(1);
-    return true;
-  }
-  if (tab === "sessions" && combo === "Space" && r && !S.filter) {  // Space: the group folds / unfolds (on a row in it: its group folds, the cursor on it)
-    const grp = r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine";
-    if (grp) { if (r.fold) setFolded(r.gid, !r.shut); }
-    else if (r.gid && r.kind !== "newgroup") setFolded(r.gid, true);  // (it puts the cursor on the group)
-    return true;
+  // ← → Space: one tree's keys, the same in every tree (treeKey): the Groups, the Files tab's roots and folders, Notes
+  if (r && !(S.filter && tab === "sessions") && (combo === "ArrowLeft" || combo === "ArrowRight" || combo === "Space")) {
+    const node = panelNode(tab, r);
+    if (node) return treeKey(combo, node);
   }
   if (tab === "sessions") {
     if (combo === "M:KeyR" && r && r.kind !== "newgroup") { renameRow(r); return true; }

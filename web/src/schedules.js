@@ -317,7 +317,14 @@ function xKey(e, combo) {
   if (xKind() === "calendar") return calKeyDown(combo);  // calview.js
   if (combo === "KeyN") { scheduleDialog(); return true; }
   if (!r) return false;
-  if (r.fold) { if (combo === "Enter" || combo === "Space" || combo === "ArrowRight" || combo === "ArrowLeft") { schedFold(r.fold); return true; } return false; }
+  // ← → as in every tree (left.js treeKey): a fold's head folds / opens, else goes into it; a card in a fold: ← to its head
+  const head = () => { const i = XV.rows.indexOf(r); for (let j = i - 1; j >= 0; j--) if (XV.rows[j].fold) return XV.rows[j]; return null; };
+  if (combo === "ArrowLeft" || combo === "ArrowRight") {
+    const node = r.fold ? { folder: true, open: !XV.fold[r.fold], setOpen: o => { if (o === !!XV.fold[r.fold]) schedFold(r.fold); } }
+                        : { folder: false, open: false, setOpen: () => {} };
+    return treeKey(combo, { ...node, parent: () => (r.fold ? null : (head() || {}).k || null), go: k => { XV.cur = k; renderX(); }, down: () => xMove(1), at: () => null });
+  }
+  if (r.fold) { if (combo === "Enter" || combo === "Space") { schedFold(r.fold); return true; } return false; }
   if (r.it.removed) { if (combo === "KeyO" || combo === "Enter") { openJournal(r.it); return true; } return false; }
   if (combo === "Enter") { scheduleDialog(r.it); return true; }
   if (combo === "Space") { toggleSchedule(r.it); return true; }

@@ -64,11 +64,29 @@ function handleEsc() {
 const EMBED_OWN = new Set(["MS:KeyD", "M:Enter", "MS:Enter", "M:KeyS", "M:KeyL", "M:KeyE", "M:KeyC", "M:KeyV", "M:KeyX", "M:KeyA", "M:KeyZ", "MS:KeyZ", "M:KeyF", "M:KeyG", "MS:KeyG"]);
 const isCmd = c => /^M[CAS]*:/.test(c);  // a ⌘ combination ("M:…", "MS:…"), not a key named M… (Minus)
 let ctrlX = 0;  // ⌃X prefix (Emacs): the next key within 1.5 s completes it
+/* ⌥F ⌥B ⌥D ⌥⌫ are Emacs keys (a word forward, back, killed), never a character: macOS types ƒ ∫ ∂ for them, and with
+   an input method on (Pinyin) the key comes as keyCode 229, which an editor leaves to the system (ƒ again). In an
+   editor (the composer, the code and Markdown editors: CodeMirror) the key is handed to it again by its letter, so its
+   own word motion runs (web/cm/entry.js: Alt-f …); in a one-line field lineedit.js does it (below). */
+const WORD_KEYS = new Set(["A:KeyF", "A:KeyB", "A:KeyD", "A:Backspace"]);
+function wordKeyToEditor(e, combo) {
+  const ed = e.target && e.target.closest && e.target.closest(".cm-content");
+  if (!ed || !WORD_KEYS.has(combo)) return false;
+  e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  const key = combo.endsWith("Backspace") ? "Backspace" : combo.slice(-1).toLowerCase();
+  const ev = new KeyboardEvent("keydown", { key, code: e.code, altKey: true, shiftKey: e.shiftKey, bubbles: true, cancelable: true });
+  ev.orbitRelay = true;
+  ed.dispatchEvent(ev);
+  return true;
+}
 function onKey(e) {
-  if (e.isComposing || e.keyCode === 229) return;  // IME: ⏎ / Esc only confirm a candidate
+  if (e.orbitRelay) return;  // (a word key handed to an editor again: its own)
+  const wordKey = e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && WORD_KEYS.has(comboOf(e));
+  if ((e.isComposing || e.keyCode === 229) && !wordKey) return;  // IME: ⏎ / Esc only confirm a candidate
   if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
   let combo = emacsQuit(comboOf(e));  // ⌃G: Esc (not an editor's or the terminal's own)
   const consume = () => { e.preventDefault(); e.stopPropagation(); };
+  if (wordKey && wordKeyToEditor(e, combo)) return;
   // The image viewer first: every key stops there while it shows (a view with keys of its own never sees Esc).
   if (typeof lbOn === "function" && lbOn()) { consume(); e.stopImmediatePropagation(); lightboxKey(combo); return; }
   // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, ⌘⇧V hangs up.

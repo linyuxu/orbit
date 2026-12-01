@@ -1923,6 +1923,71 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("off", page.inner_text(".set-row.machine .set-desc"), name)
             page.keyboard.press("Escape")
 
+    def test_every_tree_has_the_same_arrow_keys(self):
+        """← folds an open node, else goes to its parent (← ← ← folds a tree up); → opens a folded node, else goes in;
+        Space folds / opens (on a leaf: its folder folds): the Files tree as the Groups (Schedules' folds too)."""
+        d = Path(self.work) / "keytree"
+        (d / "src" / "ui").mkdir(parents=True, exist_ok=True); (d / "src" / "ui" / "a.js").write_text("x")
+        sid = self.req("POST", "/api/sessions", {"cwd": str(d), "name": "keytree"})[1]["id"]
+        root = str(d)
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); S.left.shown = true; applyLeft(); setPanelTab('files'); focusPanel(); 0")
+            page.wait_for_function(f"() => PROWS.some(r => r.k === 'd:{root}|src')", timeout=8000)
+            cur = lambda: page.evaluate("S.pcursor")
+            isopen = lambda k: page.evaluate(f"!!(PROWS.find(r => r.k === {json.dumps(k)}) || {{}}).open")
+            key = lambda k: (page.keyboard.press(k), page.wait_for_timeout(150))
+            page.evaluate(f"S.pcursor = 'd:{root}|src'; renderLeft(); focusPanel(); 0")
+            if isopen(f"d:{root}|src"): key("ArrowLeft")
+            self.assertFalse(isopen(f"d:{root}|src"), name)
+            key("ArrowRight"); page.wait_for_function(f"() => PROWS.some(r => r.k === 'd:{root}|src/ui')", timeout=5000)
+            self.assertTrue(isopen(f"d:{root}|src"), name)
+            key("ArrowRight"); self.assertEqual(cur(), f"d:{root}|src/ui", name)  # (open: → goes in)
+            key("ArrowRight"); page.wait_for_function(f"() => PROWS.some(r => r.k === 'f:{root}|src/ui/a.js')", timeout=5000)
+            key("ArrowRight"); self.assertEqual(cur(), f"f:{root}|src/ui/a.js", name)
+            key("ArrowRight"); self.assertEqual(cur(), f"f:{root}|src/ui/a.js", name)  # (a leaf: nothing)
+            key("Space"); self.assertEqual(cur(), f"d:{root}|src/ui", name)  # (on a leaf: its folder folds, the cursor on it)
+            self.assertFalse(isopen(f"d:{root}|src/ui"), name)
+            key("Space"); self.assertTrue(isopen(f"d:{root}|src/ui"), name)
+            key("ArrowLeft"); self.assertFalse(isopen(f"d:{root}|src/ui"), name)  # ← ← ←: folded up to the root
+            key("ArrowLeft"); self.assertEqual(cur(), f"d:{root}|src", name)
+            key("ArrowLeft"); self.assertFalse(isopen(f"d:{root}|src"), name)
+            key("ArrowLeft"); self.assertEqual(cur(), f"r:{root}", name)
+        # Schedules: a fold's head as a folder; a card in it: ← to the head
+        sched = self.new_session("keytree-s")["id"]
+        p_ = self.req("POST", "/api/schedules", {"sid": sched, "when": "weekdays 9am", "text": "x", "name": "Paused tree"})[1]
+        self.req("POST", f"/api/schedules/{p_['id']}/update", {"enabled": False})
+        for name, page in self.each():
+            page.add_init_script("try { localStorage.removeItem('orbit.schedFold'); } catch (e) {}")
+            self.open(page)
+            page.evaluate("openFile('orbit:schedules', { pinned: true }); 0")
+            page.wait_for_selector("#xbody .sfold[data-fold=off]", timeout=8000)
+            page.evaluate("XV.fold.off = true; XV.cur = 'fold:off'; renderX(); document.querySelector('#xbody').focus(); 0")
+            shut = lambda: page.evaluate("!!XV.fold.off")
+            page.keyboard.press("ArrowLeft"); self.assertTrue(shut(), name)  # (folded: ← has no parent to go to)
+            page.keyboard.press("ArrowRight"); self.assertFalse(shut(), name)
+            page.keyboard.press("ArrowRight"); self.assertNotEqual(page.evaluate("XV.cur"), "fold:off", name)  # (open: → goes in)
+            page.evaluate(f"XV.cur = {json.dumps(p_['id'])}; renderX(); 0")
+            page.keyboard.press("ArrowLeft"); self.assertEqual(page.evaluate("XV.cur"), "fold:off", name)
+            page.keyboard.press("ArrowLeft"); self.assertTrue(shut(), name)
+
+    def test_option_word_keys_never_type_a_symbol(self):
+        """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method
+        (Pinyin) sends them: keyCode 229."""
+        gid = self.group("Alt keys"); sid = self.session_in(gid, "alt-a")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.click("#inputhost .cm-content"); page.wait_for_timeout(100)
+            page.evaluate("input.value = 'hello world again'; input.setSelectionRange(0, 0); 0")
+            page.keyboard.press("Alt+KeyF"); self.assertEqual(page.evaluate("input.selectionStart"), 5, name)
+            prevented = page.evaluate("""() => { const ev = new KeyboardEvent('keydown', { key: 'ƒ', code: 'KeyF', altKey: true, bubbles: true, cancelable: true });
+              Object.defineProperty(ev, 'keyCode', { get: () => 229 }); input.dispatchEvent(ev); return ev.defaultPrevented; }""")
+            self.assertEqual((prevented, page.evaluate("[input.value, input.selectionStart]")), (True, ["hello world again", 11]), name)
+            page.keyboard.press("Alt+KeyB"); self.assertEqual(page.evaluate("input.selectionStart"), 6, name)
+            page.keyboard.press("Alt+KeyD"); self.assertEqual(page.evaluate("input.value"), "hello  again", name)
+            page.evaluate("input.value = ''; 0")
+
     def test_cat_theme(self):
         """Settings → Appearance → Theme: Default or the cat's (named after it once it has a name). The cat's colours stay
         light whatever the system's scheme (and so does the code's highlighting), the logo is the cat; it is there from
