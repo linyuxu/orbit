@@ -267,6 +267,7 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             st["open_url"] = f"{st['url']}/?token={tok}"
             st["phone_url"] = f"{st['url']}/m/?token={tok}"
             st["ipad_url"] = f"{st['url']}/?token={tok}"
+            st["join_url"] = remote.join_url(st["url"], tok)  # (the code another Orbit's phone scans to add this machine)
         return st
 
     UNPAIRED = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

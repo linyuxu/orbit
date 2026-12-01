@@ -53,7 +53,7 @@ function machinesPane(pane, keys) {
   // microphone, notifications). This Mac's own window stays on http://127.0.0.1, so it works with Tailscale down.
   const httpsCtl = setRow(pane, "HTTPS for other machines and your phone", "By Tailscale, at this Mac's Tailscale name, with a real certificate. This window stays on 127.0.0.1.");
   const httpsBox = document.createElement("div"); httpsBox.className = "set-block"; pane.appendChild(httpsBox);
-  let hsw = null, qrOpen = "", lastHttps = null;  // (qrOpen: "phone" | "ipad", the code shown)
+  let hsw = null, qrOpen = "", lastHttps = null;  // (qrOpen: "phone" | "ipad" | "join", the code shown)
   const drawHttps = st => {
     lastHttps = st;
     if (!hsw) hsw = toggleSwitch(httpsCtl, { on: st.on, label: "HTTPS for other machines and your phone",
@@ -72,9 +72,14 @@ function machinesPane(pane, keys) {
     httpsBox.innerHTML = `<div class="set-line"><code class="murl">${esc(st.open_url.replace(/token=.*/, "token=…"))}</code>
         <button type="button" class="btn sm" data-copyurl="${esc(st.open_url)}">Copy URL</button>
         <button type="button" class="btn sm${qrOpen === "phone" ? " on" : ""}" data-qr="phone" aria-expanded="${qrOpen === "phone"}">iPhone…</button>
-        <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}">iPad…</button></div>
+        <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}">iPad…</button>
+        <button type="button" class="btn sm${qrOpen === "join" ? " on" : ""}" data-qr="join" aria-expanded="${qrOpen === "join"}" title="A code another Orbit's phone scans to add this machine">Add to another Orbit…</button></div>
       <div class="set-line"><span class="set-desc">On the other machine: Settings → Machines → Add, with this URL.</span></div>
-      ${qrOpen ? `<div class="mqr"><div class="qr">${qrSvg(qrOpen === "ipad" ? st.ipad_url : st.phone_url)}</div><ol class="set-desc">
+      ${qrOpen === "join" ? `<div class="mqr"><div class="qr">${qrSvg(st.join_url)}</div><ol class="set-desc">
+        <li>On the phone of the Orbit that should reach this machine: Settings → Add a machine → Scan.</li>
+        <li>It is added as <b>${esc(new URL(st.join_url).searchParams.get("name") || "")}</b> (a name you can change there).</li>
+        <li>The code carries this machine's token: show it only to your own devices.</li></ol></div>`
+      : qrOpen ? `<div class="mqr"><div class="qr">${qrSvg(qrOpen === "ipad" ? st.ipad_url : st.phone_url)}</div><ol class="set-desc">
         <li>Scan this with the ${qrOpen === "ipad" ? "iPad" : "iPhone"}'s camera; open it in Safari.</li>
         <li>Share → Add to Home Screen.</li>
         <li>Orbit opens from its icon, logged in, full screen${qrOpen === "ipad" ? ": the whole of Orbit, made for touch (and a keyboard, if one is attached)" : ""}.</li></ol></div>` : ""}`;
@@ -174,6 +179,7 @@ function machinesPane(pane, keys) {
   let named = false;
   const slugOf = n => n.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 32).replace(/[-_]+$/, "");  // (remote.slug)
   const fromUrl = u => { try { const h = new URL(u).hostname; return /^[\d.]+$|:/.test(h) ? "" : h.split(".")[0].toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32); } catch { return ""; } };
+  const offered = u => { try { return (new URL(u).searchParams.get("name") || "").trim().slice(0, 60); } catch { return ""; } };  // (remote.join_url)
   const problem = () => {
     const url = urlIn.value.trim(), name = nameIn.value.trim();
     if (!url) return "";
@@ -185,7 +191,7 @@ function machinesPane(pane, keys) {
     return "";
   };
   const refresh = () => {
-    if (!named) nameIn.value = fromUrl(urlIn.value.trim());
+    if (!named) nameIn.value = offered(urlIn.value.trim()) || fromUrl(urlIn.value.trim());  // (its own name, when its code offers one)
     const p = problem();
     err.textContent = p; addBtn.disabled = !!p || !urlIn.value.trim();
     hint.innerHTML = `orbit-agent: <b>${esc(slugOf(nameIn.value.trim()) || fromUrl(urlIn.value.trim()) || "name")}</b>/…`;

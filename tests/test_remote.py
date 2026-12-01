@@ -92,6 +92,14 @@ class RemoteTest(test_skeleton.SkeletonTest):
         with self.assertRaises(OSError):
             socket.create_connection((addr, self.port), 1).close()
 
+    def test_a_machine_offers_itself_by_a_code(self):
+        """The code another Orbit adds this machine by (remote.join_url): its URL, its token and its own name, which
+        parse_url ignores (the name is offered to whoever adds it)."""
+        u = remote.join_url("https://box.tail0.ts.net:8443", "T0K")
+        self.assertEqual(remote.parse_url(u), ("https://box.tail0.ts.net:8443", "T0K"))
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["name"], [remote.own_name()])
+        self.assertTrue(remote.own_name())
+
     def test_a_remote_named_by_its_url(self):
         self.assertEqual(remote.name_from_url("http://build-box:8770/?token=x"), "build-box")
         self.assertEqual(remote.name_from_url("http://gpu-box.tail0000.ts.net:8770/?token=x"), "gpu-box")

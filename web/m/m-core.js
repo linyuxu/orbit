@@ -100,6 +100,7 @@ function modelName(m) {  // "claude-opus-5-5-high" → "Claude Opus 5.5 High" (a
 /* ===================================================================== icons (ui.md §5: one line set, 16×16, stroke 1.5) */
 const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
+  scan: '<path d="M2 5.5v-2A1.5 1.5 0 0 1 3.5 2h2M10.5 2h2A1.5 1.5 0 0 1 14 3.5v2M14 10.5v2a1.5 1.5 0 0 1-1.5 1.5h-2M5.5 14h-2A1.5 1.5 0 0 1 2 12.5v-2M4.5 8h7"/>',
   quote: '<path d="M3 9.5h3v3.5H2.5V9c0-2.5 1-4 3-5M9.5 9.5h3v3.5H9V9c0-2.5 1-4 3-5"/>',
   x: '<path d="M4 4l8 8M12 4l-8 8"/>',
   up: '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>',

@@ -140,21 +140,99 @@ async function settingsSheet() {
       `<div class="lrow"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(serverName())}</span><span class="t2">${esc(location.origin)}</span></span>` +
       `<span class="state ${S.online ? "ok" : "off"}">${S.online ? "connected" : "reconnecting"}</span></div></div>` +
       `<div class="sec">Other machines</div><div class="list" id="st-machines"><div class="lrow"><span class="tx"><span class="t2">Loading…</span></span></div></div>` +
-      `<div class="note">Sessions on these machines come through this server. Add or remove them in Orbit on the Mac: Settings → Machines.</div>` +
+      `<div class="note">Their sessions and groups come through this server, a section each in Groups. Tap one to turn it off or remove it.</div>` +
       `<div class="sec">Layout</div><div class="list"><button class="lrow tap" id="st-desktop"><span class="ic">${I("monitor", 18)}</span>` +
       `<span class="tx"><span class="t1">Desktop layout</span><span class="t2">The Mac's page on this phone; open /m/ to come back</span></span><span class="go">${I("chev", 14)}</span></button></div>` +
       `<div class="sec">About</div><div class="list"><div class="lrow"><span class="ic">${I("info", 18)}</span><span class="tx"><span class="t1">Orbit for iPhone ${esc(M_VERSION)}</span><span class="t2" id="st-ver">Server …</span></span></div></div>`,
   });
   $("#st-desktop", w).addEventListener("click", () => { try { localStorage.setItem("orbit.forceDesktop", "1"); } catch {} location.href = "/"; });
   api("GET", "/api/version").then(v => { $("#st-ver", w).textContent = `Server ${v.version} · API ${v.api}`; }).catch(() => { $("#st-ver", w).textContent = "Server unreachable"; });
+  drawMachines(w);
+}
+/* Settings → Other machines: each one this server reaches (its name, its address, whether it answers; a tap: turn it
+   off or on, remove it), then Add a machine (its code scanned, or its URL). The same list as the Mac's Settings →
+   Machines: one server's, whichever screen changes it. */
+async function drawMachines(w) {
   let rs = null;
   try { rs = (await api("GET", "/api/remotes")).remotes; } catch {}
-  const list = rs || (S.machines || []).map(m => ({ name: m.name, ok: m.ok, error: m.error }));
+  const list = rs || (S.machines || []).map(m => ({ name: m.name, label: m.label, ok: m.ok, error: m.error }));
   const box = $("#st-machines", w); if (!box) return;
-  box.innerHTML = list.length ? list.map(m => `<div class="lrow"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(m.label || machineLabel(m.name))}</span>` +
+  const state = m => m.enabled === false ? ["off dim", "turned off"] : m.ok ? ["ok", "reachable"] : [m.error === "connecting" ? "dim" : "off", m.error === "connecting" ? "connecting" : "unreachable"];
+  box.innerHTML = list.map(m => `<button class="lrow tap" data-mach="${esc(m.name)}"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(m.label || machineLabel(m.name))}</span>` +
     `<span class="t2">${esc(m.url || "")}${m.sessions ? `${m.url ? " · " : ""}${m.sessions.length} session${m.sessions.length === 1 ? "" : "s"}` : ""}</span></span>` +
-    `<span class="state ${m.ok ? "ok" : "off"}">${m.enabled === false ? "turned off" : m.ok ? "reachable" : esc(m.error === "connecting" ? "connecting" : "unreachable")}</span></div>`).join("")
-    : `<div class="lrow"><span class="tx"><span class="t2">None</span></span></div>`;
+    `<span class="state ${state(m)[0]}">${esc(state(m)[1])}</span></button>`).join("") +
+    `<button class="lrow tap" data-addmach><span class="ic">${I("plus", 18)}</span><span class="tx"><span class="t1">Add a machine</span>` +
+    `<span class="t2">Scan its code: on that Mac, Settings → Machines → Add to another Orbit…</span></span><span class="go">${I("chev", 14)}</span></button>`;
+  box.onclick = e => {
+    if (e.target.closest("[data-addmach]")) { addMachineSheet(settingsSheet); return; }  // (one sheet at a time: Settings again after)
+    const r = e.target.closest("[data-mach]"); if (!r) return;
+    const m = list.find(x => x.name === r.dataset.mach); if (!m) return;
+    const label = m.label || machineLabel(m.name), off = m.enabled === false;
+    const act = async (path, body) => {
+      try { await api("POST", `/api/remotes/${encodeURIComponent(m.name)}/${path}`, body); } catch (err) { if (!(err instanceof NotPaired)) toast(err.message); }
+      settingsSheet();  // (the action sheet took Settings' place: back to it, the list as it is now)
+    };
+    actionSheet(label, [
+      { label: off ? "Turn on" : "Turn off", sub: off ? "Reach it again: its sessions and groups come back" : "Kept here (its address, its token), not reached", icon: "zap",
+        run: () => act("update", { enabled: off }) },
+      { label: "Remove", sub: "Its address and token are forgotten here", icon: "x", danger: true,
+        run: () => { if (confirm(`Remove ${label}? Its sessions stay on it; this server stops reaching it.`)) act("delete", {}); } },
+    ]);
+  };
+}
+/* Add a machine: the code its Mac shows (Settings → Machines → Add to another Orbit…: its URL, its token, its name),
+   scanned with this phone's camera (jsQR: iOS has no BarcodeDetector), or its URL pasted. This server adds it, as the
+   Mac's Settings → Machines → Add does. */
+function addMachineSheet(done) {
+  let named = false, cam = null;
+  const w = pageSheet({
+    title: "Add a machine", ok: "Add",
+    body: `<button class="lrow tap scanbtn" id="am-scan"><span class="ic">${I("scan", 20)}</span><span class="tx"><span class="t1">Scan its code</span>` +
+      `<span class="t2">On that Mac: Settings → Machines → Add to another Orbit…</span></span></button>` +
+      `<div class="scanbox" id="am-box" hidden><video id="am-v" playsinline muted autoplay></video><span class="scanframe"></span></div>` +
+      `<div class="field"><div class="flabel">URL</div><input id="am-url" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://gpu-box.tailnet.ts.net:8443/?token=…"></div>` +
+      `<div class="field"><div class="flabel">Name</div><input id="am-name" class="tinput" autocapitalize="words" placeholder="As it shows in Groups"></div>` +
+      `<div class="ferr" id="am-err"></div>`,
+    onOk: async w => {
+      const url = $("#am-url", w).value.trim(), name = $("#am-name", w).value.trim(), err = $("#am-err", w);
+      if (!/^https?:\/\/[^/?#\s]+/.test(url) || !/[?&]token=[^&\s]+/.test(url)) { err.textContent = "Scan its code, or a URL with its ?token=."; return; }
+      if (!name) { err.textContent = "Give it a name."; return; }
+      const okb = w.querySelector("[data-ok]"); okb.disabled = true; err.textContent = "Reaching it…";
+      try { await api("POST", "/api/remotes", { url, name }); }
+      catch (e) { okb.disabled = false; err.textContent = e instanceof NotPaired ? "" : e.message; return; }
+      stopCam(); toast(`${name} added`); if (done) done(); else closeSheets();
+    },
+  });
+  const urlIn = $("#am-url", w), nameIn = $("#am-name", w);
+  const offered = u => { try { const x = new URL(u); return (x.searchParams.get("name") || "").trim() || (/^[\d.]+$|:/.test(x.hostname) ? "" : x.hostname.split(".")[0]); } catch { return ""; } };
+  const fill = u => { urlIn.value = u; if (!named) nameIn.value = offered(u).slice(0, 60); $("#am-err", w).textContent = ""; };
+  urlIn.addEventListener("input", () => fill(urlIn.value.trim()));
+  nameIn.addEventListener("input", () => { named = !!nameIn.value.trim(); });
+  const stopCam = () => { if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; } $("#am-box", w).hidden = true; };
+  new MutationObserver((_, o) => { if (!w.isConnected) { stopCam(); o.disconnect(); } }).observe(document.body, { childList: true, subtree: true });  // (closed: the camera off)
+  $("#am-scan", w).addEventListener("click", async () => {
+    if (cam) { stopCam(); return; }
+    const err = $("#am-err", w);
+    try {
+      if (!window.jsQR) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/vendor/jsQR.js"; s.onload = ok; s.onerror = () => no(new Error("The scanner did not load")); document.head.appendChild(s); });
+      cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    } catch (e) { err.textContent = e && e.name === "NotAllowedError" ? "The camera was refused: allow it for this site, or paste the URL." : (e && e.message) || "No camera"; return; }
+    const v = $("#am-v", w), box = $("#am-box", w), cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    box.hidden = false; err.textContent = ""; v.srcObject = cam; v.play().catch(() => {});
+    const look = () => {
+      if (!cam) return;
+      if (v.readyState >= 2 && v.videoWidth) {
+        const k = Math.min(1, 640 / v.videoWidth);  // (a smaller frame: faster, and a code fills the frame anyway)
+        cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+        cx.drawImage(v, 0, 0, cv.width, cv.height);
+        const hit = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" });
+        if (hit && /^https?:\/\/.+[?&]token=/.test(hit.data)) { stopCam(); fill(hit.data); if (navigator.vibrate) navigator.vibrate(30); return; }
+        if (hit) err.textContent = "That code is not an Orbit machine's.";
+      }
+      setTimeout(look, 150);
+    };
+    look();
+  });
 }
 $("#setbtn").addEventListener("click", settingsSheet);
 

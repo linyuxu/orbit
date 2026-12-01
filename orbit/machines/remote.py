@@ -12,12 +12,15 @@ work with the remote's sessions (`NAME/session`).
 
 from __future__ import annotations
 
+import functools
 import hmac
 import json
 import os
 import re
 import secrets
 import socket
+import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -99,6 +102,25 @@ def addresses() -> list[str]:
         pass
     out = [a for a in dict.fromkeys(found) if not a.startswith("127.")]
     return sorted(out, key=lambda a: (not a.startswith("100."), a))
+
+
+@functools.lru_cache(maxsize=1)
+def own_name() -> str:
+    """This machine's name as its user knows it (macOS: its Computer Name, "Ziqi's MacBook Air"; else its host's)."""
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=3).stdout.strip()
+            if out:
+                return out
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return socket.gethostname().split(".")[0]
+
+
+def join_url(base: str, tok: str) -> str:
+    """What another Orbit adds this machine by (its Settings → Machines → Add, or its phone's scan): the URL, its token,
+    and a name to offer (`name`: ignored by parse_url)."""
+    return f"{base}/?{urllib.parse.urlencode({'token': tok, 'name': own_name()})}"
 
 
 def url(state: Path, host: str, port: int) -> str:

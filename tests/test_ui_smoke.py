@@ -2202,6 +2202,43 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_settings_lists_machines_and_adds_one_by_its_code(self):
+        """Settings on the phone: the other machines this server reaches (a tap: turn off / on, remove), then Add a machine:
+        its code (its URL, token and name, as its Mac shows it) read by the scanner fills the URL and the name; the server
+        is asked to add it (one that does not answer: its error, in the sheet)."""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate("settingsSheet(); 0")
+                page.wait_for_selector("#st-machines [data-addmach]", timeout=5000)
+                page.click("#st-machines [data-addmach]")
+                page.wait_for_selector("#am-url", timeout=5000)
+                page.screenshot(path=f"/tmp/orbit-phone-addmach-{name}.png")
+                # its code: drawn as the Mac draws it (qrcode.js), read as the scanner reads a frame (jsQR)
+                code = "http://127.0.0.1:9/?token=T0K&name=Betsy%E2%80%99s+Mac"
+                got = page.evaluate("""async code => {
+                  const load = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+                  await load("/vendor/qrcode.js"); await load("/vendor/jsQR.js");
+                  const q = qrcode(0, "M"); q.addData(code); q.make();
+                  const n = q.getModuleCount(), k = 6, cv = document.createElement("canvas"), cx = cv.getContext("2d");
+                  cv.width = cv.height = (n + 8) * k; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#000";
+                  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) cx.fillRect((c + 4) * k, (r + 4) * k, k, k);
+                  const hit = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+                  return hit && hit.data; }""", code)
+                self.assertEqual(got, code, name)
+                page.fill("#am-url", code); page.dispatch_event("#am-url", "input")
+                self.assertEqual(page.input_value("#am-name"), "Betsy\u2019s Mac", name)  # (the name its code offers)
+                page.wait_for_timeout(400); page.screenshot(path=f"/tmp/orbit-phone-addmach2-{name}.png")
+                page.click(".psheet [data-ok]")
+                page.wait_for_function("() => { const e = document.querySelector('#am-err'); return e && e.textContent && e.textContent !== 'Reaching it…'; }", timeout=15000)
+                self.assertTrue(page.text_content("#am-err"), name)  # (nothing answers there: its error)
+                self.assertEqual(self.req("GET", "/api/remotes")[1]["remotes"], [], name)
+            finally:
+                ctx.close()
+
     def test_phone_usage_has_openai(self):
         self.new_session("usage")
         code, e = self.req("POST", "/api/settings", {"live_budget": 10})
