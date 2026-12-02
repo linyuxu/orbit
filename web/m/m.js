@@ -228,6 +228,7 @@ document.addEventListener("touchstart", () => {}, { passive: true });  // (iOS s
     });
   }
   try { const d = await api("GET", "/api/harnesses"); S.harnesses = d.harnesses || []; } catch (e) { if (e instanceof NotPaired) return; }
+  api("GET", "/api/settings").then(st => { S.settings = st; }).catch(() => {});  // (what is turned on: Experimental's Ask, asides.js)
   try { await loadAll(); }
   catch (e) { if (e instanceof NotPaired) return; setOnline(false); $("#slist").innerHTML = `<div class="empty"><h2>Can't reach Orbit</h2>The Mac may be asleep or off the network. This reconnects by itself.</div>`; }
   reconnect();

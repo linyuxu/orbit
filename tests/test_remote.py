@@ -456,6 +456,10 @@ class RemoteTest(test_skeleton.SkeletonTest):
             (Path(self.rwork) / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\nxyz")
             with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/raw?path=" + urllib.parse.quote(root + "/pic.png"), timeout=10) as resp:
                 self.assertEqual(resp.read(), b"\x89PNG\r\n\x1a\nxyz")
+            # a range of it (PDF.js asks so: a big PDF's first page needs only its start): passed on, 206 back
+            rq = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/raw?path=" + urllib.parse.quote(root + "/pic.png"), headers={"Range": "bytes=4-7"})
+            with urllib.request.urlopen(rq, timeout=10) as resp:
+                self.assertEqual((resp.status, resp.headers["Content-Range"], resp.read()), (206, "bytes 4-7/11", b"\r\n\x1a\n"))
             # a file named in an answer, resolved in the session's folder over there
             code, r = self.req("GET", "/api/resolve?ref=notes.md&cwd=" + urllib.parse.quote(root))
             self.assertEqual(r["path"], root + "/notes.md")

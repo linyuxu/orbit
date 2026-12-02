@@ -163,8 +163,10 @@ const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", icon: "type", render: settingsAppearance },
   { id: "voice", label: "Voice", icon: "mic", render: settingsVoice },
   { id: "machines", label: "Machines", icon: "server", render: (pane, keys) => machinesPane(pane, keys) },
+  { id: "experimental", label: "Experimental", icon: "zap", render: settingsExperimental, hidden: () => !(S.settings && S.settings.experimental) },
   { id: "about", label: "About", icon: "info", render: settingsAbout },
 ];
+const settingsSections = () => SETTINGS_SECTIONS.filter(s => !(s.hidden && s.hidden()));
 const OPEN_IN_OPTIONS = [
   { value: "jetbrains", label: "JetBrains", title: "IntelliJ IDEA for Java / Kotlin / Scala / Groovy / Gradle, PyCharm otherwise, at the line" },
   { value: "vscode", label: "VS Code", title: "code -g file:line" },
@@ -532,6 +534,28 @@ function settingsAppearance(pane, keys) {
   pv.innerHTML = `Highlight Tracking — the quick brown fox jumps · 中文混排：本周重点 3 件事 · <code>CAP = 1.10</code>`;
   pane.appendChild(pv);
 }
+/* Features still being tried (a page hidden until asked for): each off until turned on here, for every screen of this
+   server (the phone too). The page hidden again, all of them are off, whatever is set here. Off, what was made
+   with one stays (its requests are the session's), only nothing new is made. */
+function settingsExperimental(pane) {
+  const st = () => S.settings || {};
+  const put = (k, v) => api("POST", "/api/settings", { [k]: v }).then(s => { S.settings = s; }).catch(e => toast(e.message));
+  const note = document.createElement("p"); note.className = "set-desc"; note.style.margin = "0 0 12px";
+  note.textContent = "Features still being tried.";
+  pane.appendChild(note);
+  toggleSwitch(setRow(pane, "Ask Anywhere", "Select text in an answer, a Markdown file or a PDF → Ask (beside Quote, ⌘E → Ask here, the phone's pill): the session answers where the text is (under it in an answer; written into the file as a callout; a PDF's in its notes). The conversation keeps one folded line. Off: no Ask; what was asked stays."), {
+    on: !!st().exp_ask, label: "Ask Anywhere", onChange: on => put("exp_ask", on) });
+}
+/* The Experimental page shown (and Settings opened on it) or hidden again (every experimental feature off). */
+function toggleExperimental() {
+  const on = !(S.settings && S.settings.experimental);
+  api("POST", "/api/settings", { experimental: on }).then(s => {
+    S.settings = s;
+    if (modal && modal.kind === "settings") closeModal();
+    if (on) settingsDialog("experimental");
+    else toast("Experimental features off");
+  }).catch(e => toast(e.message));
+}
 function settingsAbout(pane) {
   const here = ["127.0.0.1", "localhost"].includes(location.hostname) ? `this Mac (${location.host})` : location.host;
   const sv = setRow(pane, "Orbit server", `The backend this window shows: ${esc(here)}. Agents keep running when the app closes.`);
@@ -552,12 +576,12 @@ function settingsDialog(section = LS.get("settingsSection", "general")) {
   const back = document.createElement("div"); back.className = "backdrop";
   const box = document.createElement("div"); box.className = "settings-modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Settings");
   box.innerHTML = `<nav class="set-nav"><button type="button" class="set-close" data-close title="Close (Esc)">${I("x", 14)}</button>
-      ${SETTINGS_SECTIONS.map(s => `<button type="button" class="set-item" data-sec="${s.id}">${I(s.icon, 15)}<span>${esc(s.label)}</span></button>`).join("")}</nav>
+      ${settingsSections().map(s => `<button type="button" class="set-item" data-sec="${s.id}">${I(s.icon, 15)}<span>${esc(s.label)}</span></button>`).join("")}</nav>
     <section class="set-main"><h2 class="set-title"></h2><div class="set-pane"></div></section>`;
   const pane = box.querySelector(".set-pane");
   let keys = [], cur = null;
   const show = (id, focusNav = false) => {
-    const s = SETTINGS_SECTIONS.find(x => x.id === id) || SETTINGS_SECTIONS[0];
+    const secs = settingsSections(), s = secs.find(x => x.id === id) || secs[0];
     keys.forEach(k => k.closeList && k.closeList());
     cur = s.id; keys = []; LS.set("settingsSection", cur);
     box.querySelectorAll(".set-item").forEach(b => { const on = b.dataset.sec === cur; b.classList.toggle("on", on); b.tabIndex = on ? 0 : -1; });
@@ -588,7 +612,7 @@ function settingsDialog(section = LS.get("settingsSection", "general")) {
       const ae = document.activeElement;
       if (ae && ae.classList.contains("set-item")) {  // the sidebar: ↑↓ (⌃N / ⌃P) pick a section
         const d = { ArrowDown: 1, ArrowUp: -1, "C:KeyN": 1, "C:KeyP": -1 }[combo];
-        if (d) { const i = SETTINGS_SECTIONS.findIndex(s => s.id === cur); show(SETTINGS_SECTIONS[(i + d + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length].id, true); return true; }
+        if (d) { const secs = settingsSections(), i = secs.findIndex(s => s.id === cur); show(secs[(i + d + secs.length) % secs.length].id, true); return true; }
         if (combo === "Enter" || combo === "ArrowRight") { (focusables().find(el => pane.contains(el)) || ae).focus(); return true; }
       }
       if (combo === "Tab" || combo === "S:Tab") {

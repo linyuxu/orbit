@@ -17,6 +17,7 @@ When this spec and the old code disagree, this spec wins. Every rule here has a 
 | `opencode.md` | OpenCode as a built-in harness: why `opencode serve`, the HTTP and event mapping, permissions through its TUI (⌘T), hand-off, history and Resume from its store | written, built |
 | `editor.md` | The one live-preview editor (input, Markdown files, notes): what renders, keys, input completions | written, built |
 | `features/files.md` | The editors (Markdown live preview), notes links on rename, dropped and pasted files | written (editor part) |
+| `features/asides.md` | Quote Anywhere and Ask Anywhere: a question asked where the text is, in an answer, a Markdown file or a PDF | written, built (experimental) |
 | `features/{sessions,cards,notes,search,calendar,schedule}.md` | One file per module: purpose, user stories, data, API, keys, edge cases | to write (files: `features/files.md`) |
 | `data.md` | Every persisted file and its schema, data root, recovery | to write |
 | `agent-api.md` | `orbit-agent` CLI, HTTP `/api/*`, SSE, Orbit-for-agents (`[orbit]` line, `ctx`, `open`, `show`), display rule for agents | to write |
@@ -122,12 +123,14 @@ One term per concept; use these names in code, UI text and docs.
 | Desk | The server's harness-independent layer above the drivers: request queue, cards, groups, history, agent mail |
 | group | A named set of session tabs (another group's session beside: a side tab); a window looks at one group at a time (⌘⇧N another window, ⌘` the next) |
 | main tab | What the main panel shows: a session, a file, a note, Calendar |
-| side tab | Another tab shown beside the main tab, inside the main panel (an embedded page). Kinds: session, file / note, review (± Review of a session's folder), web page (`orbit-agent show`: an agent's page, or a website by its URL, also typed in ⌘O / ⌘⌃O), Calendar, Schedules |
+| side tab | Another tab shown beside the main tab, inside the main panel (an embedded page). Kinds: session, file / note, review (± Review of a session's folder), web page (`orbit-agent show`: an agent's page, or a website by its URL, also typed in ⌘P / ⌘⌃P), Calendar, Schedules |
 | embed | A page loaded inside a side tab (`/?embed=<session>`, `/?embedtab=<spec>`); never writes the main page's state |
 | left panel | Sessions · Files · Notes · Misc, toggled with ⌘\` |
 | preview tab / pinned tab | A file tab replaced by the next preview vs kept until closed |
 | vault | The notes folder (`<data root>/notes`), Obsidian-compatible |
 | Fleet | The built-in pool of helper agents for quick asks (⌘K) and background jobs |
+| Quote Anywhere | Select text anywhere (an answer, a file, a PDF, a side tab) → ❝ Quote: `> path:lines` and the text go into an input |
+| Ask Anywhere / aside | Select text anywhere → Ask: the session answers there (under the paragraph, written into the file, kept in a PDF's notes); an aside is that question with its follow-ups, the session's own requests with `origin.kind: "aside"`. Experimental |
 | data root | Folder for personal data (notes, schedules, journals), git-ignored |
 
 ## How to verify (each feature had a bug that only showed in use)

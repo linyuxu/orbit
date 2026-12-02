@@ -26,7 +26,8 @@ async function pdfView(host, src, { ref = "", quoteHere = false, keep = null } =
   host.innerHTML = `<div class="pdfwrap"><div class="pdfbar"><span class="pdfpage"></span><span class="pdfsp"></span>` +
     `<button class="ibtn sm" data-pz="-" title="Smaller (⌘− in it)">${I("minus", 12)}</button><span class="pdfzoom"></span>` +
     `<button class="ibtn sm" data-pz="+" title="Larger (⌘= in it)">${I("plus", 12)}</button>` +
-    `<button class="btn sm quiet" data-pz="fit" title="The page's width (⌘0 in it)">Fit</button></div>` +
+    `<button class="btn sm quiet" data-pz="fit" title="The page's width (⌘0 in it)">Fit</button>` +
+    `<button class="btn sm quiet" data-pz="notes" hidden title="Its notes: the questions asked in it, answered (Ask Anywhere)">Notes</button></div>` +
     `<div class="pdfscroll" tabindex="-1"><div class="pdfViewer"></div></div><div class="pdfmsg">Opening…</div></div>`;
   const msg = host.querySelector(".pdfmsg");
   try { await pdfjsReady(); } catch (e) { msg.textContent = "Could not load the PDF viewer: " + e.message; return; }
@@ -46,10 +47,15 @@ async function pdfView(host, src, { ref = "", quoteHere = false, keep = null } =
     say();
   });
   bus.on("pagechanging", say); bus.on("scalechanging", say);
+  bus.on("scalechanging", () => host.querySelectorAll(".afpop.apdf").forEach(x => x.remove()));  // (where it was is elsewhere now)
+  // Ask Anywhere (asides.js): the questions asked in it, from its notes, highlighted as each page's text is drawn
+  bus.on("textlayerrendered", e => { if (typeof pdfMarkPage === "function" && view.notes) pdfMarkPage(view, e.pageNumber); });
+  bus.on("pagesinit", () => { if (typeof pdfNotesLoad === "function") pdfNotesLoad(view); });
   bus.on("updatefindmatchescount", e => { if (view.onCount) view.onCount(e.matchesCount); });
   bus.on("updatefindcontrolstate", e => { if (view.onCount && e.matchesCount) view.onCount(e.matchesCount); });
   host.querySelector(".pdfbar").addEventListener("click", e => {
     const b = e.target.closest("[data-pz]"); if (!b) return;
+    if (b.dataset.pz === "notes") { if (view.notes) openFile(view.notes.path, { pinned: true }); return; }
     pdfZoom(view, b.dataset.pz === "fit" ? 0 : b.dataset.pz === "+" ? 1 : -1);
   });
   new ResizeObserver(() => { if (viewer.currentScaleValue === "page-width") viewer.currentScaleValue = "page-width"; }).observe(scroll);

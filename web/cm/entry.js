@@ -35,7 +35,7 @@ import { java } from "@codemirror/lang-java";
 import { go } from "@codemirror/lang-go";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
-import { livePreview } from "./livepreview.js";
+import { livePreview, lpRefresh } from "./livepreview.js";
 
 // ------------------------------------------------------------------ languages by file name
 const EXT = {
@@ -396,7 +396,7 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
         composer ? [composerTheme, ph.of(cmPlaceholder(composer.placeholder || "")),
                     composer.attrs ? EditorView.contentAttributes.of(composer.attrs) : []] : [],
         isMd && preview ? livePreview({
-          resolve: preview.resolve, inline: preview.inline, zoom, notes: !composer,
+          resolve: preview.resolve, inline: preview.inline, render: preview.render, callout: preview.callout, zoom, notes: !composer,
           open: t => (t.wiki ? wiki && wiki.open(t.wiki) : onOpenLink && onOpenLink(t.url)),
           onError: (where, err, state) => {
             if (hooks.onError) hooks.onError({ where, docLength: state.doc.length, selection: [state.selection.main.from, state.selection.main.to],
@@ -455,6 +455,7 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
       if (keepCursor) view.scrollDOM.scrollTop = top;
     },
     focus: () => view.focus(),
+    refresh: () => view.dispatch({ effects: lpRefresh.of(null) }),  // (the live preview built again: a callout's status changed)
     linkAt(x, y) {
       const pos = view.posAtCoords({ x, y });
       if (pos == null) return null;

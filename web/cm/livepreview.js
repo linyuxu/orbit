@@ -2,7 +2,7 @@
 // ![[embeds]], KaTeX math, tables as a grid, clickable [ ] / [x] checkboxes, ==highlight==, #tags as chips.
 // The source stays the document: every decoration is a view of it, and the line(s) holding a selection show the source.
 
-import { StateField, Prec } from "@codemirror/state";
+import { StateField, StateEffect, Prec } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
 import { syntaxTree, ensureSyntaxTree } from "@codemirror/language";
 
@@ -116,6 +116,47 @@ class TableWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+// An Obsidian callout ("> [!type] title", its body the quote's next lines; "-" after the type: folded): a box, its
+// title and body rendered. Off the cursor only (a click puts the cursor in: its source shows). opts.callout (the host):
+// status(title) → {html, actions: [{id, label}]} | null for its head (a question being answered: progress, Stop;
+// answered: Follow up), action(id, title) when one is clicked.
+const CALLOUT = /^>[ \t]?\[!([\w-]+)\]([-+]?)[ \t]*(.*)$/;
+const callFolds = new Map();  // title → open: a folded one opened here stays open while the page lives
+class CalloutWidget extends WidgetType {
+  constructor(type, fold, title, body, opts, status) {
+    super(); this.type = type; this.fold = fold; this.title = title; this.body = body; this.opts = opts; this.status = status;
+  }
+  eq(o) { return o.type === this.type && o.fold === this.fold && o.title === this.title && o.body === this.body && o.status === this.status; }
+  toDOM(view) {
+    const box = document.createElement("div"), st = this.status ? JSON.parse(this.status) : null;
+    const shut = this.fold === "-" && !callFolds.get(this.title);
+    box.className = `cm-lp-callout cm-lp-c-${this.type.toLowerCase()}${shut ? " shut" : ""}`;
+    const inl = s => this.opts.inline ? this.opts.inline(s) : s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+    const body = this.opts.render ? this.opts.render(this.body) : this.body.split("\n").map(inl).join("<br>");
+    box.innerHTML = `<div class="cm-lp-chead"><span class="cm-lp-ckind">${inl(this.type)}</span><span class="cm-lp-ctitle">${inl(this.title)}</span>` +
+      (st && st.html ? `<span class="cm-lp-cstatus">${st.html}</span>` : "") +
+      (st && st.actions ? st.actions.map(a => `<button class="cm-lp-cact" data-cact="${a.id}">${a.label}</button>`).join("") : "") +
+      (this.fold ? `<span class="cm-lp-cfold">${shut ? "▸" : "▾"}</span>` : "") + `</div>` +
+      (shut || !this.body.trim() ? "" : `<div class="cm-lp-cbody md">${body}</div>`);
+    box.addEventListener("mousedown", e => {
+      const b = e.target.closest("[data-cact]");
+      if (b) { e.preventDefault(); if (this.opts.callout) this.opts.callout.action(b.dataset.cact, this.title); return; }
+      const a = e.target.closest("a[href], [data-wiki]");
+      if (a) { e.preventDefault(); this.opts.open(a.dataset.wiki ? { wiki: a.dataset.wiki } : { url: a.getAttribute("href") }); return; }
+      if (this.fold && e.target.closest(".cm-lp-chead")) {  // a folded one's head: opens / folds it (the source stays)
+        e.preventDefault(); callFolds.set(this.title, shut); view.dispatch({ effects: lpRefresh.of(null) }); return;
+      }
+      e.preventDefault();  // anywhere else: the source comes back, the cursor at its start
+      view.dispatch({ selection: { anchor: view.posAtDOM(box) } });
+      view.focus();
+    });
+    return box;
+  }
+  ignoreEvent() { return true; }
+}
+/* Built again (no change of the text): a callout's status changed (an answer came, a step was taken). */
+export const lpRefresh = StateEffect.define();
+
 // ------------------------------------------------------------------ building the decorations
 const hide = Decoration.replace({});
 const mark = cls => Decoration.mark({ class: cls });
@@ -195,6 +236,23 @@ function build(state, opts) {
       else code.push([l.from, end.to]);
       n = m;
     }
+  }
+
+  // Callouts: a "> [!type]" line and the quote's lines under it, as one box (its source near the cursor).
+  for (let n = 1; n <= doc.lines; n++) {
+    const l = doc.line(n), m0 = CALLOUT.exec(l.text);
+    if (!m0 || inside(covered, l.from, l.to)) continue;
+    let m = n;
+    while (m < doc.lines && /^>/.test(doc.line(m + 1).text)) m++;
+    const end = doc.line(m);
+    if (!nearLines(l.from, end.to)) {
+      const body = [];
+      for (let k = n + 1; k <= m; k++) body.push(doc.line(k).text.replace(/^>[ \t]?/, ""));
+      let status = null;
+      try { const st = opts.callout && opts.callout.status(m0[3]); status = st ? JSON.stringify(st) : null; } catch {}
+      block(l.from, end.to, new CalloutWidget(m0[1], m0[2], m0[3], body.join("\n"), opts, status));
+    }
+    n = m;
   }
 
   tree.iterate({
@@ -369,7 +427,7 @@ export function livePreview(opts) {
     update(v, tr) {
       const key = activeKey(tr.state);
       // A new parse (the tree grew) also rebuilds: the first build may have seen half a tree.
-      if (!tr.docChanged && key === v.key && syntaxTree(tr.state) === syntaxTree(tr.startState)) return v;
+      if (!tr.docChanged && key === v.key && syntaxTree(tr.state) === syntaxTree(tr.startState) && !tr.effects.some(e => e.is(lpRefresh))) return v;
       return { deco: safe(tr.state), key };
     },
     provide: f => EditorView.decorations.from(f, v => v.deco),
@@ -410,6 +468,21 @@ const lpTheme = EditorView.theme({
   ".cm-lp-quote": { backgroundImage: "linear-gradient(var(--line), var(--line))", backgroundSize: "3px 100%", backgroundRepeat: "no-repeat",
     backgroundPosition: "32px 0", paddingLeft: "46px !important", color: "var(--ink-2)" },
   ".cm-widgetBuffer": { border: "0 !important" },
+  ".cm-lp-callout": { margin: "6px 32px", padding: "8px 12px", border: "1px solid var(--line)", borderLeft: "3px solid var(--link)", borderRadius: "var(--r-m)",
+    background: "var(--surface)", fontFamily: "var(--font)", fontSize: ".92em", lineHeight: "1.55", cursor: "text", contain: "inline-size" },
+  ".cm-lp-c-question": { borderLeftColor: "var(--run)" },
+  ".cm-lp-c-answer, .cm-lp-c-tip": { borderLeftColor: "var(--ok)" },
+  ".cm-lp-c-warning, .cm-lp-c-caution": { borderLeftColor: "var(--err)" },
+  ".cm-lp-chead": { display: "flex", alignItems: "center", gap: "8px", fontWeight: "600", color: "var(--ink)" },
+  ".cm-lp-ckind": { flex: "none", fontSize: ".78em", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--ink-3)" },
+  ".cm-lp-ctitle": { flex: "1", minWidth: "0" },
+  ".cm-lp-ctitle a": { color: "var(--ink-3)", fontWeight: "400", textDecoration: "none" },
+  ".cm-lp-cstatus": { flex: "none", fontWeight: "400", color: "var(--ink-3)", fontSize: ".9em" },
+  ".cm-lp-cact": { flex: "none", height: "24px", padding: "0 9px", border: "1px solid var(--line)", borderRadius: "var(--r-s)", background: "var(--bg)",
+    color: "var(--ink-2)", font: "inherit", fontWeight: "400", fontSize: ".86em", cursor: "default" },
+  ".cm-lp-cfold": { flex: "none", color: "var(--ink-3)", cursor: "pointer" },
+  ".cm-lp-cbody": { marginTop: "6px", color: "var(--ink)", fontWeight: "400" },
+  ".cm-lp-cbody > :first-child": { marginTop: "0" }, ".cm-lp-cbody > :last-child": { marginBottom: "0" },
   ".cm-lp-codeline": { backgroundColor: "var(--code-bg)", fontFamily: "var(--mono)", fontSize: ".86em" },
   ".cm-lp-hr": { display: "inline-block", width: "100%", borderTop: "1px solid var(--line)", verticalAlign: "middle" },
   ".cm-lp-table": { overflow: "auto", maxHeight: "70vh", margin: "6px 0", contain: "inline-size", border: "1px solid var(--line)", borderRadius: "var(--r-s)",

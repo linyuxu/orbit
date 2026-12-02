@@ -58,6 +58,7 @@ function connect() {
       if (!S.groups.some(g => g.id === S.group)) switchGroup(S.groups[0].id, { quiet: true, focus: false });
       else renderAll();
     } else if (m.t === "card") {
+      if (typeof fileAsideCard === "function") fileAsideCard(m.card);  // (asked in a file: its callout's head, asides.js)
       upsertCard(m.card);
     } else if (m.t === "places") {  // the Files panel's places changed (here or on another screen)
       applyPlaces(m.places);
@@ -77,6 +78,8 @@ function connect() {
       S.settings = m.settings;
       if (notesWere !== S.settings.meeting_notes && typeof XN !== "undefined" && !XN.editing) { XN.cache.clear(); XN.open = null; if (xKind() === "calendar") renderX(); }
       if (was !== !!S.settings.calendar) { S.calCache.clear(); S.calToday = null; loadCalToday(); if (xOn()) loadX(); }
+    } else if (m.t === "aside_write") {  // an answer written into a file (asidefile.py): an editor holding it, the same
+      if (typeof asideWritten === "function") asideWritten(m);  // (a side tab's editor too)
     } else if (m.t === "note_append") {
       noteAppended(m);
     } else if (m.t === "prep") {

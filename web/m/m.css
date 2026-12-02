@@ -869,12 +869,22 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 .abox .astatus .btn { height:28px; padding:0 10px; border:var(--hair) solid var(--line); border-radius:8px; color:var(--ink-2); }
 .abox .aans { margin-top:8px; padding-left:10px; border-left:2px solid var(--line); }
 .abox .aans > :first-child { margin-top:0; } .abox .aans > :last-child { margin-bottom:0; }
-.abox .aform { margin-top:10px; }
-.abox textarea { width:100%; box-sizing:border-box; resize:none; min-height:38px; padding:8px 10px; border:var(--hair) solid var(--line); border-radius:10px;
-  background:var(--bg); color:var(--ink); font:16px/1.4 var(--font); outline:none; }  /* (16px: iOS does not zoom into it) */
+.abox .aform { margin-top:10px; display:flex; align-items:flex-end; gap:8px; }
+.abox .aed { flex:1; min-width:0; padding:6px 10px 2px; border:var(--hair) solid var(--line); border-radius:12px; background:var(--bg); font-size:16px; }  /* (16px: iOS does not zoom into it) */
+.abox .asend { flex:none; width:34px; height:34px; display:grid; place-items:center; border-radius:50%; background:var(--ink); color:var(--bg); }
 .card .aline { display:flex; align-items:center; gap:6px; max-width:100%; min-height:34px; padding:0 12px; border:var(--hair) dashed var(--line);
   border-radius:17px; color:var(--ink-3); font-size:14px; text-align:left; }
 .card .aline .atx { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card .aline .ast { flex:none; }
 .card .aline.done { opacity:.6; }
 .card .aline:active { background:var(--hover); }
+
+/* An Obsidian callout in rendered Markdown (markdown-base.js): a box, its kind and title on top. */
+.md blockquote.callout { padding:8px 12px; border:1px solid var(--line); border-left:3px solid var(--link); border-radius:var(--r-m, 10px); background:var(--surface); color:var(--ink); }
+.md blockquote.callout-question { border-left-color:var(--run); }
+.md blockquote.callout-answer, .md blockquote.callout-tip { border-left-color:var(--ok); }
+.md blockquote.callout-warning, .md blockquote.callout-caution { border-left-color:var(--err); }
+.md .callout-title { font-weight:600; margin-bottom:4px; }
+.md .callout-title a { color:var(--ink-3); font-weight:400; text-decoration:none; }
+.md .callout-kind { margin-right:8px; font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.md blockquote.callout > :last-child { margin-bottom:0; }

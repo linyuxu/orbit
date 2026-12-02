@@ -18,6 +18,7 @@ from pathlib import Path
 
 from orbit.desk import cardpatch
 from orbit.desk.agents import Agents
+from orbit.desk.asidefile import AsideFiles
 from orbit.desk.driving import Driving
 from orbit.desk.fleet import Fleet
 from orbit.desk.groups import Groups, tidy
@@ -56,8 +57,9 @@ def hand_over_text(src: Session) -> str:
     ])
 
 
-class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff):
+class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff, AsideFiles):
     def __init__(self, state_dir: Path):
+        self._aside_init()
         self.state_dir = state_dir
         self.state_dir.mkdir(parents=True, exist_ok=True)
         try:  # this user's only: sessions, settings and logs are in it (on a machine shared with others too)
@@ -90,7 +92,8 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         self.shells = Shells()  # the ⌘J shells, one per session
         self.settings_path = state_dir / "settings.json"
         try:
-            self.settings = {**SETTINGS, **json.loads(self.settings_path.read_text())}
+            saved = json.loads(self.settings_path.read_text())
+            self.settings = {**SETTINGS, **{k: v for k, v in saved.items() if k in SETTINGS}}  # (one no longer here: dropped)
         except (OSError, ValueError):
             self.settings = dict(SETTINGS)
         notes.WEEK_TEMPLATE = str(self.settings.get("week_template") or "")  # (a new week note's text, if set)
@@ -159,6 +162,8 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                     q.put_nowait(short if short is not None and getattr(q, "delta", False) else data)
                 except queue.Full:
                     pass
+        if ev.get("t") == "card" and isinstance(ev.get("card"), dict):
+            self.aside_card(ev["card"])  # (asked in place in a file: its answer written there, asidefile.py)
 
     CARDS_KEPT = 300  # the last version told of this many cards (at work): what their patches start from
 

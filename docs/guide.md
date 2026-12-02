@@ -184,8 +184,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
 - **The input** is the same live-preview editor as notes. `@` picks a file or folder of the session's folder, `/` a
   skill or command (the folder's, yours, and Orbit's own in `skills/`), `@@` another session; ↑ in the empty input
   brings back an earlier request.
-- **❝ Quote**: select text in an answer, a file or a side tab: the Quote button (or ⌘E → Quote into / Quote to ▸)
-  puts `> path:lines` (or `> session #id`) and the quoted lines into the input.
+- **❝ Quote Anywhere**: select text in an answer, a file, a PDF or a side tab: the Quote button (or ⌘E → Quote into /
+  Quote to ▸) puts `> path:lines` (or `> session #id`, a PDF's `p.N`) and the quoted lines into the input.
 - **`/` commands**: Orbit's own (`/model NAME [EFFORT]`, `/effort LEVEL`, `/mode NAME`, `/status`), the folder's and
   your skills, then the harness's native commands as its process reports them (`/compact`, `/context`, `/review` …,
   sent to the agent as typed). `/model`, `/effort` and `/mode` (also a click on the model or the mode chip) restart the

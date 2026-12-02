@@ -85,6 +85,7 @@ function renderStatus() {
 let USAGE = { harnesses: [] };
 const inFmt = at => { if (!at) return ""; let m = Math.max(0, Math.round((at * 1000 - Date.now()) / 60000)); const d = Math.floor(m / 1440); m -= d * 1440; const h = Math.floor(m / 60); m -= h * 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+const USAGE_SHORT = { agy: "agy" };  // (a harness's name in the status bar, when its label is long: Antigravity)
 const heat = u => u >= 90 ? "hot" : u >= 75 ? "warm" : "";
 const ubar = u => `<span class="ubar ${heat(u)}"><i style="width:${Math.min(100, Math.max(0, u))}%"></i></span>`;
 function renderUsage() {  // every harness, always, in a steady order (the session's own one a shade darker); the popover has the details
@@ -92,11 +93,14 @@ function renderUsage() {  // every harness, always, in a steady order (the sessi
   const s = cur(), hs = (USAGE.harnesses || []).filter(h => (h.limits || []).length || h.quota);
   const v = voiceUse();
   b.hidden = !hs.length && !v;
-  b.innerHTML = `<span class="lbl">Used</span>` + hs.map(h => {
+  // Short, so the status bar keeps its room: a name and a percent; a bar only when something is used; when it resets
+  // only when it runs low (≥ 75%); OpenAI's voice cost as an amount. The title and the popover have it all.
+  b.innerHTML = hs.map(h => {
     const main = (h.limits || [])[0], q = h.quota ? `<span class="uq">${esc(h.quota)}</span>` : "";
-    return `<span class="h${s && h.id === s.harness ? " mine" : ""}"><span class="hn">${esc(h.label)}</span>` + (main ? `${ubar(main.used)}<span class="${heat(main.used)}">${Math.round(main.used)}%</span>` +
-      `${main.resets_at ? `<span class="rs">${inFmt(main.resets_at)}</span>` : ""}` : "") + `${q}</span>`;
-  }).join("") + (v ? `<span class="h ov"><span class="hn">OpenAI</span>` + (v.b ? `${ubar(v.pct)}<span class="${heat(v.pct)}">${usd(v.b.left)} left</span>`
+    return `<span class="h${s && h.id === s.harness ? " mine" : ""}"><span class="hn">${esc(USAGE_SHORT[h.id] || h.label)}</span>` +
+      (main ? `${Math.round(main.used) > 0 ? ubar(main.used) : ""}<span class="${heat(main.used)}">${Math.round(main.used)}%</span>` +
+        `${main.resets_at && heat(main.used) ? `<span class="rs">${inFmt(main.resets_at).replace(" ", "")}</span>` : ""}` : "") + `${q}</span>`;
+  }).join("") + (v ? `<span class="h ov">` + (v.b ? `${ubar(v.pct)}<span class="${heat(v.pct)}">${usd(v.b.left)} left</span>`
     : `<span>${v.m.estimated ? "≈ " : ""}${usd(v.m.cost)}</span>`) + `</span>` : "");
   b.title = (v ? [`OpenAI (voice): ${usd(v.m.cost)} this month, ${v.m.calls} call${v.m.calls === 1 ? "" : "s"}` + (v.b ? `; ${usd(v.b.left)} of ${usd(v.b.given)} left (≈ ${vmin(v.b.active_min)} of talking)` : "")] : []).concat(hs.map(h => `${h.label}${h.plan ? " " + h.plan : ""}: ` + [...(h.limits || []).map(l => `${Math.round(l.used)}% of ${l.label || "its plan"}${l.resets_at ? " (resets in " + inFmt(l.resets_at) + ")" : ""}`), ...(h.quota ? [h.quota] : [])].join(", "))).join("\n") + "\n(click: details)";
 }
@@ -176,3 +180,12 @@ function tabsWrapped() {
 }
 // Applying the wrapped style changes height, so update outside the observer's layout pass.
 if (!EMBED) new ResizeObserver(() => requestAnimationFrame(tabsWrapped)).observe($("#tabs"));
+/* The lead's room on the tabs' first row (layout.css #tabs::before): from where the tabs start to the lead's right end,
+   and a gap; kept as the lead changes (another group's name) or the window does. */
+function leadRoom() {
+  const lead = $("#titlebar > .lead"), tabs = $("#tabs"); if (!lead || !tabs) return;
+  const k = typeof rectScale === "function" ? rectScale() : 1, start = tabs.getBoundingClientRect().left + parseFloat(getComputedStyle(tabs).paddingLeft || 0) * k;
+  const room = Math.max(0, (lead.getBoundingClientRect().right - start) / k + 6);
+  $("#titlebar").style.setProperty("--lead-room", room.toFixed(1) + "px");
+}
+if (!EMBED) { const ro = new ResizeObserver(() => requestAnimationFrame(leadRoom)); ro.observe($("#titlebar > .lead")); ro.observe($("#titlebar")); requestAnimationFrame(leadRoom); }

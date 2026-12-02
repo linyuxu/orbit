@@ -4,12 +4,15 @@
   --tab-top:calc(6px * var(--ui-k)); --tab-lift:calc(3px * var(--ui-k)); --tab-radius:calc(9px * var(--ui-k));
   --tab-height:calc(var(--bar) - var(--tab-top)); --tab-pill:calc(var(--tab-height) - 2 * var(--tab-lift));
   --tab-close:max(16px, calc(18px * var(--ui-k)));
-  min-height:var(--bar); display:flex; align-items:flex-start; gap:calc(6px * var(--ui-k)); padding:0 calc(10px * var(--ui-k)) 0 calc(8px * var(--ui-k));
+  --lead-x:calc(8px * var(--ui-k));  /* where the lead (☰ · logo · the group) sits: over the first row's left end */
+  position:relative; min-height:var(--bar); display:flex; align-items:flex-start; gap:calc(6px * var(--ui-k)); padding:0 calc(10px * var(--ui-k)) 0 0;
   background:var(--strip); border-bottom:1px solid var(--line); flex:none; -webkit-user-select:none; user-select:none; }
 /* In the app the window has no native title bar: the window buttons sit over the row's left end (80pt, whatever the zoom). */
 body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * var(--ui-k)) / var(--zoom, 1)));
-  padding-left:calc(80px / var(--zoom, 1)); }
-#titlebar > .lead { display:flex; align-items:center; gap:calc(4px * var(--ui-k)); height:var(--bar); flex:none; }
+  --lead-x:calc(80px / var(--zoom, 1)); }
+/* The lead floats over the first row's left end; the tabs keep its room on their first row only (#tabs::before), so a
+   second row starts at the window's left edge: the space under the lead is the tabs'. */
+#titlebar > .lead { position:absolute; top:0; left:var(--lead-x); z-index:2; display:flex; align-items:center; gap:calc(4px * var(--ui-k)); height:var(--bar); }
 #titlebar .ibtn { width:calc(28px * var(--ui-k)); height:calc(28px * var(--ui-k)); }
 #logo { width:calc(17px * var(--ui-k)); height:calc(17px * var(--ui-k)); margin:0 calc(10px * var(--ui-k)) 0 calc(5px * var(--ui-k)); display:block; }  /* (room around it: ☰ · logo · the group) */
 #grouppill { height:calc(28px * var(--ui-k)); display:flex; align-items:center; gap:calc(6px * var(--ui-k)); padding:0 calc(10px * var(--ui-k)); border:0; border-radius:var(--r-s);
@@ -21,8 +24,11 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
    a soft tint on hover;
    every tab has its × (the unsaved dot in its place) at its right. Dragged with the mouse to reorder. */
 #tabs { display:flex; flex-wrap:wrap; align-items:flex-end; gap:0; flex:1; min-width:0; padding:var(--tab-top) 0 0 calc(8px * var(--ui-k)); }
-.tab { display:flex; align-items:center; gap:calc(7px * var(--ui-k)); height:var(--tab-height);
-  padding:0 calc(var(--tab-close) + 12px * var(--ui-k)) 0 calc(12px * var(--ui-k)); max-width:calc(210px * var(--ui-k)); min-width:0; border:0;
+#tabs::before { content:""; flex:none; width:var(--lead-room, 0px); height:var(--tab-height); }  /* (the lead's room: the first row only) */
+/* Shrink first, then wrap: every tab grows from nothing to at most 220pt and never shrinks under 150pt (about nine
+   characters of its name still show), so a row holds what fits at 150pt, all sharing it; one more starts a new row. */
+.tab { display:flex; align-items:center; gap:calc(7px * var(--ui-k)); height:var(--tab-height); flex:1 1 0;
+  padding:0 calc(var(--tab-close) + 12px * var(--ui-k)) 0 calc(12px * var(--ui-k)); max-width:calc(220px * var(--ui-k)); min-width:calc(150px * var(--ui-k)); border:0;
   background:none; color:var(--ink-2); cursor:default; border-radius:var(--tab-radius) var(--tab-radius) 0 0; position:relative; font-size:calc(12.5px * var(--ui-k)); }
 .tab::before { content:""; position:absolute; left:0; top:50%; transform:translateY(-50%); height:calc(14px * var(--ui-k));
   border-left:1px solid color-mix(in srgb, var(--ink-3) 45%, transparent); }  /* the hairline between tabs */
@@ -44,7 +50,7 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
 .tab.dirty:not(:hover) .x svg { display:none; }
 .tab.dirty:not(:hover) .x::after { content:""; width:7px; height:7px; border-radius:50%; background:var(--ink-2); }
 .tab .x:hover { background:var(--btn-hover); color:var(--ink); }
-#tabs .addtab { align-self:center; margin:0 0 0 calc(4px * var(--ui-k)); }
+#tabs .addtab { align-self:center; margin:0 0 0 calc(4px * var(--ui-k)); flex:none; min-width:0; }
 .tab .unr { color:var(--ink); margin-left:-2px; }
 .tab .fi { color:var(--ink-3); }
 .tab.active .fi { color:var(--ink-2); }
@@ -86,8 +92,8 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
   background:var(--surface); color:var(--ink-2); }
 #shell .shhead .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #shell .btn.sm { padding:0 8px; display:inline-flex; align-items:center; gap:5px; }
-#term { flex:1; min-height:0; padding:6px 0 0 10px; }
-#term .xterm { height:100%; }
+#term { flex:1; min-height:0; overflow:hidden; }
+#term .xterm { height:100%; padding:6px 0 0 10px; }  /* (the terminal's own padding: xterm's fit takes it off, not the panel's) */
 #term .xterm-viewport { background:transparent !important; }
 #term.thin .xterm-rows { -webkit-font-smoothing:antialiased; }  /* iTerm's thin strokes (shell.js) */
 #pane { flex:1; min-width:48px; min-height:0; display:flex; flex-direction:column; position:relative; }

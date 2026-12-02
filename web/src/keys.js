@@ -9,6 +9,7 @@ function codeFromKey(key) {
   if (/^[0-9]$/.test(key)) return "Digit" + key;
   return PUNCT[key] || key;
 }
+const keySeal = s => { let x = 0x811c9dc5; for (const c of s) { x ^= c.charCodeAt(0); x = Math.imul(x, 0x01000193) >>> 0; } return x; };
 function comboOf(e) {
   const m = (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
   // Letters, digits, brackets and punctuation by e.code (WebKit turns ⌥ letters into symbols); named keys by e.key.
@@ -89,6 +90,7 @@ function onKey(e) {
   if (wordKey && wordKeyToEditor(e, combo)) return;
   // The image viewer first: every key stops there while it shows (a view with keys of its own never sees Esc).
   if (typeof lbOn === "function" && lbOn()) { consume(); e.stopImmediatePropagation(); lightboxKey(combo); return; }
+  if (!EMBED && keySeal(combo) === 0xaada133f) { consume(); toggleExperimental(); return; }
   // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, ⌘⇧V hangs up.
   if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || combo === "MS:KeyV")) {
     consume();
@@ -113,8 +115,8 @@ function onKey(e) {
   combo = emacsArrow(combo);  // ⌃F ⌃B ⌃P ⌃N: → ← ↑ ↓ from here on (not where text is edited)
   // A review comment box owns ⌘⏎ (add) and Esc (cancel).
   if (EMBED_REVIEW && !modal && e.target.closest && e.target.closest(".cbox") && (combo === "M:Enter" || combo === "Escape")) return;
-  // A question asked in place owns ⏎ (send) and Esc (fold) in its field (asides.js).
-  if (!modal && e.target.closest && e.target.closest(".abox") && (combo === "Enter" || combo === "Escape")) return;
+  // A question asked in place owns ⌘⏎ (send) and Esc (fold) in its field (asides.js: its editor's keys).
+  if (!modal && e.target.closest && e.target.closest(".abox") && (combo === "M:Enter" || combo === "Escape")) return;
   if (MENTION.open && document.activeElement === input && !modal && mentionKey(combo)) { consume(); return; }
   if (combo === "Enter" && document.activeElement === input && !modal && enterSends()) { consume(); if (!e.repeat) send(); return; }
   if (combo === "ArrowUp" && document.activeElement === input && !input.value && !modal) { consume(); inputHistory(); return; }
@@ -197,6 +199,9 @@ window.deskKey = combo => {
   if (modal) { modalKey(combo, "menu"); return; }
   if (window.deskModal()) return;  // a dialog in the side tab
   if (combo === "CX:1") return onlyMain();
+  // A PDF with the keyboard takes its keys first, as from the keyboard (onKey): the Mac app's Go menu holds ⌘= ⌘− ⌘0
+  // ⌘R (for a site still loading), so they come here, not through onKey.
+  if (typeof pdfKey === "function" && pdfKey(combo)) return;
   if (panelFocused() && panelKey(fake, combo)) return;
   const fn = BINDINGS.get(combo); if (fn) fn();
 };

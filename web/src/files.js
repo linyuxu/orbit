@@ -113,7 +113,8 @@ function mountFile(path, ed, f) {
       onOpenLink: url => openDocLink(url, path),
       extraKeys: [{ key: "Mod-s", run: () => { saveCurrent(); return true; } }],
       wiki: isNote(path) ? { open: name => openWiki(name, path), names: () => S.noteNames } : null,
-      preview: { resolve: (src, embed) => previewSrc(src, embed, path), inline: previewInline },
+      preview: { resolve: (src, embed) => previewSrc(src, embed, path), inline: previewInline, render: x => renderMd(x),
+                 callout: typeof calloutStatus === "function" ? { status: calloutStatus, action: (id, title) => calloutAction(id, title, path) } : null },
       onFiles: (files, pos) => dropIntoEditor(path, pos, files.map(file => ({ file }))),
       zoom: url => openLightbox(url),
     });

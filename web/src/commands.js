@@ -238,6 +238,7 @@ function setZoom(z, tell = true) {
   if (!EMBED) LS.set("zoom", S.zoom);
   document.documentElement.style.zoom = S.zoom;
   document.documentElement.style.setProperty("--zoom", S.zoom);
+  if (typeof leadRoom === "function") requestAnimationFrame(leadRoom);  // (the lead moves with the zoom in the app: its room again)
   if (tell && !EMBED) eachFrame(w => w.postMessage({ orbit: "zoom", z: S.zoom }, location.origin));
   fitEmbed();
 }

@@ -88,3 +88,21 @@ md.renderer.rules.link_open = (tokens, idx, opts, env, self) => {
 return md;
 }
 const md = makeMd();
+/* An Obsidian callout ("> [!type] title", its body the quote's next lines; "-": folded): a box with its title (answers,
+   notes, the phone; the editor draws its own, web/cm/livepreview.js). */
+md.core.ruler.push("callout", state => {
+  const t = state.tokens;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i].type !== "blockquote_open" || !t[i + 1] || t[i + 1].type !== "paragraph_open" || !t[i + 2] || t[i + 2].type !== "inline") continue;
+    const inl = t[i + 2], m = /^\[!([\w-]+)\]([-+]?)[ \t]*([^\n]*)\n?/.exec(inl.content);
+    if (!m) continue;
+    t[i].attrJoin("class", `callout callout-${m[1].toLowerCase()}${m[2] === "-" ? " folded" : ""}`);
+    const title = m[3], rest = inl.content.slice(m[0].length);
+    inl.content = rest; inl.children = [];
+    state.md.inline.parse(rest, state.md, state.env, inl.children);
+    const head = new state.Token("html_inline", "", 0);
+    head.content = `<div class="callout-title"><span class="callout-kind">${m[1]}</span>${state.md.renderInline(title)}</div>`;
+    t.splice(i + 1, 0, Object.assign(new state.Token("html_block", "", 0), { content: head.content }));
+    if (!rest.trim()) { t[i + 2].hidden = true; t[i + 4].hidden = true; inl.hidden = true; }  // (a title alone: no empty paragraph)
+  }
+});

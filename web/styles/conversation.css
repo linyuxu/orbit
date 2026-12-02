@@ -319,10 +319,11 @@ li > .abox { margin-left:-4px; }
 .abox .aans { margin-top:6px; padding:2px 0 0 10px; border-left:2px solid var(--line); }
 .abox .aans > :first-child { margin-top:0; }
 .abox .aans > :last-child { margin-bottom:0; }
-.abox .aform { margin-top:8px; }
-.abox textarea { width:100%; box-sizing:border-box; resize:none; min-height:32px; padding:6px 9px; border:1px solid var(--line); border-radius:8px;
-  background:var(--bg); color:var(--ink); font:calc(13.5px * var(--ui-k))/1.45 var(--font); outline:none; }
-.abox textarea:focus { border-color:var(--focus); }
+.abox .aform { margin-top:8px; display:flex; align-items:flex-end; gap:6px; }
+.abox .aed { flex:1; min-width:0; padding:4px 8px 0; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+.abox .aed:focus-within { border-color:var(--focus); }
+.abox .asend { flex:none; width:28px; height:28px; display:grid; place-items:center; border:0; border-radius:50%; background:var(--ink); color:var(--bg); cursor:default; }
+.abox .asend:hover { opacity:.85; }
 /* In the conversation: an aside's request as one folded line (a click: to it, under its text). */
 .card .aline { display:flex; align-items:center; gap:6px; max-width:100%; padding:4px 10px; border:1px dashed var(--line); border-radius:14px;
   background:none; color:var(--ink-3); font:calc(12.5px * var(--ui-k)) var(--font); text-align:left; cursor:pointer; }
@@ -331,3 +332,21 @@ li > .abox { margin-left:-4px; }
 .card .aline .ast { flex:none; }
 .card .aline.done { opacity:.6; }
 .card:has(> .aline) { margin-bottom:14px; }
+
+/* An Obsidian callout in rendered Markdown (markdown-base.js): a box, its kind and title on top. */
+.md blockquote.callout { padding:8px 12px; border:1px solid var(--line); border-left:3px solid var(--link); border-radius:var(--r-m, 10px); background:var(--surface); color:var(--ink); }
+.md blockquote.callout-question { border-left-color:var(--run); }
+.md blockquote.callout-answer, .md blockquote.callout-tip { border-left-color:var(--ok); }
+.md blockquote.callout-warning, .md blockquote.callout-caution { border-left-color:var(--err); }
+.md .callout-title { font-weight:600; margin-bottom:4px; }
+.md .callout-title a { color:var(--ink-3); font-weight:400; text-decoration:none; }
+.md .callout-kind { margin-right:8px; font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.md blockquote.callout > :last-child { margin-bottom:0; }
+
+/* Ask in a Markdown file: the box over the editor, under the selection (asides.js fileAskBox). */
+.afpop { position:fixed; z-index:45; margin:0; box-shadow:var(--menu-shadow); }
+
+/* Ask Anywhere in a PDF: the text asked about, on its page (PDF.js's text is transparent: the mark's tint shows) */
+.textLayer mark.ahl { color:transparent; background:rgba(214, 160, 0, .28); box-shadow:none; border-radius:2px; cursor:pointer; }
+.afpop.apdf .athread { max-height:50vh; overflow:auto; margin-top:6px; }
+.afpop.inpdf { position:absolute; z-index:5; }  /* (in a PDF's pages: it scrolls with them) */

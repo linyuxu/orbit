@@ -80,6 +80,8 @@ class Forward:
             return self._json({"ok": False, "orbit": True, "why": f"that file is on {name}: it opens in Orbit's editor"})
         q, b = federation.local_paths(name, q), federation.local_paths(name, b)
         url = info["url"] + p + ("?" + urlencode(q) if q else "")
+        if method == "GET" and p in ("/api/raw", "/api/embed"):  # a file as it is: streamed, a range passed on
+            return self._remote_raw(name, info, url)
         req = urllib.request.Request(url, method=method, data=json.dumps(b).encode() if b is not None else None,
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {info['token']}"})
         try:
@@ -102,6 +104,40 @@ class Forward:
             self.send_header("Content-Security-Policy", "sandbox")  # as for this machine's files
         self.end_headers()
         self.wfile.write(data)
+
+    def _remote_raw(self, name: str, info: dict, url: str) -> None:
+        """Another machine's file as it is (a PDF, an image): the bytes passed on as they come (a big PDF's first page
+        shows before the rest is here), and a Range asked for passed on to that server (206 back when it serves one)."""
+        import urllib.error
+        import urllib.request
+        h = {"Authorization": f"Bearer {info['token']}"}
+        if self.headers.get("Range"):
+            h["Range"] = self.headers["Range"]
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60)
+        except urllib.error.HTTPError as e:
+            r = e
+        except OSError as e:
+            return self._json({"error": f"{name} is unreachable ({info['url']}): {e}"}, 502)
+        with r:
+            ctype = r.headers.get("Content-Type", "") or "application/octet-stream"
+            self.send_response(r.status if hasattr(r, "status") else r.code)
+            self.send_header("Content-Type", ctype)
+            for k in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                if r.headers.get(k):
+                    self.send_header(k, r.headers[k])
+            self.send_header("Cache-Control", "no-store")
+            if any(t in ctype for t in ("svg", "html")):
+                self.send_header("Content-Security-Policy", "sandbox")  # as for this machine's files
+            self.end_headers()
+            try:
+                while True:
+                    chunk = r.read(1 << 18)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # (the page stopped reading: PDF.js asks for ranges, and drops the whole one)
 
     def _remote_shell(self, ref: str, action: str, b: dict) -> None:
         """⌘J for another machine's session (or folder): its shell over there, as shell NAME~ID here.

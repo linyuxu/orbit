@@ -138,8 +138,12 @@ function quoteMenu(q) {
   const others = [...S.sessions.values()].filter(x => !x.fleet && x.id !== S.current);
   const sp = !EMBED && q.file ? sideSession() : null;
   const ask = !q.file && typeof asideAnchorFromSelection === "function" && asideAnchorFromSelection();
+  const fask = q.file && typeof fileAskSource === "function" && fileAskSource();
+  const pask = typeof pdfAskSource === "function" && pdfAskSource();
   menu([
     ask ? { label: "Ask here", key: "A", run: askHere } : null,
+    fask ? { label: "Ask here (the answer goes in the file)", key: "A", run: () => askFile(fask) } : null,
+    pask ? { label: "Ask here (kept in the PDF's notes)", key: "A", run: () => askPdf(pask) } : null,
     !EMBED && q.file ? (sp ? { label: `Quote beside: ${S.sessions.get(sp.sid).name}`, key: "Q", run: () => quoteBeside(q) }
                            : { label: "Quote into a session beside", key: "Q", sub: () => quoteTargets().map(x => ({ label: x.name, run: () => quoteBeside(q, x.id) })) })
       : { label: EMBED ? "Quote into the main input" : `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(q) },

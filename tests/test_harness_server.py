@@ -194,7 +194,13 @@ class HarnessServerAlone(Base):
         p = self.spawn(c, py("import time\nprint('before', flush=True)\ntime.sleep(1)\nprint('after', flush=True)"))
         until(lambda: c.request("list")["procs"][0]["end"] > 0, 5)
         fr = self.frames(p["proc"])
-        kinds = [(x["t"], base64.b64decode(x.get("b64", "")).decode()) for x in fr]
+        kinds = []
+        for x in fr:  # (a print may come in more than one frame: a stream of bytes; what counts is where live is)
+            t, b = x["t"], base64.b64decode(x.get("b64", "")).decode()
+            if kinds and t == "out" and kinds[-1][0] == "out":
+                kinds[-1] = ("out", kinds[-1][1] + b)
+            else:
+                kinds.append((t, b))
         self.assertEqual(kinds, [("out", "before\n"), ("live", ""), ("out", "after\n"), ("exit", "")])
 
     def test_split_utf8_and_split_lines(self):

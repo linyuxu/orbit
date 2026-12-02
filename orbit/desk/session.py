@@ -29,6 +29,8 @@ SETTINGS: dict[str, Any] = {
     "meeting_notes": "{vault}/Meetings/{date} {title}.md",  # where a meeting's note is (desk/meetings.py)
     "open_in": "default",  # where ↗ / "Open in …" open a file: default | jetbrains | vscode | side
     "serve_remote": False,  # other machines may reach this server (its Tailscale / LAN address, with the token)
+    "experimental": False,  # Settings → Experimental shown; hidden, every experimental feature is off
+    "exp_ask": False,      # Experimental: Ask Anywhere (web/src/asides.js), on every screen of this server
     **LIVE_DEFAULTS,  # GPT Live voice (Settings → Voice): live_model, live_voice, … (orbit/services/live/config.py)
 }
 OPEN_IN = ("default", "jetbrains", "vscode", "side")

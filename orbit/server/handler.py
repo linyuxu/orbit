@@ -111,11 +111,19 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         """A request's origin as sent ({"label", "url"?, "data"?}: a webhook, a chat that sent it), checked."""
         if not isinstance(o, dict):
             return None
-        if o.get("kind") == "aside":  # a question asked in place, about a part of an answer (web/src/asides.js): its anchor
-            a = {"kind": "aside", "id": str(o.get("id") or "")[:40], "card": o.get("card"),
+        if o.get("kind") == "aside":  # a question asked in place (web/src/asides.js): in an answer (card) or a file (path)
+            a = {"kind": "aside", "id": str(o.get("id") or "")[:40],
                  **{k: str(o.get(k) or "")[:n] for k, n in (("quote", 2000), ("prefix", 80), ("suffix", 80), ("ask", 8000))}}
-            if not re.fullmatch(r"[\w-]{1,40}", a["id"]) or not isinstance(a["card"], int) or not a["quote"].strip():
-                raise ValueError("origin aside: id, card (the answer's #) and quote")
+            if isinstance(o.get("card"), int):
+                a["card"] = o["card"]
+            elif isinstance(o.get("path"), str) and o["path"].startswith("/") and len(o["path"]) <= 1000:
+                a["path"], a["lines"] = o["path"], str(o.get("lines") or "")[:20]  # (asidefile.py writes the answer there)
+                if isinstance(o.get("pdf"), str) and o["pdf"]:  # (asked in a PDF: kept in its notes, that path)
+                    a["pdf"], a["page"] = o["pdf"][:1000], int(o.get("page") or 0)
+            else:
+                raise ValueError("origin aside: card (the answer's #) or path (a Markdown file's)")
+            if not re.fullmatch(r"[\w-]{1,40}", a["id"]) or not a["quote"].strip():
+                raise ValueError("origin aside: id and quote")
             return a
         if o.get("kind") == "agent":  # another session's request (orbit-agent send / steer): who, for Orbit; no label
             f = o.get("from") if isinstance(o.get("from"), dict) else {}  # (a label would read as a webhook's on the card)
@@ -781,16 +789,36 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     target = files._abs(q.get("path", ""))
                 if not target.is_file():
                     return self._json({"error": "not found"}, 404)
-                data = target.read_bytes()
-                self.send_response(200)
+                # A byte range (Range: bytes=a-b) when asked: a big PDF's first page needs only its start (PDF.js asks
+                # so); else the whole file, in pieces as read
+                size, part, a, z = target.stat().st_size, False, 0, target.stat().st_size - 1
+                rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+                if rng and size > 0 and (rng[1] or rng[2]):
+                    if rng[1]:  # bytes=a- or bytes=a-z
+                        a, z = int(rng[1]), min(int(rng[2]), size - 1) if rng[2] else size - 1
+                    else:  # bytes=-n: the last n
+                        a, z = max(0, size - int(rng[2])), size - 1
+                    part = a <= z  # (a range past the end: the whole file instead)
+                self.send_response(206 if part else 200)
                 self.send_header("Content-Type", files.mime(target))
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(z - a + 1 if part else size))
+                if part:
+                    self.send_header("Content-Range", f"bytes {a}-{z}/{size}")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 if files.mime(target) in ("image/svg+xml", "text/html"):
                     self.send_header("Content-Security-Policy", "sandbox")  # a served SVG / HTML cannot run script
                 self.end_headers()
-                self.wfile.write(data)
+                with open(target, "rb") as f:
+                    f.seek(a if part else 0)
+                    left = z - a + 1 if part else size
+                    while left > 0:
+                        chunk = f.read(min(left, 1 << 18))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
                 return
         except FileNotFoundError as e:
             return self._json({"error": f"no such file: {e}"}, 404)
@@ -1046,6 +1074,12 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(notes.create(str(b.get("name", ""))))
             if p == "/api/notes/week":
                 return self._json(notes.week_note())
+            if p == "/api/pdfnotes":  # {source, title, create}: a PDF's notes (Ask Anywhere in it; desk/asidefile.py)
+                from orbit.desk import asidefile
+                return self._json(asidefile.pdf_notes(str(b.get("source") or ""), str(b.get("title") or ""), bool(b.get("create"))))
+            if p == "/api/pdfnotes/append":  # {path, text}: a placeholder callout at the end of a PDF's notes
+                from orbit.desk import asidefile
+                return self._json(asidefile.pdf_notes_append(str(b.get("path") or ""), str(b.get("text") or "")))
             if p == "/api/notes/today":
                 return self._json(notes.append_today(str(b.get("text", "")), str(b.get("source", ""))))
             if p == "/api/stats":

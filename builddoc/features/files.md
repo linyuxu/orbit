@@ -15,7 +15,7 @@ Finder land.
   banner: Reload from disk · Overwrite with mine · Save mine as a copy (`<name> (mine).md`).
 - **Tree operations** (right-click / ⌘E; empty space = the folder): New file / note, New folder, Rename, Delete
   (to the Trash: the vault's `.trash`, else `~/.Trash`). All paths stay inside the root (reject `/`, `..`).
-- **Breadcrumb**: the path above a file is clickable (folder → list it; file name → its siblings); ⌘⇧E from keys.
+- **Breadcrumb**: the path above a file is clickable (folder → list it; file name → its siblings); ⌘O from keys.
 - **Notes vault** = `<data root>/notes` (its own pseudo-session `notes`; plain directory walk, it is git-ignored):
   - Obsidian links: `[[name]]` (same folder first, then shortest path, then by file name for moved targets),
     `[[folder/name]]`, `[[name#h|alias]]`, `[[a\|b]]` inside tables, `![[img.png]]` embeds, relative `[x](../a.md)`.

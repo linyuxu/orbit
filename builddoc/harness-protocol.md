@@ -101,7 +101,7 @@ turn that only talks stays follow-ups.
 |---|---|
 | `command --describe` | `{"protocol": 1, "label"?, "models": [{"value", "label"}], "efforts": [..], "modes": [..], "capabilities": {"steer": bool, "thinking": bool, "subagents": bool}}` |
 | `command --history ID` | JSON lines, one per past request: `{"text", "time", "answer", "finished"?, "state"?, "steps"?, "steers"?, "followups"?, "auto"?}`. Steps: `{"id", "kind": "tool" \| "note", "name", "summary", "text"?, "error"?}`. (1.3) `"auto": {"why"?, "what"?}`: a turn the agent began itself (`text`: its title; `why`, e.g. "after a background agent finished", and `what`, the task, label its card) |
-| `command --list-conversations [--limit N]` | JSON lines: `{"id", "cwd", "first", "time", "name"?, "live"?}`, newest first: conversations Orbit may resume (⌘O → Other sessions) |
+| `command --list-conversations [--limit N]` | JSON lines: `{"id", "cwd", "first", "time", "name"?, "live"?}`, newest first: conversations Orbit may resume (⌘P → Other sessions) |
 | `command --usage` | `{"plan"?, "limits": [{"label", "used" (0–1), "resets_at"?}], "quota"?}`: the status bar's "Used" |
 
 `--describe` may also say (1.1) `"capabilities": {"terminal": true}` (1.2: `"fork": false` when it cannot fork, §3b notes) and `"skill_dirs": ["<path>", …]` (skill folders
@@ -111,7 +111,7 @@ for `/` completion, `<folder>/<name>/SKILL.md`; relative to the session's folder
 shown as plain text after the harness's meter in the status bar's "Used" (and in its popover), or alone when it has no
 `limits`. An agent that leaves it out is shown as before.
 
-`--list-conversations` (1.3) is run in the background, never waited on: when Resume another session (or ⌘O → Other
+`--list-conversations` (1.3) is run in the background, never waited on: when Resume another session (or ⌘P → Other
 sessions) opens and the list Orbit has is older than 30 s, with `--limit 1000`. The dialog shows the list it has and
 redraws when the new one comes in; a typed query is matched by the server against the whole list. A slow store makes
 the list late, never the dialog. An agent whose plugin has a service can instead push its conversations to the item
@@ -208,7 +208,7 @@ Class attributes and methods say what the harness offers:
 | `local_only` | never run for another machine |
 | `identity` | `"orbit-id"` (the conversation id is the Orbit session id: Claude Code) or `"harness-id"` (the harness names it; Orbit keeps the link) |
 | `models()` | the models ⌘N offers |
-| `external_sessions(limit, skip)` | conversations started outside Orbit (⌘O → Other sessions); the server's index runs it in the background |
+| `external_sessions(limit, skip)` | conversations started outside Orbit (⌘P → Other sessions); the server's index runs it in the background |
 | `external_files()`, `external_row(path)`, `external_extra()` | instead, for a store of files: its files `(path, mtime, size)` newest first, one file as a row, what changes without its file (a live process, a name); the index reads a file again only when it changed (`orbit/desk/external_index.py`) |
 | `usage()` | the status bar's "Used" figures, or None |
 | `skill_dirs(cwd)` | folders of the harness's own skills and commands (`/` completion) |

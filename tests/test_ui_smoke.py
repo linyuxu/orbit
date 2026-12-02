@@ -10,6 +10,7 @@ ORBIT_UI_BROWSERS=chromium (or webkit) runs one of them.
 """
 
 import json
+import urllib.parse
 from urllib.parse import quote
 import os
 import time
@@ -40,7 +41,7 @@ def text_pdf(path, pages):
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     kids = []
     for text in pages:
-        body = f"BT /F1 18 Tf 72 700 Td ({text}) Tj ET".encode()
+        body = ("BT /F1 18 Tf 72 700 Td " + " 0 -24 Td ".join(f"({ln}) Tj" for ln in text.split("\n")) + " ET").encode()  # (a line each)
         objs.append(f"<< /Length {len(body)} >>\nstream\n{body.decode()}\nendstream")
         objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
         kids.append(f"{len(objs)} 0 R")
@@ -97,6 +98,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         page.goto(f"http://127.0.0.1:{self.port}{path}")
         page.wait_for_function(READY if path == "/" else "() => typeof S !== 'undefined'", timeout=15000)
         page.wait_for_timeout(300)
+
+    def experimental(self, on):
+        """Settings → Experimental shown and Ask Anywhere on there (or both off), for every screen of this server."""
+        self.req("POST", "/api/settings", {"experimental": on, "exp_ask": on})
+        if on:
+            self.addCleanup(lambda: self.req("POST", "/api/settings", {"experimental": False, "exp_ask": False}))
 
     def group(self, name, **style):
         code, g = self.req("POST", "/api/groups", {"name": name})
@@ -341,7 +348,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("""(() => { const md = document.querySelector('.ans .md'), r = document.createRange(); r.selectNodeContents(md);
               const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); })()""")
             page.wait_for_timeout(400)
-            self.assertEqual(page.evaluate("[...document.querySelectorAll('#selbar.show button')].map(b => b.textContent)"), ["Quote", "Ask", "Quote to…", "Journal", "Copy"])  # (Ask: asides.js)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('#selbar.show button')].map(b => b.textContent)"), ["Quote", "Quote to…", "Journal", "Copy"])  # (no Ask: Experimental, off)
             self.assertFalse(page.evaluate("document.querySelector('#quotebtn').classList.contains('show')"))
             page.tap("#selbar [data-sb=quote]"); page.wait_for_timeout(300)
             self.assertIn("answer: hello", page.evaluate("input.value"))
@@ -920,6 +927,14 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue(page.evaluate("!!document.activeElement.closest('#fbody .pdfwrap')"), name)  # (the keyboard stays in it)
             page.keyboard.press("Meta+0"); page.wait_for_timeout(200)
             self.assertEqual(zoom(), z0, name)
+            # the same keys from the Mac app's Go menu (deskKey: they never pass onKey): the PDF's still, not Orbit's ⌘= ⌘−
+            tabs0 = page.evaluate("S.file")
+            page.evaluate("deskKey('M:Equal'); 0"); page.wait_for_timeout(200)
+            self.assertGreater(zoom(), z0, name)
+            page.evaluate("deskKey('M:Digit0'); deskKey('M:Minus'); 0"); page.wait_for_timeout(200)
+            self.assertLess(zoom(), z0, name)
+            self.assertEqual(page.evaluate("S.file"), tabs0, name)  # (not ⌘−'s back through visited tabs)
+            page.evaluate("deskKey('M:Digit0'); 0"); page.wait_for_timeout(200)
             page.evaluate("closeFile(S.file)")
             url = f"http://127.0.0.1:{self.port}/api/raw?path={quote(pdf)}"  # (an address not named .pdf: asked)
             page.evaluate(f"openSide({{kind: 'web', url: {json.dumps(url)}, title: 'Paper'}}, {{focus: false}}); 0")
@@ -2065,11 +2080,232 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             ca.close(); cb.close()
 
+    def test_ask_in_place_in_a_markdown_file(self):
+        """Ask in a Markdown file: text selected there → Ask (⌘⏎) → a placeholder callout under its paragraph, saved; the
+        session answers and the answer is written into the file (on disk and in the open editor, no conflict); the
+        editor shows the callout as a box with Follow up, which asks again into a callout after it; the conversation's
+        folded line names the file and goes there. Rendered Markdown draws callouts too."""
+        self.experimental(True)  # (Experimental: on for this test)
+        sid = self.new_session("md-asides")["id"]
+        for name, page in self.each():
+            p = Path(self.work) / f"plan-{name}.md"
+            p.write_text("# Plan\n\nWe rank stocks by rank IC each month.\n\nNext paragraph.\n")
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
+            ed = f"EDITORS.get({json.dumps(str(p))}).ed"
+            page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 7 }} }}); }})()")
+            self.assertEqual(page.evaluate("fileAskSource().quote"), "rank IC", name)
+            page.evaluate("askFile(); 0")
+            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            page.keyboard.type("why rank?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/')", timeout=10000)  # (answered: written in)
+            text = p.read_text()
+            self.assertRegex(text, r"each month\.\n\n> \[!question\] why rank\? · \[#\d+\]\(orbit://session/[\w-]+#\d+\)\n> answer: About this part of")
+            self.assertIn("\n\nNext paragraph.", text)
+            self.assertEqual(page.evaluate(f"{ed}.getDoc()"), text, name)  # (the editor holds what the disk has)
+            self.assertFalse(page.evaluate(f"!!EDITORS.get({json.dumps(str(p))}).conflict"), name)
+            # the editor's callout box, Follow up
+            page.evaluate(f"(() => {{ const v = {ed}.view; v.dispatch({{ selection: {{ anchor: 0 }} }}); }})()")
+            page.wait_for_selector(".cm-lp-callout [data-cact=follow]", timeout=5000)
+            page.screenshot(path=f"/tmp/orbit-md-aside-{name}.png")
+            page.dispatch_event(".cm-lp-callout [data-cact=follow]", "mousedown")
+            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            page.keyboard.type("and plain IC?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function(f"() => {ed}.getDoc().split('orbit://session/').length === 3", timeout=10000)
+            t2 = p.read_text()
+            self.assertLess(t2.index("why rank?"), t2.index("and plain IC?"))
+            self.assertLess(t2.index("and plain IC?"), t2.index("Next paragraph."))
+            # the conversation's folded line: names the file, goes there
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            line = page.locator("#cards .aline", has_text=f"plan-{name}.md:3").first  # (this browser's; the other's are there too)
+            self.assertIn("answered in the file", line.inner_text(), name)
+            line.click()
+            page.wait_for_function(f"() => S.file === {json.dumps(str(p))}", timeout=5000)
+            # rendered Markdown (answers, notes, the phone): a callout box
+            html = page.evaluate("renderMd('> [!question] Why? · [#3](orbit://session/x#3)\\n> Because.')")
+            self.assertIn('class="callout callout-question"', html, name)
+            self.assertIn('callout-title', html, name)
+            self.assertIn("Because.", html, name)
+
+    def test_ask_in_a_markdown_file_in_a_side_tab(self):
+        """A Markdown file in a side tab (an embedded page) asks too: Ask beside its Quote; the session of the main tab
+        it is beside answers; the answer is written into the file and into that side tab's editor."""
+        self.experimental(True)  # (Experimental: on for this test)
+        sid = self.new_session("side-md-asides")["id"]
+        for name, page in self.each():
+            p = Path(self.work) / f"side-{name}.md"
+            p.write_text("# Guide\n\nEverything Orbit does, in detail.\n\nSetup.\n")
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); openSide({{ kind: 'file', path: {json.dumps(str(p))} }}); 0")
+            fr = None
+            for _ in range(80):
+                fr = next((f for f in page.frames if "embedtab" in f.url and f"side-{name}.md" in urllib.parse.unquote(f.url)), None)
+                if fr and fr.evaluate(f"(() => {{ try {{ const e = EDITORS.get({json.dumps(str(p))}); return !!(e && e.ed); }} catch (x) {{ return false; }} }})()"): break
+                page.wait_for_timeout(100)
+            ed = f"EDITORS.get({json.dumps(str(p))}).ed"
+            fr.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('in detail'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 9 }} }}); }})()")
+            page.wait_for_timeout(300)
+            self.assertEqual(fr.evaluate("fileAskSource().quote"), "in detail", name)
+            fr.wait_for_selector("#askbtn.show", timeout=3000)  # (Ask beside Quote, in the side tab)
+            fr.dispatch_event("#askbtn", "mousedown")
+            fr.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            fr.click(".afpop .aed .cm-content"); page.keyboard.type("how much detail?"); page.keyboard.press("Meta+Enter")
+            fr.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/{sid}#')", timeout=10000)
+            self.assertIn(f"](orbit://session/{sid}#", p.read_text(), name)  # (the main tab's session answered)
+            self.assertEqual(fr.evaluate(f"{ed}.getDoc()"), p.read_text(), name)
+            page.evaluate("closeAllSides(); 0")
+
+    def test_ask_anywhere_in_a_pdf(self):
+        """Ask Anywhere in a PDF: text selected on a page → Ask → the question goes to the session; it is kept in the PDF's
+        notes (<vault>/PDF notes/<title>.md, found by its source) as a callout with its page and text, the answer written
+        in; the text is highlighted on its page; a click shows the question and answer, Follow up and the notes."""
+        self.experimental(True)  # (Experimental: on for this test)
+        sid = self.new_session("pdf-asides")["id"]
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"ask-{name}.pdf")
+            text_pdf(pdf, ["Momentum works across asset classes", "Value is the other factor"])
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("document.querySelectorAll('#fbody .page[data-page-number=\"1\"] .textLayer span').length >= 1", timeout=20000)
+            page.wait_for_timeout(400)
+            page.evaluate("""() => { const s = [...document.querySelectorAll('#fbody .page[data-page-number="1"] .textLayer span')].find(x => x.textContent.includes('Momentum'));
+              const n = s.firstChild, i = n.data.indexOf('across'); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 'across asset'.length);
+              getSelection().removeAllRanges(); getSelection().addRange(r); }""")
+            src = page.evaluate("(() => { const s = pdfAskSource(); return s && [s.page, s.quote]; })()")
+            self.assertEqual(src, [1, "across asset"], name)
+            page.evaluate("askPdf(); 0")
+            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            page.keyboard.type("does it hold?"); page.keyboard.press("Meta+Enter")
+            notes = None
+            for _ in range(100):
+                notes = self.req("POST", "/api/pdfnotes", {"source": f"{pdf}", "title": "", "create": False})[1]
+                if not notes.get("path"):
+                    notes = self.req("POST", "/api/pdfnotes", {"source": page.evaluate("pdfShown().ref"), "title": "", "create": False})[1]
+                if notes.get("path") and "orbit://session/" in notes["text"]:
+                    break
+                page.wait_for_timeout(100)
+            self.assertIn("/PDF notes/", notes["path"], name)
+            self.assertIn("> *p.1* › “across asset”", notes["text"], name)
+            self.assertRegex(notes["text"], r"> \[!question\] does it hold\? · \[#\d+\]\(orbit://session/")
+            self.assertIn("> answer: About this part of", notes["text"], name)
+            page.wait_for_selector("#fbody .page[data-page-number='1'] .textLayer mark.ahl[data-pdfaside]", timeout=5000)  # (highlighted)
+            self.assertEqual(page.inner_text("#fbody .page[data-page-number='1'] .textLayer mark.ahl"), "across asset", name)
+            self.assertFalse(page.evaluate("document.querySelector('#fbody [data-pz=notes]').hidden"), name)  # (Notes on its bar)
+            page.wait_for_function("() => { const v = pdfShown(); return v && v.notes && v.notes.asides.some(a => a.title.includes('orbit://session/')); }", timeout=5000)  # (the page has the answer: aside_write)
+            page.evaluate("getSelection().removeAllRanges(); 0")
+            page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click()
+            page.wait_for_selector(".afpop.apdf", timeout=3000)
+            self.assertIn("does it hold?", page.inner_text(".afpop.apdf"), name)
+            self.assertEqual(page.locator(".afpop.apdf [data-apfollow]").count(), 1, name)
+            page.screenshot(path=f"/tmp/orbit-pdf-aside-{name}.png")
+            # it moves with the page as it scrolls (in the PDF's pages, not over the screen)
+            y0 = page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().top")
+            page.evaluate("document.querySelector('#fbody .pdfscroll').scrollTop += 120; 0"); page.wait_for_timeout(100)
+            self.assertAlmostEqual(page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().top"), y0 - 120, delta=3, msg=name)
+            # a press on the PDF elsewhere: it goes; Esc too
+            box = page.evaluate("(() => { const r = document.querySelector('#fbody .page[data-page-number=\"1\"]').getBoundingClientRect(), sc = document.querySelector('#fbody .pdfscroll').getBoundingClientRect(); return [r.left + 20, Math.max(r.top, sc.top) + 20]; })()")
+            self.assertTrue(page.evaluate(f"!!document.elementFromPoint({box[0]}, {box[1]}).closest('#fbody .page')"), name)  # (on the page as it shows, scrolled: not the title bar)
+            page.mouse.click(box[0], box[1]); page.wait_for_timeout(150)
+            self.assertEqual(page.locator(".afpop.apdf").count(), 0, name)
+            page.evaluate("document.querySelector('#fbody .pdfscroll').scrollTop -= 120; 0"); page.wait_for_timeout(150)
+            page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
+            page.keyboard.press("Escape"); page.wait_for_timeout(100)
+            self.assertEqual(page.locator(".afpop.apdf").count(), 0, name)
+            page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
+            page.click(".afpop.apdf [data-apnotes]")
+            page.wait_for_function(f"() => S.file === {json.dumps(notes['path'])}", timeout=5000)
+
+    def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
+        """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"
+        on the page, "retrievalaugmented" as selected (hyphens are not compared, as whitespace is not)."""
+        self.experimental(True)  # (Experimental: on for this test)
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"hyph-{name}.pdf")
+            text_pdf(pdf, ["Transformers and retrieval-\naugmented methods are used"])
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("document.querySelectorAll('#fbody .page[data-page-number=\"1\"] .textLayer span').length >= 2", timeout=20000)
+            ref = page.evaluate("pdfShown().ref")
+            n = self.req("POST", "/api/pdfnotes", {"source": ref, "title": f"hyph {name}", "create": True})[1]
+            self.req("POST", "/api/pdfnotes/append", {"path": n["path"], "text": "> [!question] why? · [#9](orbit://session/s1#9)\n> *p.1* › “retrievalaugmented methods”\n>\n> Because."})
+            page.evaluate("pdfNotesLoad(pdfShown()); 0")
+            page.wait_for_selector("#fbody .page[data-page-number='1'] .textLayer mark.ahl[data-pdfaside]", timeout=5000)
+            got = page.evaluate("[...document.querySelectorAll('#fbody .page[data-page-number=\"1\"] .textLayer mark.ahl')].map(m => m.textContent).join('|')")
+            self.assertIn("retrieval", got, name); self.assertIn("augmented", got, name)
+
+    def test_status_bar_usage_is_short(self):
+        """The status bar's plan usage is short (its room is the status bar's): a name and a percent each, a bar only
+        when something is used, when it resets only when it runs low; the title has every window and reset."""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("""() => { const at = Date.now() / 1000 + 4 * 86400 + 3 * 3600 + 60;
+              USAGE = { harnesses: [
+                { id: "claude", label: "Claude", limits: [{ used: 87, resets_at: at, label: "week" }] },
+                { id: "codex", label: "Codex", limits: [{ used: 0, resets_at: at + 2 * 86400, label: "week" }] },
+                { id: "agy", label: "Antigravity", limits: [{ used: 0.2, resets_at: at + 2 * 86400, label: "week" }] }],
+                voice: { month: { calls: 3, cost: 3.2 } } };
+              renderUsage(); }""")
+            text = " ".join(page.inner_text("#sb-usage").split())
+            self.assertEqual(text, "Claude 87% 4d3h Codex 0% agy 0% $3.20", name)
+            self.assertEqual(page.locator("#sb-usage .ubar").count(), 1, name)  # (Claude's only)
+            self.assertIn("Antigravity", page.get_attribute("#sb-usage", "title"), name)
+            self.assertLess(page.evaluate("document.getElementById('sb-usage').scrollWidth"), 380, name)
+            page.locator("#statusbar").screenshot(path=f"/tmp/orbit-usage-{name}.png")
+
+    def test_ask_in_place_is_experimental(self):
+        """Ask Anywhere is experimental: Settings has no Experimental page until its key (it opens Settings there; the
+        key is listed nowhere); Ask is on with its switch there, and only while the page is shown: the key again hides
+        it, and Ask is off."""
+        sid = self.new_session("exp-ask")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "Lorem ipsum dolor sit amet"})
+        self.wait_card(sid, 1, ("completed",))
+        select = """() => { const md = document.querySelector('#card-1 .ans > .md'); const w = document.createTreeWalker(md, NodeFilter.SHOW_TEXT);
+          for (let n; (n = w.nextNode());) { const i = n.data.indexOf('dolor'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 5);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; } } return false; }"""
+        asks = lambda page: page.evaluate("(() => { const a = asideAnchorFromSelection(); return a ? a.quote : null; })()")
+        import base64; seal = base64.b64decode("TWV0YStDb250cm9sK0FsdCtTaGlmdCtLZXlF").decode()
+        for name, page in self.each():
+            self.experimental(False); self.req("POST", "/api/settings", {"exp_ask": False})
+            self.addCleanup(lambda: self.req("POST", "/api/settings", {"experimental": False, "exp_ask": False}))
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_selector("#card-1 .ans > .md", timeout=8000)
+            page.evaluate(select); page.wait_for_timeout(300)
+            self.assertIsNone(asks(page), name)
+            page.evaluate("settingsDialog('general'); 0"); page.wait_for_selector(".settings-modal", timeout=3000)
+            self.assertEqual(page.locator('.settings-modal [data-sec="experimental"]').count(), 0, name)  # (hidden)
+            page.keyboard.press("Escape"); page.wait_for_timeout(150)
+            # the key: the page shown, Settings open on it; Ask still off until its switch
+            page.keyboard.press(seal)
+            page.wait_for_selector('.settings-modal .set-item.on[data-sec="experimental"]', timeout=3000)
+            self.assertTrue(self.req("GET", "/api/settings")[1]["experimental"], name)
+            self.assertIn("Ask Anywhere", page.inner_text(".settings-modal .set-pane"), name)
+            page.screenshot(path=f"/tmp/orbit-experimental-{name}.png")
+            page.locator('.settings-modal .set-pane [role="switch"]').first.click()
+            page.wait_for_function("() => S.settings.exp_ask === true", timeout=3000)
+            page.keyboard.press("Escape"); page.wait_for_timeout(150)
+            page.evaluate(select); page.wait_for_timeout(300)
+            self.assertEqual(asks(page), "dolor", name)
+            page.wait_for_selector("#askbtn.show", timeout=3000)
+            # the key again: hidden, Ask off (its switch kept, not in force)
+            page.keyboard.press(seal)
+            page.wait_for_function("() => S.settings.experimental === false", timeout=3000)
+            self.assertTrue(self.req("GET", "/api/settings")[1]["exp_ask"], name)
+            page.evaluate(select); page.wait_for_timeout(300)
+            self.assertIsNone(asks(page), name)
+            page.evaluate("settingsDialog('experimental'); 0"); page.wait_for_selector(".settings-modal", timeout=3000)
+            self.assertEqual(page.locator('.settings-modal [data-sec="experimental"]').count(), 0, name)
+            page.keyboard.press("Escape")
+            page.evaluate("getSelection().removeAllRanges(); 0")
+
     def test_ask_in_place_answers_under_the_text(self):
         """Ask in place: text selected in an answer → Ask → a card under that paragraph; ⏎ sends it to the session (a
         request whose origin is the aside: its quote and what is around it); the conversation shows it as one folded
         line, its answer shows in the card; a follow-up goes on there; Resolve greys it; after a reload the text is
         found again (its 💬 opens the card with both); ⌘E lists it."""
+        self.experimental(True)  # (Experimental: on for this test)
         sid = self.new_session("asides")["id"]
         self.req("POST", f"/api/sessions/{sid}/send", {"text": "The quick brown fox jumps over the lazy dog"})
         self.wait_card(sid, 1, ("completed",))
@@ -2084,19 +2320,22 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue(page.evaluate(select), name)
             self.assertEqual(page.evaluate("asideAnchorFromSelection()")["quote"], "brown fox", name)
             page.evaluate("askHere(); 0")
-            page.wait_for_selector("#card-1 .abox textarea", timeout=3000)
-            self.assertTrue(page.evaluate("document.activeElement.matches('.abox textarea')"), name)
+            page.wait_for_selector("#card-1 .abox .aed .cm-content", timeout=3000)
+            self.assertTrue(page.evaluate("!!document.activeElement.closest('.abox .aed')"), name)  # (the keyboard in its field: the input's editor)
             self.assertEqual(page.inner_text("#card-1 mark.ahl"), "brown fox", name)
-            page.keyboard.type("why brown?"); page.keyboard.press("Enter")
+            page.keyboard.type("why"); page.keyboard.press("Enter"); page.keyboard.type("brown?")  # (⏎: a new line, as in the input)
+            n_before = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+            self.assertEqual(n_before, n0, name)
+            page.keyboard.press("Meta+Enter")  # (⌘⏎ sends, as the input: never the input's own send)
             c = self.wait_card(sid, n0 + 1, ("completed",))
-            self.assertEqual((c["origin"]["kind"], c["origin"]["quote"], c["origin"]["ask"], c["origin"]["card"]), ("aside", "brown fox", "why brown?", 1), name)
+            self.assertEqual((c["origin"]["kind"], c["origin"]["quote"], c["origin"]["ask"], c["origin"]["card"]), ("aside", "brown fox", "why\nbrown?", 1), name)
             self.assertIn("> brown fox", c["text"])
             page.wait_for_function(f"() => /About this part/.test((document.querySelector('#card-1 .abox .aans') || {{}}).textContent || '')", timeout=8000)
             self.assertIn("Asked about", page.inner_text(f"#card-{n0 + 1} .aline"), name)  # (one folded line in the conversation)
             self.assertEqual(page.locator(f"#card-{n0 + 1} .ans").count(), 0, name)
             page.screenshot(path=f"/tmp/orbit-aside-{name}.png")
             # a follow-up, in the card
-            page.click("#card-1 .abox textarea"); page.keyboard.type("and the fox?"); page.keyboard.press("Enter")
+            page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and the fox?"); page.click("#card-1 .abox [data-asend]")  # (its send button)
             self.wait_card(sid, n0 + 2, ("completed",))
             page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
             self.assertEqual(page.inner_text("#card-1 .amark").strip(), "2", name)
@@ -2115,6 +2354,57 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click(f"#card-{n0 + 1} .aline")  # (the folded line: to it)
             page.wait_for_selector("#card-1 .abox", timeout=3000)
             page.evaluate("getSelection().removeAllRanges(); 0")
+
+    def test_the_shell_fits_its_panel(self):
+        """The shell (⌘J) fits its panel at any zoom: its last row above the status bar, its last column inside the panel
+        (xterm's fit reads the panel's size: its padding is the terminal's own, and the page's zoom is undone)."""
+        sid = self.new_session("shell-fit")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(200)
+            for z in (1.0, 1.2, 0.8):
+                page.evaluate(f"setZoom({z}, false); 0")
+                if not page.evaluate("SH.shown"):
+                    page.evaluate("toggleShell(); 0")
+                page.wait_for_selector("#term .xterm-screen", timeout=8000); page.wait_for_timeout(500)
+                page.evaluate("fitShell(); 0"); page.wait_for_timeout(200)
+                got = page.evaluate("""(() => { const t = document.querySelector('#term').getBoundingClientRect(), x = document.querySelector('#term .xterm-screen').getBoundingClientRect(),
+                  sb = document.querySelector('#statusbar').getBoundingClientRect(); return [t.right - x.right, t.bottom - x.bottom, sb.top - x.bottom, SH.term.cols, SH.term.rows]; })()""")
+                self.assertGreaterEqual(got[0], -0.5, (name, z, got))  # (the last column inside the panel)
+                self.assertGreaterEqual(got[1], -0.5, (name, z, got))  # (the last row too)
+                self.assertGreaterEqual(got[2], -0.5, (name, z, got))  # (above the status bar)
+            page.evaluate("setZoom(1, false); 0")
+
+    def test_tabs_shrink_first_then_wrap_under_the_lead(self):
+        """The tab strip shrinks its tabs first (never under 150pt: some of each name still shows), then wraps; a wrapped
+        row starts at the window's left edge, under the lead (☰ · logo · the group), not beside it; the first row's tabs
+        never sit under the lead (also in the app, its window buttons at 80pt)."""
+        gid = self.group("Tab rows")
+        for i in range(4):
+            self.session_in(gid, f"a fairly long session name {i}")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(400)
+            rows = lambda: page.evaluate("[...new Set([...document.querySelectorAll('#tabs .tab')].map(t => Math.round((t.offsetTop + t.offsetHeight / 2) / 20)))].length")
+            self.assertEqual(rows(), 1, name)  # (4 tabs: one row, shrunk to share it)
+            for app in (False, True):
+                page.evaluate(f"document.body.classList.toggle('app', {str(app).lower()}); leadRoom(); 0"); page.wait_for_timeout(200)
+                first = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(), l = document.querySelector('#titlebar > .lead').getBoundingClientRect(); return [t.left, l.right]; })()")
+                self.assertGreaterEqual(first[0], first[1] - 0.5, (name, app, first))  # (never under the lead)
+            page.evaluate("document.body.classList.remove('app'); leadRoom(); 0")
+        for i in range(4, 14):
+            self.session_in(gid, f"another long session name {i}")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(500)
+            got = page.evaluate("""(() => { const ts = [...document.querySelectorAll('#tabs .tab')], row = t => Math.round((t.offsetTop + t.offsetHeight / 2) / 20);
+              const tops = [...new Set(ts.map(row))].sort((a, b) => a - b);  // (a row by its middle: the active tab is a lifted pill)
+              const second = ts.find(t => row(t) === tops[1]), lead = document.querySelector('#titlebar > .lead').getBoundingClientRect();
+              return { rows: tops.length, minw: Math.min(...ts.map(t => t.getBoundingClientRect().width)), secondLeft: second && second.getBoundingClientRect().left, leadLeft: lead.left, leadRight: lead.right }; })()""")
+            page.screenshot(path=f"/tmp/orbit-tabrows-{name}.png", clip={"x": 0, "y": 0, "width": 1280, "height": 160})
+            self.assertGreaterEqual(got["rows"], 2, (name, got))
+            self.assertGreaterEqual(got["minw"], 149, (name, got))  # (shrunk, not crushed)
+            self.assertLess(got["secondLeft"], got["leadRight"], (name, got))  # (a wrapped row starts under the lead)
 
     def test_option_word_keys_never_type_a_symbol(self):
         """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method
@@ -2394,6 +2684,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         """The phone asks in place as the Mac does (asides.js, shared): text selected in an answer shows Ask beside Quote;
         a tap opens the card under the paragraph; return sends it to the session; the answer shows there and the
         conversation has one folded line; a follow-up goes on; the session sheet lists the asides."""
+        self.experimental(True)  # (Experimental: on for this test)
         sid = self.new_session("phone-asides")["id"]
         self.req("POST", f"/api/sessions/{sid}/send", {"text": "Alpha beta gamma delta epsilon"})
         self.wait_card(sid, 1, ("completed",))
@@ -2412,15 +2703,15 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertTrue(page.evaluate(select), name)
                 page.wait_for_selector(".mquote.mask.show", timeout=3000)  # (Ask, beside Quote)
                 page.click(".mquote.mask")
-                page.wait_for_selector("#card-1 .abox textarea", timeout=3000)
+                page.wait_for_selector("#card-1 .abox .aed .cm-content", timeout=3000)
                 self.assertEqual(page.inner_text("#card-1 mark.ahl"), "gamma delta", name)
-                page.fill("#card-1 .abox textarea", "what is gamma?"); page.press("#card-1 .abox textarea", "Enter")
+                page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("what is gamma?"); page.click("#card-1 .abox [data-asend]")
                 c = self.wait_card(sid, n0 + 1, ("completed",))
                 self.assertEqual((c["origin"]["kind"], c["origin"]["quote"], c["origin"]["ask"]), ("aside", "gamma delta", "what is gamma?"), name)
                 page.wait_for_function("() => /About this part/.test((document.querySelector('#card-1 .abox .aans') || {}).textContent || '')", timeout=8000)
                 self.assertIn("Asked about", page.inner_text(f"#card-{n0 + 1} .aline"), name)
                 page.wait_for_timeout(200); page.screenshot(path=f"/tmp/orbit-phone-aside-{name}.png")
-                page.fill("#card-1 .abox textarea", "and delta?"); page.press("#card-1 .abox textarea", "Enter")
+                page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and delta?"); page.click("#card-1 .abox [data-asend]")
                 self.wait_card(sid, n0 + 2, ("completed",))
                 page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
                 page.click("#card-1 .abox [data-afold]")

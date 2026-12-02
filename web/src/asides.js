@@ -1,5 +1,5 @@
 "use strict";
-/* ===================================================================== Ask in place (asides)
+/* ===================================================================== Ask Anywhere (asides; Quote Anywhere's sibling: notes.js)
    A question about a part of an answer, asked where that text is: select it → Ask (beside Quote; ⌘E → Ask here) → a
    card opens under that paragraph; ⏎ sends it to the session itself, a normal request (queued behind a running one)
    whose text says what it is about, and its answer shows in that card (progress, Stop; follow-ups go on there as a
@@ -34,20 +34,21 @@ function asidesOf(sid) {
 const asideResolved = a => a.cards.length > 0 && a.cards.every(c => c.origin.resolved);
 
 /* ---------- finding the quoted text again: the answer's text without whitespace, and where each character is */
-const noWs = t => String(t || "").replace(/\s+/g, "");
-function textIndex(root) {
+const noWs = (t, skip = /\s/g) => String(t || "").replace(skip, "");
+function textIndex(root, skip = /\s/) {
   const chars = [], map = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: n => n.parentElement && n.parentElement.closest(".amark, .abox, .katex-mathml") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   for (let n; (n = w.nextNode());) {
     const t = n.data;
-    for (let i = 0; i < t.length; i++) if (!/\s/.test(t[i])) { chars.push(t[i]); map.push([n, i]); }
+    for (let i = 0; i < t.length; i++) if (!skip.test(t[i])) { chars.push(t[i]); map.push([n, i]); }
   }
   return { text: chars.join(""), map };
 }
 /* The range of an anchor's quote in an answer: of its places, the one whose text before and after match best. */
-function findAnchor(md, a) {
-  const idx = textIndex(md), q = noWs(a.quote), pre = noWs(a.prefix), suf = noWs(a.suffix);
+function findAnchor(md, a, skip = null) {  // skip: the characters matching ignores (default whitespace; a PDF's: hyphens too)
+  const one = skip || /\s/, all = new RegExp(one.source, "g");
+  const idx = textIndex(md, one), q = noWs(a.quote, all), pre = noWs(a.prefix, all), suf = noWs(a.suffix, all);
   if (!q) return null;
   let best = -1, score = -1;
   for (let at = idx.text.indexOf(q); at >= 0; at = idx.text.indexOf(q, at + 1)) {
@@ -78,8 +79,12 @@ function markRange(r, id, done) {
   return marks;
 }
 
-/* ---------- the anchor of what is selected in an answer (null: not one answer's text) */
+/* Experimental: Settings → Experimental → Ask Anywhere, while that page is shown (hidden, every experimental feature
+   is off). Off, there is no Ask (the asides asked already still show). */
+const askOn = () => !!(S.settings && S.settings.experimental && S.settings.exp_ask);
+/* ---------- the anchor of what is selected in an answer (null: not one answer's text, or Ask is off) */
 function asideAnchorFromSelection() {
+  if (!askOn()) return null;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount || !S.current || S.file || (typeof EMBED !== "undefined" && EMBED)) return null;
   const r = sel.getRangeAt(0), el = n => n.nodeType === 1 ? n : n.parentElement;
@@ -103,8 +108,8 @@ function askAt(a) {  // (a: the anchor, taken when the selection was made: a tou
   window.getSelection().removeAllRanges();
   hideAskBtn();
   decorateCard(document.getElementById("card-" + a.card));
-  const ta = $(`.abox[data-abox="${CSS.escape(ASIDE.draft.id)}"] textarea`);
-  if (ta) { ta.focus(); ta.closest(".abox").scrollIntoView({ block: ASIDE_DESK ? "nearest" : "center" }); }
+  const box = $(`.abox[data-abox="${CSS.escape(ASIDE.draft.id)}"]`);
+  if (box) { if (box._ed) box._ed.focus(); box.scrollIntoView({ block: ASIDE_DESK ? "nearest" : "center" }); }
 }
 
 /* ---------- drawing: marks and markers on the anchored answer, the open asides' cards under their text */
@@ -134,7 +139,8 @@ function boxHtml(a) {
          `<button class="btn sm" data-aresolve="${esc(a.id)}" title="${done ? "Open it again" : "Resolved: greyed, folded"}">${done ? "Reopen" : "Resolve"}</button>` : "") +
     `<button class="ibtn sm" data-afold="${esc(a.id)}" title="${n ? "Fold (Esc)" : "Cancel (Esc)"}">${I("x", 12)}</button></div>` +
     `<div class="athread">${threadHtml(a)}</div>` +
-    `<div class="aform"><textarea data-ainput="${esc(a.id)}" rows="1" enterkeyhint="send" placeholder="${n ? "Ask a follow-up" : "Ask about this"}${ASIDE_DESK ? " · ⏎ sends · Esc folds" : ""}"></textarea></div></div>`;
+    `<div class="aform"><div class="aed" data-ainput="${esc(a.id)}"></div>` +
+    `<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div></div>`;
 }
 /* Where a card goes: under the paragraph (list item, heading, quote) the text ends in; a code block's or a table's: under it. */
 function placeBox(md, after, a) {
@@ -145,20 +151,42 @@ function placeBox(md, after, a) {
   box.innerHTML = boxHtml(a);
   const el = box.firstChild;
   if (blk.matches("li")) blk.appendChild(el); else blk.after(el);
-  restoreTyped(el);
+  mountEditor(el);
   return el;
 }
+/* Its field: the input's own editor (composer.js: live preview, the Emacs keys, grows as it fills); ⌘⏎ sends (as the
+   input), ⏎ is a new line, Esc folds; the phone: its send button. What is typed outlives a redraw (ASIDE.typed). */
+function mountEditor(box) {
+  const host = box.querySelector(".aed"), id = box.dataset.abox;
+  if (!host || box._ed || typeof CM === "undefined" || !CM.createEditor) return;
+  const a = asidesOf(S.current).get(id), s = S.sessions.get(S.current);
+  box._ed = CM.createEditor({
+    parent: host, doc: "", path: "aside.md",
+    composer: { placeholder: a && a.cards.length ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": "Ask about this text" } },
+    preview: typeof previewSrc === "function" && typeof md !== "undefined"
+      ? { resolve: src => previewSrc(src, false, (s ? s.cwd : "") + "/input.md"), inline: x => md.renderInline(x) } : null,
+    zoom: typeof openLightbox === "function" ? url => openLightbox(url) : null,
+    onOpenLink: typeof openUrl === "function" ? url => openUrl(url) : null,
+    extraKeys: [{ key: "Mod-Enter", run: () => { asideSendFrom(id); return true; } },
+                { key: "Escape", run: () => { asideFold(id); return true; } }],
+    onChange: () => { const v = box._ed && box._ed.view; if (v) ASIDE.typed.set(id, { v: v.state.doc.toString(), focus: v.hasFocus, s: v.state.selection.main.anchor, e: v.state.selection.main.head }); },
+  });
+  restoreTyped(box);
+}
 function keepTyped(box) {
-  const ta = box && box.querySelector("textarea"); if (!ta) return;
-  ASIDE.typed.set(box.dataset.abox, { v: ta.value, focus: document.activeElement === ta, s: ta.selectionStart, e: ta.selectionEnd });
+  const ed = box && box._ed; if (!ed) return;
+  const v = ed.view;
+  ASIDE.typed.set(box.dataset.abox, { v: v.state.doc.toString(), focus: v.hasFocus, s: v.state.selection.main.anchor, e: v.state.selection.main.head });
+  v.destroy(); box._ed = null;
 }
 function restoreTyped(box) {
-  const t = ASIDE.typed.get(box.dataset.abox), ta = box.querySelector("textarea");
-  if (!t || !ta) return;
-  ta.value = t.v; autoGrow(ta);
-  if (t.focus) { ta.focus({ preventScroll: true }); try { ta.setSelectionRange(t.s, t.e); } catch {} }
+  const t = ASIDE.typed.get(box.dataset.abox), ed = box._ed;
+  if (!t || !ed) return;
+  if (t.v) ed.view.dispatch({ changes: { from: 0, insert: t.v }, selection: { anchor: Math.min(t.s, t.v.length), head: Math.min(t.e, t.v.length) } });
+  if (t.focus) ed.focus();
 }
-const autoGrow = ta => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 220) + "px"; };
+const asideText = id => { const b = $(`.abox[data-abox="${CSS.escape(id)}"]`); return b && b._ed ? b._ed.getDoc() : ""; };
+function asideSendFrom(id) { const v = asideText(id); if (v.trim()) asideSend(id, v); }
 /* An answer's card drawn (or its asides changed): its asides' marks, markers and open cards again. */
 function decorateCard(cardEl) {
   if (!cardEl || !S.current) return;
@@ -186,7 +214,7 @@ function asideLost() {
   for (const a of asidesOf(S.current).values()) {
     if (!ASIDE.open.has(a.id) || !a.cards.length || $(`.abox[data-abox="${CSS.escape(a.id)}"]`)) continue;
     const slot = $(`#card-${a.cards[0].id} .alost`);
-    if (slot) { slot.innerHTML = boxHtml(a); restoreTyped(slot.firstChild); }
+    if (slot) { slot.innerHTML = boxHtml(a); mountEditor(slot.firstChild); }
   }
 }
 function decorateAll() {
@@ -197,6 +225,7 @@ function decorateAll() {
 }
 /* An aside's request changed: its card's thread again (the form and what is typed stay), or the whole answer's. */
 function asideChanged(c) {
+  if (c.origin.path) return;  // (a file's: its callout, fileAsideCard)
   if (c.sid !== S.current || S.file) return;
   const box = $(`.abox[data-abox="${CSS.escape(c.origin.id)}"]`), a = asidesOf(c.sid).get(c.origin.id);
   if (box && a && box.querySelectorAll(".aitem").length === a.cards.length && box.classList.contains("done") === asideResolved(a)) {
@@ -208,10 +237,11 @@ function asideChanged(c) {
 }
 /* The folded line an aside's request is in the conversation. */
 function asideLineHtml(c) {
-  const o = c.origin, st = c.state === "queued" ? "queued" : ACTIVE.has(c.state) ? "working…" : c.state === "completed" ? "answered in place" : (STATE_WORD[c.state] || c.state).toLowerCase();
+  const o = c.origin; let st = c.state === "queued" ? "queued" : ACTIVE.has(c.state) ? "working…" : c.state === "completed" ? "answered in place" : (STATE_WORD[c.state] || c.state).toLowerCase();
   const first = (asidesOf(c.sid).get(o.id) || { cards: [c] }).cards[0] === c;
+  if (o.path) st = c.state === "completed" ? "answered in the file" : st;
   return `<button class="aline${o.resolved ? " done" : ""}" data-ago="${esc(o.id)}" title="${esc(o.ask || "")}\nClick: go to it, under the text">${I("chat", 12)}` +
-    `<span class="atx">${first ? "Asked about" : "Follow-up on"} “${esc(shortQ(o.quote, 60))}”</span><span class="ast">· ${esc(st)}</span>${I("up", 11)}</button>` +
+    `<span class="atx">${first ? "Asked about" : "Follow-up on"} “${esc(shortQ(o.quote, 60))}”${o.path ? ` in ${esc(basename(o.path))}${o.lines ? ":" + esc(o.lines) : ""}` : ""}</span><span class="ast">· ${esc(st)}</span>${I("up", 11)}</button>` +
     `<div class="alost"></div>`;
 }
 
@@ -229,13 +259,17 @@ async function asideSend(id, text) {
   catch (e) { toast("Ask: " + e.message); return; }
   ASIDE.typed.delete(id);
   if (ASIDE.draft && ASIDE.draft.id === id) ASIDE.draft = null;
+  const box0 = $(`.abox[data-abox="${CSS.escape(id)}"]`);
+  if (box0 && box0._ed) { box0._ed.setDoc("", false); }  // (emptied before the redraw: nothing typed is kept)
   if (c && c.id) upsertCard({ ...c, sid: c.sid || sid });
-  const ta = $(`.abox[data-abox="${CSS.escape(id)}"] textarea`);
-  if (ta) { ta.value = ""; autoGrow(ta); ta.focus({ preventScroll: true }); }
+  const box = $(`.abox[data-abox="${CSS.escape(id)}"]`);
+  if (box && box._ed && ASIDE_DESK) box._ed.focus();
 }
 function asideFold(id) {
   const a = asidesOf(S.current).get(id);
-  ASIDE.open.delete(id); ASIDE.typed.delete(id);
+  ASIDE.open.delete(id);
+  const b = $(`.abox[data-abox="${CSS.escape(id)}"]`); if (b) keepTyped(b);  // (what was typed stays, for when it opens again)
+  if (!a || !a.cards.length) ASIDE.typed.delete(id);
   if (ASIDE.draft && ASIDE.draft.id === id) ASIDE.draft = null;
   if (a) { decorateCard(document.getElementById("card-" + a.anchor.card)); const lost = a.cards[0] && $(`#card-${a.cards[0].id} .alost`); if (lost) lost.innerHTML = ""; }
   if (typeof focusMain === "function") focusMain();
@@ -249,6 +283,19 @@ function asideToggle(id) {
 /* Go to an aside: its answer drawn (the earlier ones too, if it is one of them), its card open there, in view. */
 function asideGo(id) {
   const a = asidesOf(S.current).get(id); if (!a) return;
+  if (a.anchor.path) {  // asked in a file: there, at its callout
+    const c = a.cards[a.cards.length - 1], marks = [`orbit://session/${c ? c.sid : ""}#${c ? c.id : ""})`, `orbit://aside/${id})`];
+    openFile(a.anchor.path, { pinned: true });
+    let k = 0; const look = () => {
+      const ed = EDITORS.get(a.anchor.path);
+      if (!ed || !ed.ed) { if (k++ < 40) setTimeout(look, 100); return; }
+      const v = ed.ed.view, doc = v.state.doc;
+      for (let n = 1; n <= doc.lines; n++) if (marks.some(x => doc.line(n).text.includes(x))) {
+        v.dispatch({ selection: { anchor: doc.line(n).from }, scrollIntoView: true }); return; }
+    };
+    look();
+    return;
+  }
   ASIDE.open.add(id);
   for (let k = 0; k < 50 && !document.getElementById("card-" + a.anchor.card) && $("[data-earlier]"); k++) {  // (an earlier answer: drawn)
     if (typeof showAllCards === "function") showAllCards(); else showEarlier();
@@ -286,6 +333,309 @@ function asidesMenuItems() {
   }) }];
 }
 
+/* ---------- in a Markdown file (asidefile.py writes the answer): asked from a selection there, its question and
+   answer a callout under that paragraph. The page puts the placeholder in and saves (its title's link names the aside:
+   orbit://aside/AID, the server finds it by that); the answer replaces it; follow-ups are callouts after it. */
+const FILE_ASIDES = new Map();  // aside id → its request's card (any session's: the live events), for a callout's head
+const isMdFile = p => /\.(md|markdown|mdx)$/i.test(p || "");
+/* What is selected in the Markdown file in front: {path, lines, quote, prefix, suffix, from, to}; null otherwise. */
+function fileAskSource() {
+  if (!askOn() || !S.file || !isMdFile(S.file)) return null;  // (a side tab's file too: an embedded page, fileAskSession)
+  const ed = EDITORS.get(S.file); if (!ed || !ed.ed) return null;
+  const v = ed.ed.view, r = v.state.selection.main; if (r.empty) return null;
+  const doc = v.state.doc, quote = v.state.sliceDoc(r.from, r.to).trim(); if (!quote) return null;
+  const a = doc.lineAt(r.from).number, b = doc.lineAt(r.to).number;
+  return { path: S.file, lines: `${a}${b > a ? "-" + b : ""}`, quote: quote.slice(0, 2000), from: r.from, to: r.to,
+           prefix: v.state.sliceDoc(Math.max(0, r.from - 48), r.from), suffix: v.state.sliceDoc(r.to, r.to + 48) };
+}
+/* The session that answers: the one beside the file (a file in a side tab: the session of the main tab it is beside),
+   else its group's latest, else the user picks. */
+function fileAskSession(done) {
+  if (typeof EMBED !== "undefined" && EMBED) {  // (a side tab: this page is in the main page's frame, of this origin)
+    let main = null; try { main = window.parent !== window && window.parent.S ? window.parent.S.current : null; } catch {}
+    if (main) return done(main);
+  }
+  const sp = typeof sideSession === "function" && sideSession();
+  if (sp) return done(sp.sid);
+  const ss = quoteTargets();
+  const mine = ss.filter(x => inView(x)).sort((x, y) => ((y.last && y.last.time) || y.created || 0) - ((x.last && x.last.time) || x.created || 0));
+  if (mine.length) return done(mine[0].id);
+  if (!ss.length) { toast("No session to ask: start one (⌘N)"); return; }
+  menu(ss.map(x => ({ label: x.name, key: basename(x.cwd), run: () => done(x.id) })), { at: { x: innerWidth / 2 - 150, y: 140 } });
+}
+/* The box to ask in, under the selection (or under a callout, for a follow-up): the input's editor, ⌘⏎ sends, Esc closes. */
+function fileAskBox(src, at, onSend) {
+  document.querySelectorAll(".afpop").forEach(x => { if (x._ed) x._ed.view.destroy(); x.remove(); });
+  const pop = document.createElement("div");
+  pop.className = "afpop abox";
+  pop.innerHTML = `<div class="ahead">${I("chat", 12)}<span class="aabout" title="${esc(src.quote)}">${src.follow ? "Follow up on" : "About"} “${esc(shortQ(src.quote, 70))}”</span>` +
+    `<button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
+    `<div class="aform"><div class="aed"></div><button class="asend" title="Send (⌘⏎): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
+  if (src.view && at) pinInPdf(pop, src.view, at);  // (over a PDF: in its pages, moving with them)
+  else {
+    document.body.appendChild(pop);
+    const k = rectScale(), vw = innerWidth / S.zoom, vh = innerHeight / S.zoom, w = Math.min(560, vw - 24);
+    pop.style.width = w + "px";
+    pop.style.left = Math.max(12, Math.min(vw - w - 12, (at ? at.left / k : vw / 2 - w / 2))) + "px";
+    pop.style.top = Math.max(12, Math.min(vh - 160, (at ? at.bottom / k + 8 : 120))) + "px";
+  }
+  const close = () => { if (pop._ed) pop._ed.view.destroy(); pop.remove(); const ed = src.path && EDITORS.get(src.path); if (ed && ed.ed) ed.ed.focus(); };
+  const send = () => { const v = pop._ed ? pop._ed.getDoc() : ""; if (!v.trim()) return; close(); onSend(v); };
+  pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",
+    composer: { placeholder: src.follow ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": "Ask about this text" } },
+    preview: { resolve: x => previewSrc(x, false, src.path || "/x.md"), inline: x => md.renderInline(x) },
+    extraKeys: [{ key: "Mod-Enter", run: () => { send(); return true; } }, { key: "Escape", run: () => { close(); return true; } }] });
+  pop.querySelector(".asend").addEventListener("mousedown", e => { e.preventDefault(); send(); });
+  pop.querySelector("[data-afclose]").addEventListener("click", close);
+  pop._ed.focus();
+}
+const qLine = q => q.replace(/\s+/g, " ").trim().slice(0, 200).replace(/\]/g, "\\]");
+/* Ask in a file: the box; sent, the placeholder under the paragraph (or after the callout followed up), saved, then the request. */
+function askFile(src) {
+  src = src || fileAskSource();
+  if (!src) { toast("Select some text in a Markdown file to ask about it"); return; }
+  const ed = EDITORS.get(src.path), v = ed.ed.view;
+  fileAskBox(src, v.coordsAtPos(src.to), text => fileAskSession(sid => fileAskSend(src, sid, text)));
+}
+async function fileAskSend(src, sid, text) {
+  const ed = EDITORS.get(src.path); if (!ed || !ed.ed) return;
+  const v = ed.ed.view, doc = v.state.doc, aid = asideId();
+  // where: after the paragraph the text ends in (its next blank line), or after the callout followed up
+  let n = src.after ? Math.min(src.after, doc.lines) : doc.lineAt(Math.min(src.to, doc.length)).number;
+  if (!src.after) while (n < doc.lines && doc.line(n + 1).text.trim()) n++;
+  if (src.follow) while (n < doc.lines && /^>/.test(doc.line(n + 1).text)) n++;
+  const at = doc.line(n).to, ph = `\n\n> [!question] ${qLine(text)} · [#…](orbit://aside/${aid})\n> *Answering…*`;
+  v.dispatch({ changes: { from: at, insert: ph } });
+  await saveFile(src.path);  // (on disk before the answer can come: the server writes it there)
+  const body = src.follow
+    ? `Follow-up on what I asked in ${agentPath(src.path)} (your answer #${src.follow}), asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file.\n\n${text}`
+    : `About this part of ${agentPath(src.path)}:${src.lines} (asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file):\n${src.quote.split("\n").map(l => "> " + l).join("\n")}\n\n${text}`;
+  const origin = { kind: "aside", id: aid, path: src.path, lines: src.lines, quote: src.quote, prefix: src.prefix || "", suffix: src.suffix || "", ask: text };
+  try {
+    const c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, { text: body, origin });
+    if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
+  } catch (e) { toast("Ask: " + e.message); }
+  ed.ed.refresh && ed.ed.refresh();
+}
+/* A callout's head in the editor (livepreview.js opts.callout): a question being answered: its progress and Stop; an
+   answered one: Follow up. */
+const calloutStatus = title => {
+  const w = /orbit:\/\/aside\/([\w-]+)\)/.exec(title);
+  if (w) {
+    const c = FILE_ASIDES.get(w[1]);
+    if (!c) return { html: "Sending…" };
+    const n = (c.steps || []).filter(s => s.kind === "tool").length, tool = ACTIVE.has(c.state) ? currentTool(c) : "";
+    const word = c.state === "queued" ? "Queued" : ACTIVE.has(c.state) ? ["Working", n ? `${n} step${n === 1 ? "" : "s"}` : "", tool].filter(Boolean).join(" · ") : "Writing…";
+    return { html: esc(word), actions: ACTIVE.has(c.state) || c.state === "queued" ? [{ id: "stop:" + w[1], label: "Stop" }] : [] };
+  }
+  return /orbit:\/\/session\/[\w~-]+#\d+\)/.test(title) && askOn() ? { actions: [{ id: "follow", label: "Follow up" }] } : null;
+};
+function calloutAction(id, title, path) {
+  if (id.startsWith("stop:")) { const c = FILE_ASIDES.get(id.slice(5)); if (c) asideStop(c.sid, c.id); return; }
+  if (id !== "follow") return;
+  const m = /orbit:\/\/session\/([\w~-]+)#(\d+)\)/.exec(title), ed = EDITORS.get(path); if (!m || !ed || !ed.ed) return;
+  const v = ed.ed.view, doc = v.state.doc;
+  let n = 1; while (n <= doc.lines && !doc.line(n).text.includes(`orbit://session/${m[1]}#${m[2]})`)) n++;
+  if (n > doc.lines) return;
+  const q = title.replace(/ · \[#\d+\]\(orbit:[^)]*\)\s*$/, "");
+  const src = { path, lines: String(n), quote: q, follow: m[2], after: n };
+  const coords = v.coordsAtPos(doc.line(n).from);
+  fileAskBox(src, coords, text => fileAskSend(src, m[1], text));
+}
+/* A request asked in a file changed (any session's, from the live events): its callout's head follows. */
+function fileAsideCard(c) {
+  if (!isAside(c) || !c.origin.path) return;
+  FILE_ASIDES.set(c.origin.id, c);
+  const ed = EDITORS.get(c.origin.path); if (ed && ed.ed && ed.ed.refresh) ed.ed.refresh();
+}
+/* The server wrote an answer into a file (asidefile.py): an editor holding it makes the same change in its text (a
+   clean one: the disk's text now, not an edit; one with changes of its own: an edit, its next save writes both). */
+function asideWritten(m) {
+  pdfNotesChanged(m.path);  // (a PDF's notes: its highlights again)
+  const ed = EDITORS.get(m.path); if (!ed || !ed.ed) return;
+  const v = ed.ed.view, doc = v.state.doc;
+  let i = 0; for (let k = 1; k <= doc.lines; k++) if (doc.line(k).text.includes(`orbit://aside/${m.aid})`)) { i = k; break; }
+  if (!i) return;  // (written already, or the placeholder deleted)
+  const changes = [{ from: doc.line(i).from, to: doc.line(i).to, insert: m.title }];
+  let j = i + 1, put = false;
+  while (j <= doc.lines && /^>/.test(doc.line(j).text)) {
+    if (doc.line(j).text.trim() === "> *Answering…*") { changes.push({ from: doc.line(j).from, to: doc.line(j).to, insert: m.body.join("\n") }); put = true; break; }
+    j++;
+  }
+  if (!put) changes.push({ from: doc.line(j - 1).to, insert: "\n" + m.body.join("\n") });
+  const clean = !ed.dirty && m.hash && ed.hash === m.old_hash;
+  if (clean) ed.applying = true;
+  try { v.dispatch({ changes }); } finally { ed.applying = false; }
+  if (m.hash && ed.hash === m.old_hash) { ed.hash = m.hash; ed.mtime = m.mtime; ed.size = m.size; }
+}
+
+/* ---------- in a PDF drawn here (pdfview.js): the question and answer kept in the PDF's notes, a Markdown file of
+   the vault (<vault>/PDF notes/<title>.md, found by its "Source:" line: asidefile.py pdf_notes), as callouts whose
+   second line says where: "> *p.4* › “the text”". The text asked about is highlighted on its page (each time the page's
+   text is drawn); a click shows its question and answer, Follow up, and the notes. */
+const pdfViewOfSel = () => {
+  const sel = getSelection(); if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+  const n = sel.getRangeAt(0).commonAncestorContainer, el = n.nodeType === 1 ? n : n.parentElement;
+  const wrap = el && el.closest(".pdfwrap");
+  return wrap && wrap.parentElement && wrap.parentElement._pdf ? { view: wrap.parentElement._pdf, range: sel.getRangeAt(0) } : null;
+};
+function pdfAskSource() {
+  if (!askOn()) return null;
+  const s = pdfViewOfSel(); if (!s) return null;
+  const { view, range } = s, el = n => n.nodeType === 1 ? n : n.parentElement;
+  const pg = el(range.startContainer).closest(".page"), tl = el(range.startContainer).closest(".textLayer");
+  const quote = String(getSelection()).replace(/-\n(?=\w)/g, "").replace(/\s+/g, " ").trim();
+  if (!pg || !tl || !quote) return null;
+  const before = document.createRange(); before.setStart(tl, 0); before.setEnd(range.startContainer, range.startOffset);
+  const after = document.createRange(); after.setStart(range.endContainer, range.endOffset); after.setEnd(tl, tl.childNodes.length);
+  return { pdf: view.ref || view.src, view, page: +pg.dataset.pageNumber, quote: quote.slice(0, 1000),
+           prefix: before.toString().replace(/\s+/g, " ").slice(-48), suffix: after.toString().replace(/\s+/g, " ").slice(0, 48),
+           at: () => { const rs = range.getClientRects(); return rs[rs.length - 1] || range.getBoundingClientRect(); } };
+}
+async function pdfTitle(view) {
+  let t = "";
+  try { const m = view.doc && await view.doc.getMetadata(); t = (m && m.info && m.info.Title || "").trim(); } catch {}
+  return t || String(view.ref || "PDF").replace(/[?#].*$/, "").split("/").filter(Boolean).pop() || "PDF";
+}
+/* The session that answers a PDF's question: in a side tab, the main tab's session; else as a file's. */
+function pdfAskSession(view, done) {
+  if (S.current && view.host.closest("#sideframes")) return done(S.current);
+  fileAskSession(done);
+}
+function askPdf(src) {
+  src = src || pdfAskSource();
+  if (!src) { toast("Select some text in the PDF to ask about it"); return; }
+  getSelection().removeAllRanges(); hideAskBtn();
+  fileAskBox({ path: "", quote: src.quote, follow: src.follow, view: src.view }, src.at(), text => pdfAskSession(src.view, sid => pdfAskSend(src, sid, text)));
+}
+async function pdfAskSend(src, sid, text) {
+  let notes;
+  try { notes = await api("POST", "/api/pdfnotes", { source: src.pdf, title: await pdfTitle(src.view), create: true }); }
+  catch (e) { toast("Ask: " + e.message); return; }
+  const aid = asideId(), q = src.quote.replace(/[“”]/g, '"');
+  const ph = `> [!question] ${qLine(text)} · [#…](orbit://aside/${aid})\n> *p.${src.page}* › “${q.length > 300 ? q.slice(0, 299) + "…" : q}”\n>\n> *Answering…*`;
+  const ed = EDITORS.get(notes.path);
+  try {
+    if (ed && ed.ed) { const v = ed.ed.view; v.dispatch({ changes: { from: v.state.doc.length, insert: "\n\n" + ph + "\n" } }); await saveFile(notes.path); }
+    else await api("POST", "/api/pdfnotes/append", { path: notes.path, text: ph });
+  } catch (e) { toast("Ask: " + e.message); return; }
+  await pdfNotesLoad(src.view);  // (its notes known before the answer can come: aside_write finds this view)
+  const body = (src.follow ? `Follow-up on what I asked about ${src.pdf} p.${src.page} (your answer #${src.follow})` : `About this part of ${src.pdf} p.${src.page}`) +
+    ` (asked in place: Orbit writes your answer into the PDF's notes, ${agentPath(notes.path)}; answer here, do not edit files):\n` +
+    (src.follow ? "" : src.quote.split("\n").map(l => "> " + l).join("\n") + "\n") + `\n${text}`;
+  const origin = { kind: "aside", id: aid, path: notes.path, lines: "", quote: src.quote, prefix: src.prefix || "", suffix: src.suffix || "",
+                   ask: text, pdf: src.pdf, page: src.page };
+  try {
+    const c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, { text: body, origin });
+    if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
+  } catch (e) { toast("Ask: " + e.message); }
+  pdfNotesLoad(src.view);
+}
+/* A PDF's asides, from its notes: [{page, quote, title, block}]; its pages' text marked again. */
+function pdfNotesParse(text) {
+  const out = [], lines = String(text || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const t = /^>[ \t]?\[!question\][-+]?[ \t]*(.*)$/.exec(lines[i]); if (!t) continue;
+    let j = i + 1; while (j < lines.length && /^>/.test(lines[j])) j++;
+    const w = /^>[ \t]?\*p\.(\d+)\*\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");
+    if (w) out.push({ page: +w[1], quote: w[2].replace(/…$/, ""), title: t[1], block: lines.slice(i, j).join("\n") });
+    i = j - 1;
+  }
+  return out;
+}
+async function pdfNotesLoad(view) {
+  if (!askOn() && !view.notes) return;
+  try {
+    const n = await api("POST", "/api/pdfnotes", { source: view.ref || view.src, title: "", create: false });
+    view.notes = n.path ? { path: n.path, asides: pdfNotesParse(n.text) } : null;
+  } catch { return; }
+  const nb = view.host.querySelector("[data-pz=notes]"); if (nb) nb.hidden = !view.notes;
+  for (let i = 1; i <= (view.doc ? view.doc.numPages : 0); i++) pdfMarkPage(view, i);  // (the pages drawn: their text marked)
+}
+function pdfMarkPage(view, n) {
+  const pv = view.viewer.getPageView && view.viewer.getPageView(n - 1);
+  // (every text layer of the page: while PDF.js draws one anew, the old may still be there, hidden)
+  for (const tl of pv && pv.div ? pv.div.querySelectorAll(".textLayer") : []) {
+    tl.querySelectorAll("mark.ahl").forEach(m => m.replaceWith(...m.childNodes)); tl.normalize();
+    ((view.notes && view.notes.asides) || []).forEach((a, k) => {
+      if (a.page !== n) return;
+      // (a line's end in a PDF splits a word: "retrieval-" "augmented"; selected, it came joined: hyphens are not compared)
+      const r = findAnchor(tl, { quote: a.quote, prefix: "", suffix: "" }, /[\s\-\u00ad\u2010\u2011]/);
+      if (r) markRange(r, "p" + k, false).forEach(m => { m.dataset.pdfaside = String(k); m.title = a.title.replace(/ · \[#.*$/, ""); });
+    });
+  }
+}
+/* A box over a PDF (its question and answer, or the field to ask in): in the PDF's scrolled content, under the text at
+   `at` (a rect on the screen), so it moves with the page as it scrolls; a click elsewhere puts it away. */
+function pinInPdf(pop, view, at) {
+  const inner = view.host.querySelector(".pdfscroll .pdfViewer"); if (!inner) { document.body.appendChild(pop); return; }
+  if (getComputedStyle(inner).position === "static") inner.style.position = "relative";
+  pop.classList.add("inpdf");
+  inner.appendChild(pop);
+  const k = rectScale(), ir = inner.getBoundingClientRect(), w = Math.min(560, inner.clientWidth - 16);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(8, Math.min(inner.clientWidth - w - 8, (at.left - ir.left) / k)) + "px";
+  pop.style.top = ((at.bottom - ir.top) / k + 8) + "px";
+}
+/* A click on a highlight: its question and answer (the callout, rendered), Follow up, the notes. */
+function pdfAsideShow(view, k, at) {
+  const a = view.notes && view.notes.asides[k]; if (!a) return;
+  document.querySelectorAll(".afpop").forEach(x => { if (x._ed) x._ed.view.destroy(); x.remove(); });
+  const pop = document.createElement("div");
+  pop.className = "afpop abox apdf";
+  const done = /orbit:\/\/session\/[\w~-]+#(\d+)\)/.exec(a.title);
+  pop.innerHTML = `<div class="ahead">${I("chat", 12)}<span class="aabout">p.${a.page} · “${esc(shortQ(a.quote, 60))}”</span>` +
+    (done ? `<button class="btn sm" data-apfollow>Follow up</button>` : "") +
+    `<button class="btn sm" data-apnotes title="${esc(view.notes.path)}">Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
+    `<div class="athread md">${renderMd(a.block)}</div>`;
+  pinInPdf(pop, view, at);
+  pop.addEventListener("click", e => {
+    if (e.target.closest("[data-afclose]")) pop.remove();
+    else if (e.target.closest("[data-apnotes]")) { pop.remove(); openFile(view.notes.path, { pinned: true }); }
+    else if (e.target.closest("[data-apfollow]")) {
+      pop.remove();
+      const sidm = /orbit:\/\/session\/([\w~-]+)#(\d+)\)/.exec(a.title);
+      const src = { pdf: view.ref || view.src, view, page: a.page, quote: a.quote, follow: done[1], at: () => at };
+      fileAskBox({ path: "", quote: a.quote, follow: done[1], view }, at, text => pdfAskSend(src, sidm[1], text));
+    }
+  });
+}
+/* A press outside a PDF's question box (on the PDF, anywhere): it goes; a box to ask in goes too when nothing is typed in it. */
+document.addEventListener("mousedown", e => {
+  for (const pop of document.querySelectorAll(".afpop")) {
+    if (pop.contains(e.target)) continue;
+    if (pop.classList.contains("apdf")) pop.remove();
+    else if (pop._ed && !pop._ed.getDoc().trim()) { pop._ed.view.destroy(); pop.remove(); }
+  }
+}, true);
+window.addEventListener("keydown", e => {  // Esc: a PDF's question box goes (before keys.js: it is registered first)
+  if (e.key !== "Escape") return;
+  const pop = document.querySelector(".afpop.apdf"); if (!pop) return;
+  pop.remove(); e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+/* (Pressed on a highlight and let go there, nothing selected: PDF.js moves its text layer's end under the pointer as a
+   press starts a selection, so the click lands on the layer, not the mark: the press says which.) */
+let PDF_PRESS = null;
+document.addEventListener("mousedown", e => {
+  const m = e.button === 0 && e.target.closest && e.target.closest("mark.ahl[data-pdfaside]");
+  PDF_PRESS = m ? { m, x: e.clientX, y: e.clientY } : null;
+}, true);
+document.addEventListener("mouseup", e => {
+  const p = PDF_PRESS; PDF_PRESS = null;
+  if (!p || Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 4) return;
+  setTimeout(() => {
+    if (String(getSelection()).trim()) return;  // (a selection made: Quote / Ask it, not this)
+    const wrap = p.m.closest(".pdfwrap"), view = wrap && wrap.parentElement && wrap.parentElement._pdf; if (!view) return;
+    pdfAsideShow(view, +p.m.dataset.pdfaside, p.m.getBoundingClientRect());
+  }, 0);
+}, true);
+/* A PDF's notes were written (an answer came): its views mark again. */
+function pdfNotesChanged(path) {
+  for (const h of document.querySelectorAll(".pdfwrap")) {  // (one whose notes are not known yet: asked again, in case they are these)
+    const v = h.parentElement && h.parentElement._pdf; if (v && (!v.notes || v.notes.path === path)) pdfNotesLoad(v);
+  }
+}
+
 /* ---------- the Ask button: beside Quote, at a selection in an answer (the desktop's; the phone's pill: m-conv.js) */
 const askBtn = document.createElement("button");
 askBtn.id = "askbtn"; askBtn.title = "Ask about the selection, here: the answer shows under it (⌘E → Ask here)";
@@ -294,7 +644,7 @@ if (ASIDE_DESK) document.body.appendChild(askBtn);
 function hideAskBtn() { askBtn.classList.remove("show"); }
 function placeAskBtn() {
   const qb = $("#quotebtn");
-  if (!qb || !qb.classList.contains("show") || !asideAnchorFromSelection()) { hideAskBtn(); return; }
+  if (!qb || !qb.classList.contains("show") || (!asideAnchorFromSelection() && !fileAskSource() && !pdfAskSource())) { hideAskBtn(); return; }
   askBtn.style.left = (parseFloat(qb.style.left) + qb.offsetWidth + 4) + "px";
   askBtn.style.top = qb.style.top;
   askBtn.classList.add("show");
@@ -302,7 +652,7 @@ function placeAskBtn() {
 if (ASIDE_DESK) {
   document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
   document.addEventListener("scroll", hideAskBtn, true);
-  askBtn.addEventListener("mousedown", e => { e.preventDefault(); askHere(); });
+  askBtn.addEventListener("mousedown", e => { e.preventDefault(); if (pdfAskSource()) askPdf(); else if (S.file) askFile(); else askHere(); });
 }
 
 /* ---------- the clicks and keys of marks, markers, folded lines and cards */
@@ -310,15 +660,11 @@ $("#cards").addEventListener("click", e => {
   const t = e.target;
   const go = t.closest("[data-ago]"); if (go) { asideGo(go.dataset.ago); return; }
   const mk = t.closest(".amark, mark.ahl"); if (mk && !window.getSelection().toString()) { asideToggle(mk.dataset.aside); return; }
-  const b = t.closest("[data-afold], [data-aresolve], [data-acopy], [data-astop]"); if (!b) return;
-  if (b.dataset.afold) asideFold(b.dataset.afold);
+  const b = t.closest("[data-afold], [data-aresolve], [data-acopy], [data-astop], [data-asend]"); if (!b) return;
+  if (b.dataset.asend) asideSendFrom(b.dataset.asend);
+  else if (b.dataset.afold) asideFold(b.dataset.afold);
   else if (b.dataset.aresolve) asideResolve(b.dataset.aresolve);
   else if (b.dataset.acopy) asideCopy(b.dataset.acopy);
   else asideStop(S.current, +b.dataset.astop);
 });
-$("#cards").addEventListener("keydown", e => {
-  const ta = e.target.closest && e.target.closest("textarea[data-ainput]"); if (!ta || e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); const v = ta.value; if (v.trim()) asideSend(ta.dataset.ainput, v); }
-  else if (e.key === "Escape") { e.preventDefault(); asideFold(ta.dataset.ainput); }
-});
-$("#cards").addEventListener("input", e => { if (e.target.matches && e.target.matches("textarea[data-ainput]")) { autoGrow(e.target); ASIDE.typed.set(e.target.dataset.ainput, { v: e.target.value, focus: true, s: e.target.selectionStart, e: e.target.selectionEnd }); } });
+$("#cards").addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("[data-asend]")) e.preventDefault(); });  // (the field keeps the keyboard)

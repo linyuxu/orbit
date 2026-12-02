@@ -89,7 +89,20 @@ async function ensureTerm() {
   SH.term = t;
   return t;
 }
-function fitShell() { if (SH.term && SH.shown && SH.fit) { try { SH.fit.fit(); } catch {} } }
+/* xterm's fit, then what it drew measured against the panel: a row or a column past it (the page's zoom: xterm's
+   measures and the panel's are not quite the same) is taken off, so the last row is never under the status bar. */
+function fitShell() {
+  if (!(SH.term && SH.shown && SH.fit)) return;
+  try {
+    SH.fit.fit();
+    const box = $("#term").getBoundingClientRect(), scr = $("#term .xterm-screen");
+    for (let k = 0; scr && k < 4; k++) {
+      const r = scr.getBoundingClientRect(), tall = r.bottom > box.bottom + 0.5, wide = r.right > box.right + 0.5;
+      if (!tall && !wide) break;
+      SH.term.resize(Math.max(2, SH.term.cols - (wide ? 1 : 0)), Math.max(1, SH.term.rows - (tall ? 1 : 0)));
+    }
+  } catch {}
+}
 function shellInput(d) {  // in order, one request at a time
   const id = SH.id;
   if (!id) return;

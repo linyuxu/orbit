@@ -16,8 +16,11 @@ only list of shortcuts: the ⌘/ sheet is generated from the same data, and ever
 | 5 | Never steal focus | Background events (an answer arrives, an agent opens a file, a side tab loads) never move the keyboard; they toast or mark the tab |
 | 6 | Never lose input | Unsent drafts survive tab switches, ⌘⇧R and restarts; a failed send puts the text back |
 | 7 | Confirm only what is destructive | Closing a working session or deleting a file asks; ⏎ = OK, Esc = Cancel. Everything else acts at once |
-| 8 | Focus belongs to the tab | Each tab remembers whether the keyboard was in its main pane or its side pane and gets it back on return, whatever switched the tab (⌘⇧[ ⌘⇧], a click, ⌘O, ⌘- ⌘=). A tab not visited yet: where the keyboard is now (the side pane only if the tab has a side tab). Switching never moves the keyboard between panes on its own; ⌘⇧[ ⌘⇧] typed in the side pane switch tabs directly. Lists and dialogs that have the keyboard keep it |
+| 8 | Focus belongs to the tab | Each tab remembers whether the keyboard was in its main pane or its side pane and gets it back on return, whatever switched the tab (⌘⇧[ ⌘⇧], a click, ⌘P, ⌘- ⌘=). A tab not visited yet: where the keyboard is now (the side pane only if the tab has a side tab). Switching never moves the keyboard between panes on its own; ⌘⇧[ ⌘⇧] typed in the side pane switch tabs directly. Lists and dialogs that have the keyboard keep it |
 | 9 | Keep the user's focus | A look does not move the work: a click in a list shows its row where the current work stays in front (a file clicked in the Files panel opens beside, as a preview the next click replaces; the keyboard stays in the list). Going into something is explicit: ⏎ or a double-click (the main pane, the keyboard in it) |
+| 10 | One input | Every field that sends to an agent (the input, an Ask box, a follow-up) is the input's editor with its keys: ⌘⏎ sends, @ / @@ complete, Esc leaves. A box with fewer keys than the input is a bug |
+| 11 | Same key, every host | A key does the same in the main pane, a side tab, a PDF or web view and the native app. The app's menu sends a key down the page's own order (`deskKey`): the focused view's keys first (a PDF's ⌘= ⌘- ⌘0 zoom it), then the table (§8). A key that works in the browser but not the app (or not in a side tab) is a bug |
+| 12 | A box over content belongs to it | A popover on a text or a page (an Ask box, an answer over a PDF) is placed inside that content, so it scrolls with it; a press elsewhere, Esc, or a re-layout of the content (a zoom) closes it |
 
 ## 2. The key handler
 
@@ -44,7 +47,7 @@ only list of shortcuts: the ⌘/ sheet is generated from the same data, and ever
   | Home End · ⌥⇧, ⌥⇧. | First / last row, top / end (Emacs M-< M->) |
   | ⌃L | The current row (lists) or cursor line (editors) to the middle, pressed again to the top, again to the bottom (Emacs recenter-top-bottom; a press more than 1.5 s later starts at the middle) |
 
-  In every one-line text field (the left panel's filter, ⌘O and the other finders, dialog fields, Settings, the find
+  In every one-line text field (the left panel's filter, ⌘P and the other finders, dialog fields, Settings, the find
   bar) the editors' Emacs keys edit the line: ⌃A ⌃E start / end, ⌃F ⌃B a character, ⌥F ⌥B a word, ⌃D ⌥D delete
   forward, ⌫ ⌃H ⌥⌫ ⌃W delete back, ⌃K ⌃U kill to the end / start, ⌃Y yanks what was killed. ↑↓ ⌃N ⌃P stay the list's.
 
@@ -95,7 +98,7 @@ The first matching rule wins; then the key is consumed.
 
 ## 6. Lists
 
-Every list (left-panel lists, the ⌘O finder, menus, the bell list, the shortcut sheet, Schedules) works the same:
+Every list (left-panel lists, the ⌘P finder, menus, the bell list, the shortcut sheet, Schedules) works the same:
 
 | Key | Action |
 |---|---|
@@ -121,7 +124,7 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
   OK is red.
 - **Dropdown in a dialog**: button + our own list. ↑↓ / Space / ⏎ open it, ↑↓ move, ⏎ or click picks, Esc closes the
   list only.
-- **Finder** (⌘O, ⌘R, ⌘⇧F): a modal list with tabs (Sessions · Files · All Files · Notes · History · Other sessions); the same key closes it. A session is also found by its id: 4 or more characters of it (Orbit's id, or the agent's own conversation id in Other sessions), or a pasted `orbit://session/<id>#n` link, ranked ahead of matches by name.
+- **Finder** (⌘P, ⌘R, ⌘⇧F): a modal list with tabs (Sessions · Files · All Files · Notes · History · Other sessions); the same key closes it. A session is also found by its id: 4 or more characters of it (Orbit's id, or the agent's own conversation id in Other sessions), or a pasted `orbit://session/<id>#n` link, ranked ahead of matches by name.
 
 ## 8. Shortcuts
 
@@ -132,8 +135,10 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 | Keys | Action |
 |---|---|
 | ⌘N | New session: name, folder (the current session's; ↓ lists recent folders), harness, model, mode, group; ⌘⏎ or ⏎ starts it |
-| ⌘O | Open: finder with Sessions · Files · All Files · Notes · History · Other sessions tabs (fuzzy; All Files: file names in every open session's folder and in the Places (Files → Add a folder…, kept by the server), this machine's and each reachable machine's (`GET /api/findfiles`: every term in the path below its root, names first, then shorter paths, then the newest; a folder's listing kept and refreshed beside, listed ahead when ⌘O opens; the home only when it is itself a session's folder or a place: then through Spotlight on macOS, else a walk with a 1.5 s budget that skips hidden folders, ~/Library and dependency folders), a hit opens in the main pane, or beside from ⌘⌃O; Sessions includes closed named sessions, ⏎ resumes one with its name; Other sessions is everything else that can be resumed, on every machine: closed unnamed sessions, and Claude Code / Codex conversations that are no Orbit session, ⏎ resumes one on its machine). Starts on Files in a file tab, on Notes in a note |
-| ⌘⌃O | Open into the side tab |
+| ⌘P | Open: finder with Sessions · Files · All Files · Notes · History · Other sessions tabs (fuzzy; All Files: file names in every open session's folder and in the Places (Files → Add a folder…, kept by the server), this machine's and each reachable machine's (`GET /api/findfiles`: every term in the path below its root, names first, then shorter paths, then the newest; a folder's listing kept and refreshed beside, listed ahead when ⌘P opens; the home only when it is itself a session's folder or a place: then through Spotlight on macOS, else a walk with a 1.5 s budget that skips hidden folders, ~/Library and dependency folders), a hit opens in the main pane, or beside from ⌘⌃P; Sessions includes closed named sessions, ⏎ resumes one with its name; Other sessions is everything else that can be resumed, on every machine: closed unnamed sessions, and Claude Code / Codex conversations that are no Orbit session, ⏎ resumes one on its machine). Starts on Files in a file tab, on Notes in a note |
+| ⌘⌃P | Open into the side tab |
+| ⌘⇧E | Switch group: every machine's groups, as the title bar's group menu (type to filter, ⏎ goes there) |
+| ⌘⇧P | Commands: every action by name, the last used first |
 | ⌘R | Recent: every kind of tab seen lately (sessions with a preview of their last answer, files, notes, threads), open or closed since; a closed file reopens as a preview. In the Groups panel on a group: rename the group |
 | ⌘W | Close what has the keyboard: the shown side tab (its neighbour shows), else the file tab, else the session tab: always asked (⏎ closes, Esc keeps it; it says so when the session is working), from ⌘W, its × or the menu alike; ⌘⇧T reopens. |
 | ⌘⇧T | Reopen the last closed tab (again: the one before) |
@@ -155,7 +160,7 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 | ⌘V / drop | Paste or drop any file: it goes into the input as `![name](path)` (the image shows in place) or `[name](path)` (`features/files.md` §3) |
 | @ · / · @@ | Pick a file or folder of the session's folder · a skill or command · another session (`editor.md` §5) |
 | ↑ (empty input) | This session's earlier requests, searchable; ⏎ puts one back |
-| ⌘E (with a selection) | Quote into this session · Quote to ▸ another · Copy path:lines · Copy (the floating ❝ Quote button does the first) |
+| ⌘E (with a selection) | Quote into this session · Quote to ▸ another · Ask here (Experimental on: `features/asides.md`) · Copy path:lines · Copy (the floating ❝ Quote button does the first) |
 | `/mode NAME` | Switch the permission mode (bypass · accept edits · plan · ask); the agent restarts on the same conversation |
 | `/model NAME [EFFORT]` · `/effort LEVEL` · `/status` | Model and effort for this session (restart on the same conversation) · what the session runs on |
 | ⌘⇧⏎ | Steer: while the agent works, the message joins the running request (⌘⏎ queues it as the next one) |
@@ -183,7 +188,8 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 |---|---|
 | ⌘F | Find in what has the keyboard; ⏎ / ⇧⏎ or ⌘G / ⌘⇧G next / previous; Esc closes |
 | ⌘⇧F | Search every session's history and the notes (finder → History) |
-| ⌘⇧E | Browse the open file's folders (breadcrumb): ↑↓ ⏎, `..` goes up |
+| ⌘O | Browse the open file's folders (breadcrumb; no file open: the session's folder): ↑↓ ⏎, `..` goes up |
+| ⌘= ⌘- ⌘0 (a PDF has the keyboard) | Zoom the PDF in / out / to fit (the PDF's own: not back / forward); ⌘R reloads it |
 | ⌘⇧D | The journal: this week's note, Monday to Sunday, at today (selected answer text goes under today, linked to its card) |
 | ⌘S · ⌃X ⌃S | Save (also auto-save 1.5 s after the last edit and on window blur) |
 
