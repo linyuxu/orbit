@@ -17,12 +17,13 @@ async function ensureMeetingNote(ev) {
   XN.cache.set(calKey(ev), { path: r.path, text: r.text || "" });
   return r.path;
 }
-/* P (or Prep in a menu): a Fleet helper prepares you; its brief lands in the note. */
-async function prepMeeting(ev) {
+/* P (or Prep in a menu): a Fleet helper prepares you (or sid: one of the open sessions, so the meeting lands in its
+   context); its brief lands in the note. */
+async function prepMeeting(ev, sid = "") {
   try {
     const path = await ensureMeetingNote(ev);
     if (XN.prepping.has(path)) { toast(`${XN.prepping.get(path)} is already preparing “${ev.title || "the meeting"}”`); return; }
-    const r = await api("POST", "/api/calendar/prep", { event: ev, path });
+    const r = await api("POST", "/api/calendar/prep", { event: ev, path, ...(sid ? { session: sid } : {}) });
     XN.prepping.set(path, r.session.name);
     if (!EMBED) openSide({ kind: "session", sid: r.session.id }, { focus: false });  // the helper at work, beside
     toast(`${r.session.name} is preparing “${ev.title || "the meeting"}”: the brief goes into its note`);
@@ -30,6 +31,12 @@ async function prepMeeting(ev) {
   } catch (e) { toast(e.message); }
 }
 
+/* The Prep button: who prepares, a Fleet helper (first: ⏎) or one of this machine's open sessions. */
+function prepMenu(ev, anchor) {
+  const own = [...S.sessions.values()].filter(s => !s.closed && !String(s.id).includes("~"));
+  menu([{ label: "A Fleet helper", run: () => prepMeeting(ev) },
+        ...own.map(s => ({ label: `${s.name}: the meeting in its context`, run: () => prepMeeting(ev, s.id) }))], { anchor });
+}
 /* The pane shows the cursor's meeting; hidden in Schedules, with no meeting, or with the Calendar off. */
 function calNoteEvent() { const r = XV.rows.find(x => x.k === XN.open); return r && r.ev ? r.ev : null; }
 function calNoteHide() {

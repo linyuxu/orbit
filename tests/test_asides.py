@@ -1,6 +1,7 @@
 """Ask in place in a Markdown file (orbit/desk/asidefile.py): the answer written into the file, under the text."""
 
 import json
+import re
 import time
 import unittest
 from pathlib import Path
@@ -26,7 +27,7 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         while time.time() < end and "orbit://aside/af1" in p.read_text():
             time.sleep(0.05)
         text = p.read_text()
-        self.assertIn(f"> [!question] why rank? · [#{c['id']}](orbit://session/{s['id']}#{c['id']})", text)
+        self.assertIn(f"> [!question]- why rank? · [#{c['id']}](orbit://session/{s['id']}#{c['id']})", text)  # (answered: folded)
         self.assertIn("> answer: About notes.md:3", text)
         self.assertNotIn("Answering…", text)
         self.assertIn("Tail, edited meanwhile.", text)
@@ -62,6 +63,43 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertEqual(code, 200, r)
         self.assertTrue(Path(n["path"]).read_text().endswith("> *Answering…*\n"))
         self.assertEqual(self.req("POST", "/api/pdfnotes/append", {"path": str(Path(self.work, "x.md")), "text": "t"})[0], 400)
+
+    def test_a_pages_notes_are_kept_beside_the_pdfs(self):
+        """A page's notes (kind "page"): <vault>/Page notes/<title>.md, found by the source, as a PDF's; an unknown kind
+        refused; a placeholder appended there too; an aside origin may say which page (html)."""
+        src = "/tmp/report.html"
+        n = self.req("POST", "/api/pdfnotes", {"kind": "page", "source": src, "title": "Report", "create": True})[1]
+        self.assertTrue(n["path"].endswith("/Page notes/Report.md"), n["path"])
+        self.assertIn(f"Source: {src}", n["text"])
+        self.assertEqual(self.req("POST", "/api/pdfnotes", {"kind": "page", "source": src, "title": "", "create": False})[1]["path"], n["path"])
+        self.assertEqual(self.req("POST", "/api/pdfnotes", {"source": src, "title": "", "create": False})[1]["path"], "")  # (not a PDF's)
+        self.assertEqual(self.req("POST", "/api/pdfnotes", {"kind": "doc", "source": src, "title": "x", "create": True})[0], 400)
+        code, _ = self.req("POST", "/api/pdfnotes/append", {"path": n["path"], "text": "> [!question] q · [#…](orbit://aside/h1)\n> *Answering…*"})
+        self.assertEqual(code, 200)
+        s = self.new_session("page-origin")
+        o = {"kind": "aside", "id": "h1", "quote": "q", "ask": "?", "path": n["path"], "html": src}
+        c = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "t", "origin": o})[1]
+        self.assertEqual(c["origin"]["html"], src)
+
+    def test_a_shown_page_carries_its_source_and_the_ask_script(self):
+        """A page shown (orbit-agent show, or an .html file shown as a page) is served with pageasides.js and its source:
+        the file's path, else its text's hash (the same text again: the same source, its notes found again). quiet:
+        stored, no event."""
+        import urllib.request
+        def page(pid):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/show/{pid}", timeout=10) as r:
+                return r.read().decode()
+        p = Path(self.work, "r.html"); p.write_text("<html><head><title>R</title></head><body><p>Hi</p></body></html>")
+        r = self.req("POST", "/api/show", {"path": str(p), "title": "R", "quiet": True})[1]
+        body = page(r["id"])
+        self.assertIn("/* Orbit: Ask Anywhere in this page */", body)
+        m = re.search(r"window\.__ORBIT_PAGE__ = (\{.*?\});", body)
+        self.assertEqual(json.loads(m.group(1).replace("<\\/", "</"))["source"], str(p.resolve()))
+        h1 = self.req("POST", "/api/show", {"html": "<p>same</p>", "title": "A"})[1]
+        h2 = self.req("POST", "/api/show", {"html": "<p>same</p>", "title": "B"})[1]
+        src = lambda pid: re.search(r'"source": "(page:[0-9a-f]+)"', page(pid)).group(1)
+        self.assertEqual(src(h1["id"]), src(h2["id"]))
+        self.assertEqual(page(h1["id"]).count("/* Orbit: Ask Anywhere in this page */"), 1)
 
     def test_a_file_is_served_in_ranges(self):
         """/api/raw serves a byte range when asked (206, Content-Range; a big PDF's first page needs only its start),

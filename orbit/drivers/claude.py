@@ -275,6 +275,7 @@ class ClaudeDriver(ProcessDriver):
         if self.effort:
             cmd += ["--effort", self.effort]
         cmd += ["--include-partial-messages"]  # text and thinking as they are written (the card streams them)
+        cmd += ["--permission-prompt-tool", "stdio"]  # what would prompt comes to Orbit (can_use_tool), asked on the card
         # Orbit's own skills (orbit:orbit-agents …) as a plugin, unless `orbit tools install` already put the skill in
         # ~/.claude/skills (then every Claude Code has it, and loading it twice would list it twice).
         if PLUGIN.is_dir() and not (Path.home() / ".claude" / "skills" / "orbit-agents").exists():
@@ -317,8 +318,71 @@ class ClaudeDriver(ProcessDriver):
         return json.dumps({"type": "control_request", "request_id": uuid.uuid4().hex, "request": {"subtype": "interrupt"}})
 
     # ------------------------------------------------------------------ stream
+    # ------------------------------------------------------------------ what would prompt: asked on the card
+    def _can_use_tool(self, msg: dict) -> None:
+        """A tool the permission mode does not allow, or AskUserQuestion (--permission-prompt-tool stdio): asked of the
+        user on the request's card (ProcessDriver.ask), the answer sent back as the SDK host's (control_response).
+        No answer in time: denied, as print mode did before. (Probed against Claude Code 2.1.330, 2026-12-02.)"""
+        rid, r = msg.get("request_id"), msg.get("request") or {}
+        tool, inp = str(r.get("tool_name") or ""), dict(r.get("input") or {})
+
+        def respond(res: dict) -> None:
+            line = json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": res}})
+            try:
+                if self.proc is not None:
+                    self._write(self.proc, line)
+            except (RuntimeError, OSError) as e:
+                self.stderr_tail.append(f"answering a permission prompt: {e}")
+        deny = lambda why="The user gave no answer in time (Orbit).": respond({"behavior": "deny", "message": why})
+        if tool == "AskUserQuestion":
+            qs = [q for q in inp.get("questions") or [] if isinstance(q, dict) and q.get("question")]
+            return self._ask_questions(qs, {}, inp, respond, deny)
+        if tool == "Bash":
+            detail = f"$ {inp.get('command', '')}"
+        elif inp.get("file_path"):
+            detail = str(inp["file_path"])
+        else:
+            detail = json.dumps(inp, ensure_ascii=False)[:1200]
+        if r.get("description") and tool != "Bash":
+            detail = f"{r['description']}\n{detail}"
+        elif r.get("description"):
+            detail += f"\n{r['description']}"
+        session_rules = [dict(x, destination="session") for x in r.get("permission_suggestions") or []
+                         if isinstance(x, dict) and x.get("type") in ("addRules", "addDirectories")]
+
+        def answered(a: dict) -> None:
+            o = a.get("option")
+            if o == "allow":
+                respond({"behavior": "allow", "updatedInput": inp})
+            elif o == "session":
+                respond({"behavior": "allow", "updatedInput": inp, "updatedPermissions": session_rules})
+            else:
+                deny("The user denied this.")
+        self.ask({"kind": "command" if tool == "Bash" else "edit" if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit") else "permission",
+                  "title": f"Allow {r.get('display_name') or tool}?", "detail": detail, "default": "deny", "text": False,
+                  "options": [{"id": "allow", "label": "Allow once"}]
+                  + ([{"id": "session", "label": "Allow for this session"}] if session_rules else [])
+                  + [{"id": "deny", "label": "Deny"}]},
+                 answered, deny)
+
+    def _ask_questions(self, qs: list[dict], got: dict, inp: dict, respond, deny) -> None:
+        if not qs:
+            return respond({"behavior": "allow", "updatedInput": {**inp, "answers": got}})
+        q, rest = qs[0], qs[1:]
+        opts = [{"id": str(k), "label": str(o.get("label") or "")} for k, o in enumerate(q.get("options") or []) if isinstance(o, dict)]
+
+        def answered(a: dict) -> None:
+            val = str(a["text"]) if a.get("text") is not None else next((o["label"] for o in opts if o["id"] == a.get("option")), "")
+            self._ask_questions(rest, {**got, q["question"]: val}, inp, respond, deny)
+        self.ask({"kind": "question", "title": str(q["question"]), "default": "", "text": True, "options": opts,
+                  "detail": "\n".join(f'{o.get("label")}: {o.get("description")}' for o in q.get("options") or []
+                                      if isinstance(o, dict) and o.get("description"))},
+                 answered, lambda: deny("The user gave no answer in time (Orbit)."))
+
     def handle(self, msg: dict) -> None:
         t, st = msg.get("type"), msg.get("subtype")
+        if t == "control_request" and (msg.get("request") or {}).get("subtype") == "can_use_tool":
+            return self._can_use_tool(msg)
         if t == "system" and st == "task_notification":  # a background subagent finished: its status and report
             tid = str(msg.get("tool_use_id") or "")  # (Claude Code may begin a turn of its own on it: titled by it)
             self.woke = _woke(self.labels.get(tid), str(msg.get("status") or ""),

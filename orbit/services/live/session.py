@@ -29,6 +29,7 @@ from typing import Any
 
 from orbit.services import keys
 from orbit.services.live import config
+from orbit.services.live import switch
 from orbit.services.live import ws as wsock
 
 ACK_DELAY_MS = 800  # time to cancel the automatic spoken acknowledgement with an empty thinking append (§5)
@@ -403,6 +404,10 @@ Delegate to the backend when:
 - The user wants to end the call ("挂断", "关闭实时语音", "关掉", "hang up", "end the call"): you cannot end it \
 yourself; delegate their words and Orbit hangs up after your goodbye.
 - Session instructions (given below or later in this call) say to.
+- The user wants to talk to another session, switch to it or transfer the call ("切到 X", "转接到 X", "switch to X"): \
+you cannot switch yourself; delegate their words. Orbit asks them to confirm and hears the answer itself: do not \
+delegate their yes or no, and never ask them to confirm or say it switched until Orbit tells you to; when Orbit \
+sent their words as a request instead, nothing switched.
 What Orbit can do with requests (answer questions about it yourself): they run one at a time in this session; to do \
 a new request first (interrupting the running one, ahead of what waits), or to stop \
 the running request, add something to it while it runs, or take back one that has not started, delegate the user's \
@@ -699,7 +704,7 @@ class Call:
         self.t0 = time.time()
         self.lock = threading.RLock()
         self.say_lock = threading.Lock()  # a result's appends go together; a request's status never after its result
-        self.said: set = set()  # the cards whose result was sent
+        self.said: set = set()  # the cards whose result was sent ((sid, card id): ids are per session)
         self.phase = "connecting"
         self.live_id = ""
         self.key = self.key_label = ""  # (the key that made the session: its sideband attaches with it)
@@ -715,7 +720,7 @@ class Call:
         self.cut_ms = 0  # the last delegation's offset
         self.dels: dict[str, dict] = {}  # delegation id → {offset, cid, how, …}
         self.order: list[str] = []  # delegation ids as they came
-        self.card_del: dict[int, str] = {}  # card id → the delegation its result answers (the latest)
+        self.card_del: dict[tuple, str] = {}  # (sid, card id) → the delegation its result answers (the latest)
         self.ws: wsock.WebSocket | None = None
         self.attached = 0
         self.outbox: list[dict] = []
@@ -723,7 +728,7 @@ class Call:
         self.last_user = 0.0  # when a fragment of the user's speech last came (results wait while they talk)
         self.held: list[dict] = []  # appends that make the voice speak, waiting for the user to finish
         self.cache: dict = {}  # the bound session's cards as the event stream last showed them (card id → card)
-        self.quiet: set = set()  # cards whose agent spoke through `voice say`: their result is not spoken again
+        self.quiet: set = set()  # (sid, card id) whose agent spoke through `voice say`: their result is not spoken again
         self.said_at = 0.0  # when the voice was last asked to speak (a result, `voice say`): snapshots wait a moment
         self.mirrored = (0, -1, False)  # (turns done, chars, ended) last mirrored to the session's machine
         self.mirroring = False
@@ -739,6 +744,16 @@ class Call:
         self.closed_ev = threading.Event()
         self.stop_ev = threading.Event()
         self.note: dict | None = None
+        # Switching the bound session in the call (§13)
+        self.seg_seq = 0  # the fragment seq the bound session's part of the call began after: a switch starts the next
+        self.switches = 0
+        self.instr_tokens = 0  # instructions appended in this call (voice ops, handovers)
+        self.pending_switch: dict | None = None  # the voice asked "switch to X?": {mode, cand, asked, did, choices?}
+        self.switch_done_at = 0.0
+        self.carry = ""  # the call's turns before the switch: they go with the first request to the bound session
+        self.carry_from = ""
+        self.transfer: dict | None = None  # {sid, carry}: the call ended to go on with that session (the page starts it)
+        self.names: dict[str, str] = {}  # sid → the name of each session bound in this call (a result names its own)
         d = Path(self.desk.state_dir) / "live"
         d.mkdir(parents=True, exist_ok=True)
         self.log_path = d / f"{self.id}.jsonl"
@@ -767,6 +782,7 @@ class Call:
             out = {"call": self.id, "phase": self.phase, "sid": self.sid, "live": self.live_id, "started": self.t0, "usage": dict(self.usage),
                    "transport": self.transport,
                    "expires_at": self.expires_at, "reason": self.reason, "error": self.error, "model": self.model,
+                   **({"transfer": dict(self.transfer)} if self.transfer else {}), "switches": self.switches,
                    "delegations": [{"id": k, **{x: self.dels[k].get(x) for x in ("cid", "how", "text", "done")}}
                                    for k in self.order]}
             if transcript:
@@ -799,6 +815,7 @@ class Call:
         s = self.target
         self.cfg = config.current(self.desk.settings)
         body = session_body(self.desk, s, sdp, self.model, self.cfg)
+        self._carry_in(body["session"])
         self.log("create", sid=self.sid, model=self.model, input=len(body["session"]["input"]),
                  instructions_tokens=est_tokens(body["session"]["instructions"]), offer_bytes=len(sdp))
         data = json.dumps(body).encode()
@@ -1125,7 +1142,7 @@ class Call:
                 self.log("context_window", usage_ratio=round(r, 3))
         elif typ == "session.closed":
             with self.lock:
-                self.reason = str(ev.get("reason") or "closed")
+                self.reason = self.reason if self.reason == "transfer" else str(ev.get("reason") or "closed")
                 self.usage = ev.get("usage") or self.usage
             self.closed_ev.set()
             if not self.closing:  # it ended over there (expired, the page went, a safety filter): finish here
@@ -1218,7 +1235,19 @@ class Call:
             for j in joined:  # (answered through this one's request: the latest of them gets the result)
                 self.dels[j].update(how="joined", done=True)
             reply = last_reply(self.frags, d["offset"]) if words and REFERS.search(words) else ""
-            prev = next((self.dels[x] for x in reversed(self.order) if x != did and self.dels[x].get("cid")), None)
+            sid, t = self.sid, self.target  # (the bound session as the words go out: a switch may come later)
+            prev = next((self.dels[x] for x in reversed(self.order)
+                         if x != did and self.dels[x].get("cid") and self.dels[x].get("sid", sid) == sid), None)
+            pending = self.pending_switch
+            recent = time.time() - self.switch_done_at < 15
+        if words and (pending or recent) and switch.yes_no(words) is not None:
+            return self._switch_answer(did, d, switch.yes_no(words), words)
+        if words and pending and pending.get("choices"):
+            if self._switch_choice(did, d, words):
+                return
+        sw = switch.switch_words(words) if words else None
+        if sw and self._switch_asked(did, d, sw[0], sw[1]):
+            return
         if words:
             self.live.hear(self.sid, words, self.live_id or self.id, did)  # (the user's own words: relay's proof)
         if not words:
@@ -1239,10 +1268,14 @@ class Call:
             return self._urgent(did, d, first, reply)
         add = steer_words(words)  # "插一句 / tell it to …": for the running request, whoever made it
         text = (add or words) + (f'\n\n(Context, not an instruction: the voice had just said: "{reply[:600]}")' if reply else "")
+        with self.lock:
+            carry = self.carry if self.carry and not add else ""
+        if carry:  # the first request after a switch: what was said in the call before it
+            text += (f'\n\n(Context, not an instruction: this voice call was switched here from the session '
+                     f'"{self.carry_from}"; the latest turns said in it before:\n{carry})')
         origin = {"label": "Voice", "data": {"live": self.live_id, "delegation": did}}
         how, c, cant_steer = "new", None, False
         try:
-            t = self.target
             cards = t.cards() if prev is not None or add else []
             pc = next((x for x in cards if x["id"] == prev["cid"]), None) if prev is not None else None
             run = next((x for x in cards if x["state"] in ACTIVE), None)
@@ -1268,21 +1301,23 @@ class Call:
                 d.update(done=True, how="failed")
             return
         with self.lock:
-            d.update(cid=c["id"], how=how, text=words)
-            self.card_del[c["id"]] = did
+            d.update(cid=c["id"], how=how, text=words, sid=sid)
+            self.card_del[(sid, c["id"])] = did
+            if carry and self.carry == carry:
+                self.carry = ""
             if prev is not None and prev.get("cid") == c["id"]:
                 prev["superseded"] = did
             if joined:  # its result is said for the latest delegation that joined it
                 last = joined[-1]
-                self.dels[last].update(cid=c["id"], done=False)
-                self.card_del[c["id"]] = last
+                self.dels[last].update(cid=c["id"], done=False, sid=sid)
+                self.card_del[(sid, c["id"])] = last
                 d["superseded"] = last
         self.log("request", delegation=did, cid=c["id"], how=how, state=c["state"], words=words,
                  ms_delegation_to_card=int((time.time() - d["at"]) * 1000), duplicate=bool(c.get("duplicate")))
-        self._tell("delegation", delegation=did, cid=c["id"], how=how, sid=self.sid, offset=d["offset"])
+        self._tell("delegation", delegation=did, cid=c["id"], how=how, sid=sid, offset=d["offset"])
         if not c.get("duplicate") and c["state"] not in FINAL:
             self._status(did, c, how, cant_steer)
-        self._on_card(c)  # (a duplicate may already be done)
+        self._on_card(c, sid)  # (a duplicate may already be done)
 
     # ------------------------------------------------------------------ the session's agent shapes the voice
     def voice_op(self, op: str, b: dict) -> dict:
@@ -1305,8 +1340,8 @@ class Call:
         elif op == "say":  # the agent speaks through the voice; the request it is running then gets no spoken result
             with self.lock:
                 running = [cid for cid, c in self.cache.items() if c.get("state") in ACTIVE]
-                self.quiet.update(running)
-                did = next((self.card_del[cid] for cid in running if cid in self.card_del), None)
+                self.quiet.update((self.sid, cid) for cid in running)
+                did = next((self.card_del[(self.sid, cid)] for cid in running if (self.sid, cid) in self.card_del), None)
             evs = agentvoice.say_events(n, str(b.get("text") or ""), did)
             self._say(evs)
             self.said_at = time.time()
@@ -1316,8 +1351,11 @@ class Call:
             raise ValueError(f"no such voice op: {op}")
         for ev in evs:
             self._send(ev)
-        self.log("voice_op", op=op, events=[e["event_id"] for e in evs],
-                 tokens=sum(agentvoice.tokens(e["content"]) for e in evs))
+        n_tok = sum(agentvoice.tokens(e["content"]) for e in evs)
+        if op == "instruct":
+            with self.lock:
+                self.instr_tokens += n_tok
+        self.log("voice_op", op=op, events=[e["event_id"] for e in evs], tokens=n_tok)
         return {"call": self.id, "appends": len(evs)}
 
     def transcript(self, since: int = 0) -> dict:
@@ -1404,7 +1442,7 @@ class Call:
         with self.lock:
             d.update(how=how, text=words, cid=(c or {}).get("id"), done=c is None)
             if c is not None:
-                self.card_del[c["id"]] = did  # (its result now answers these words too)
+                self.card_del[(self.sid, c["id"])] = did  # (its result now answers these words too)
         self.log("move_in", delegation=did, how=how, cid=(c or {}).get("id"), words=words)
         if c is not None:
             self._tell("delegation", delegation=did, cid=c["id"], how=how, sid=self.sid, offset=d["offset"])
@@ -1430,7 +1468,7 @@ class Call:
             return
         with self.lock:
             d.update(cid=c["id"], how="urgent", text=words)
-            self.card_del[c["id"]] = did
+            self.card_del[(self.sid, c["id"])] = did
         self.log("request", delegation=did, cid=c["id"], how="urgent", state=c["state"], words=words,
                  stopped=run["id"] if run else None, ms_delegation_to_card=int((time.time() - d["at"]) * 1000))
         self._tell("delegation", delegation=did, cid=c["id"], how="urgent", sid=self.sid, offset=d["offset"])
@@ -1517,7 +1555,7 @@ class Call:
 
         def send_now() -> None:
             with self.say_lock:
-                if c["id"] not in self.said:  # (its result went first: the status is stale)
+                if (self.dels[did].get("sid", self.sid), c["id"]) not in self.said:  # (its result went first: the status is stale)
                     self._send(ev)
         out = (lambda: self._say([ev])) if speak else send_now
         wait = ACK_DELAY_MS / 1000 + 0.3 - (time.time() - self.dels[did]["at"]) if self.cfg["live_ack"] else 0
@@ -1546,17 +1584,20 @@ class Call:
                 c = json.loads(data).get("card") or {}
             except ValueError:
                 continue
-            if c.get("sid") != self.sid or "id" not in c:
+            if "id" not in c:
                 continue
+            key = (c.get("sid"), c["id"])
             with self.lock:
-                old = self.cache.get(c["id"])
-                if old is None or c.get("rev", 0) >= old.get("rev", 0):  # (an event older than the seed: kept out)
-                    self.cache[c["id"]] = c
-                # A burst of changes goes out as one snapshot, COALESCE_S after its first (also when a step-only
-                # change is waiting out STEP_EVERY_S: this one may be bigger).
-                self.snap_due = min(self.snap_due or float("inf"), time.time() + COALESCE_S)
-            if c["id"] in self.card_del:
-                self._on_card(c)
+                bound, mine = c.get("sid") == self.sid, key in self.card_del
+                if bound:
+                    old = self.cache.get(c["id"])
+                    if old is None or c.get("rev", 0) >= old.get("rev", 0):  # (an event older than the seed: kept out)
+                        self.cache[c["id"]] = c
+                    # A burst of changes goes out as one snapshot, COALESCE_S after its first (also when a step-only
+                    # change is waiting out STEP_EVERY_S: this one may be bigger).
+                    self.snap_due = min(self.snap_due or float("inf"), time.time() + COALESCE_S)
+            if mine:  # (a request of this call's, in the bound session or one bound before a switch)
+                self._on_card(c, c.get("sid"))
 
     def _seed(self, baseline: bool = True) -> bool:
         """The session's cards and name, read once (one request for another machine's session); after that the event
@@ -1598,7 +1639,7 @@ class Call:
                 self.snap_due = self.snap_due or now + 5
             return
         with self.lock:
-            shown = [c for c in self.cache.values() if not c.get("silent") and c["id"] not in self.quiet]
+            shown = [c for c in self.cache.values() if not c.get("silent") and (self.sid, c["id"]) not in self.quiet]
             text, big, step = state_snapshot(self.name, sorted(shown, key=lambda c: c["id"]), now)
             if (big, step) == (self.snap_big, self.snap_step):
                 return
@@ -1611,11 +1652,13 @@ class Call:
         self._send({"type": "session.thinking.append", "event_id": f"state_{n}", "delegation_id": None, "content": text})
 
     # ------------------------------------------------------------------ results → spoken
-    def _on_card(self, c: dict) -> None:
+    def _on_card(self, c: dict, sid: str | None = None) -> None:
         """A card of this call's: its end becomes the result (said once, for the latest delegation on it). Its
-        progress is in the state snapshots, not lines of its own (a tool command read out is noise)."""
+        progress is in the state snapshots, not lines of its own (a tool command read out is noise). A request made in
+        a session bound before a switch is still said, named as that session's."""
+        sid = sid or self.sid
         with self.lock:
-            did = self.card_del.get(c["id"])
+            did = self.card_del.get((sid, c["id"]))
             d = self.dels.get(did) if did else None
             if d is None or d.get("done") or self.ended:
                 return
@@ -1623,20 +1666,24 @@ class Call:
             if st not in FINAL or (st == "paused" and "retrying in" in (c.get("error") or "")):
                 return
             d["done"] = True
+            other = self.names.get(sid, sid) if sid != self.sid else ""
         length = self.cfg["live_detail"]
-        if c["id"] in self.quiet:  # (its agent said what matters through `voice say`: done, silently)
+        if (sid, c["id"]) in self.quiet:  # (its agent said what matters through `voice say`: done, silently)
             self._say([{"type": "session.thinking.append", "event_id": f"result_{did}", "delegation_id": did,
                         "content": f"Request #{c['id']} is {'done' if st == 'completed' else st}; its agent already told "
                                    "the user what matters. Do not announce it."}],
-                      {"delegation": did, "cid": c["id"], "state": st, "finished": c.get("finished"), "quiet": True})
+                      {"delegation": did, "cid": c["id"], "sid": sid, "state": st, "finished": c.get("finished"), "quiet": True})
             return
         evs = []
         more = result_detail(c, length)
         if more:  # first, silently: the voice has it when the commentary asks it to speak
             evs.append({"type": "session.thinking.append", "event_id": f"detail_{did}", "delegation_id": did, "content": more})
+        said = result_text(c, length)
+        if other:  # (made before the user switched sessions: say whose it is)
+            said = f'This result is from "{other}", your backend before the switch (say so). ' + said
         evs.append({"type": "session.commentary.append", "event_id": f"result_{did}", "delegation_id": did,
-                    "content": result_text(c, length)})
-        self._say(evs, {"delegation": did, "cid": c["id"], "state": st, "finished": c.get("finished")})
+                    "content": said})
+        self._say(evs, {"delegation": did, "cid": c["id"], "sid": sid, "state": st, "finished": c.get("finished")})
 
     def _talking(self) -> bool:
         return time.time() - self.last_user < USER_HOLD_S
@@ -1662,7 +1709,7 @@ class Call:
                      ms_card_to_result=int((time.time() - fin) * 1000), **({"held_ms": held_ms} if held_ms else {}))
         with self.say_lock:  # (together: nothing between a result's detail and its commentary)
             if result is not None and result.get("cid") is not None:
-                self.said.add(result["cid"])
+                self.said.add((result.get("sid") or self.sid, result["cid"]))
             if any(e["type"] == "session.commentary.append" for e in evs):
                 self.said_at = time.time()
             for ev in evs:
@@ -1693,6 +1740,7 @@ class Call:
             try:
                 self._release()
                 self._snapshot()
+                self._switch_tick()
             except Exception as e:  # noqa: BLE001 - the clock goes on (it also ends an expired call)
                 self.log("tick_error", error=f"{type(e).__name__}: {e}"[:300])
             if n % 100 == 0:  # every 25 s a ping keeps the sideband honest
@@ -1702,6 +1750,272 @@ class Call:
                         ws.ping()
                     except OSError:
                         pass
+
+    # ------------------------------------------------------------------ switching the bound session (§13)
+    def _carry_in(self, sess: dict) -> None:
+        """A transfer's carry (Live.carry): the last call's latest turns go into this call's startup input, and with
+        its first request."""
+        c = getattr(self, "carry_in", None)
+        if not c or not c.get("text"):
+            return
+        sess["input"].insert(1, _msg("developer", (
+            f'This call continues one the user just had with the session "{c.get("from_name")}": they asked to be '
+            f'transferred to this session. The latest turns of that call follow (silent context: do not read them out; '
+            f'pick up where it left off, and speak of this session\'s work as yours):\n{c["text"]}')))
+        with self.lock:
+            self.carry, self.carry_from = c["text"][-switch.CARRY_CHARS:], c.get("from_name") or ""
+        self.log("carry_in", from_sid=c.get("from"), chars=len(c["text"]))
+
+    def _switch_say(self, did: str | None, text: str) -> None:
+        self.vn = getattr(self, "vn", 0) + 1
+        self._say([{"type": "session.commentary.append", "event_id": f"switch_{self.vn}", "delegation_id": did,
+                    "content": text}])
+        self.said_at = time.time()
+
+    def _switch_asked(self, did: str, d: dict, mode: str, said: str) -> bool:
+        """"切到 X" / "转接到 X": the voice asks once (or which, or says there is none). False: no switch after all (a
+        long "name" that is no session's: the words are a task)."""
+        try:
+            cands = switch.candidates(self.desk)
+        except Exception as e:  # noqa: BLE001 - nothing to match: told as none
+            self.log("switch_failed", error=f"{type(e).__name__}: {e}"[:300])
+            cands = []
+        found = switch.match(said, cands)
+        if not found and len(switch.norm(said)) > 16:
+            return False
+        with self.lock:
+            d.update(done=True, how="switch", text=said)
+        self.log("switch_asked", delegation=did, mode=mode, said=said,
+                 found=[[round(sc, 2), c["sid"]] for sc, c in found[:3]])
+        if not found:
+            some = ", ".join(switch.describe(c) for c in cands[:6]) or "none"
+            self._switch_say(did, f'Orbit found no session named like "{said}". Tell the user in a few words, and name '
+                                  f'a few sessions it has: {some}.')
+            return True
+        top = found[0]
+        if top[1]["sid"] == self.sid and mode == switch.HOT:
+            self._switch_say(did, f"The user asked to switch to {switch.describe(top[1])}: it is your backend already. "
+                                  "Tell them in a few words.")
+            return True
+        close = [c for sc, c in found if top[0] - sc < switch.CLOSE and c["sid"] != self.sid]
+        with self.lock:
+            self.pending_switch = {"mode": mode, "cand": top[1], "asked": time.time(), "seq": self.seq, "did": did,
+                                   **({"choices": close} if len(close) > 1 else {})}
+        if len(close) > 1:
+            self._switch_say(did, "The user wants another session; it could be " + " or ".join(
+                switch.describe(c) for c in close[:3]) + ". Ask them which, in a few words. Orbit hears the answer "
+                "itself: do not delegate it.")
+        else:
+            verb = "transfer the call to" if mode == switch.COLD else "switch to"
+            self._switch_say(did, f"Ask the user in a few words to confirm: {verb} the session {switch.describe(top[1])}? "
+                                  "Orbit hears their yes or no itself: do not delegate it, and do not say it is done.")
+        return True
+
+    def _switch_answer(self, did: str | None, d: dict | None, yes: bool, words: str) -> None:
+        """Their yes or no to "switch to X?" (a delegation of it, or their turn in the transcript)."""
+        with self.lock:
+            p, self.pending_switch = self.pending_switch, None
+            if d is not None:
+                d.update(done=True, how="switch_answer", text=words)
+        self.log("switch_answer", delegation=did, yes=yes, words=words, pending=bool(p))
+        if p is None:  # (answered already: this is its echo as a delegation)
+            if did:
+                self._send({"type": "session.thinking.append", "event_id": f"swdone_{did}", "delegation_id": did,
+                            "content": "Orbit already acted on that answer."})
+            return
+        if not yes:
+            self._switch_say(did or p["did"], f'The user said no: your backend stays "{self.name}". Acknowledge in a few words.')
+            return
+        self._switch_go(p["cand"], p["mode"], did or p["did"])
+
+    def _switch_choice(self, did: str, d: dict, words: str) -> bool:
+        with self.lock:
+            p = self.pending_switch
+        found = switch.match(words, (p or {}).get("choices") or [])
+        if not found:
+            return False
+        with self.lock:
+            self.pending_switch = None
+            d.update(done=True, how="switch_answer", text=words)
+        self.log("switch_answer", delegation=did, chose=found[0][1]["sid"], words=words)
+        self._switch_go(found[0][1], p["mode"], did)
+        return True
+
+    def _switch_tick(self) -> None:
+        """The answer to "switch to X?" from the transcript: the user's turn after the question, once they paused
+        (and a moment more, for a delegation of it to come first); nothing for CONFIRM_S: the question is dropped."""
+        with self.lock:
+            p = self.pending_switch
+            if p is None or self.ended:
+                return
+            if time.time() - p["asked"] > switch.CONFIRM_S:
+                self.pending_switch = None
+                drop = True
+            else:
+                drop = False
+                said = [f for f in self.frags if f["who"] == "user" and f["seq"] > p["seq"]]
+                if not said or time.time() - self.last_user < self.cfg["live_turn_pause"] + 1.0:
+                    return
+                words = "".join(f["text"] for f in ordered(said))
+        if drop:
+            self.log("switch_dropped", reason="no answer")
+            return
+        def taken() -> None:  # (the answer is no request: the next one does not start with it)
+            with self.lock:
+                self.used.update(f["key"] for f in said)
+                self.cut_ms = max([self.cut_ms] + [f["end"] for f in said])
+        if p.get("choices"):
+            found = switch.match(words, p["choices"])
+            if found:
+                taken()
+                with self.lock:
+                    self.pending_switch = None
+                self.log("switch_answer", chose=found[0][1]["sid"], words=words, by="transcript")
+                return self._switch_go(found[0][1], p["mode"], p["did"])
+        yn = switch.yes_no(words)
+        if yn is None:  # (something else: the question is dropped; the voice takes their words as ever)
+            with self.lock:
+                self.pending_switch = None
+            self.log("switch_dropped", reason="other words", words=words)
+            return
+        taken()
+        self._switch_answer(None, None, yn, words)
+
+    def too_much(self) -> str:
+        """Why a switch now is a transfer instead (appends pile up and the old rules are only overruled), or ""."""
+        if self.switches >= switch.HOT_MAX - 1:
+            return f"this would be switch number {self.switches + 1} in this call"
+        if self.instr_tokens > switch.INSTR_MAX:
+            return "the instructions appended in this call are long"
+        if (self.usage.get("context_ratio") or 0) >= switch.RATIO_MAX:
+            return "this call's context is filling up"
+        return ""
+
+    def switch_to(self, sid: str, mode: str = switch.HOT, did: str | None = None) -> dict:
+        """POST /api/live/switch: no question asked."""
+        cands = {c["sid"]: c for c in switch.candidates(self.desk)}
+        c = cands.get(sid)
+        if c is None:
+            raise KeyError(sid)
+        return self._switch_go(c, mode, did)
+
+    def _switch_go(self, cand: dict, mode: str, did: str | None) -> dict:
+        why = ""
+        if mode == switch.HOT:
+            why = self.too_much()
+            if why:
+                mode = switch.COLD
+        if mode == switch.COLD and self.transport == "watch":  # (the watch's audio relay is tied to one call)
+            mode, why = switch.HOT, ""
+        try:
+            t = Target(self.desk, cand["sid"])
+            info = t.info()
+        except (KeyError, RuntimeError, OSError) as e:
+            self.log("switch_failed", sid=cand["sid"], error=f"{type(e).__name__}: {e}"[:300])
+            self._switch_say(did, f"Orbit could not reach the session {switch.describe(cand)}. Tell the user in a few words.")
+            return {"switched": False, "error": str(e)}
+        if mode == switch.COLD:
+            return self._transfer(cand, t, info, did, why)
+        return self._hot_switch(cand, t, info, did)
+
+    def _hot_switch(self, cand: dict, t: "Target", info: dict, did: str | None) -> dict:
+        """The call goes on with another session: the old part's note card, the new session's cards and voice, and
+        appended: a handover, its own instructions (replacing the earlier), its state and recent work (silent)."""
+        from orbit.services.live import agentvoice
+        v = t.voice()
+        old_name = self._bound_name()
+        with self.lock:
+            old_t, old_seq = self.target, self.seg_seq
+            carry = switch.carry_turns(turns(self.frags), switch.CARRY_CHARS)
+            self.names[old_t.sid] = old_name
+            self.sid, self.target, self.name = cand["sid"], t, info.get("name") or cand["name"]
+            self.names[self.sid] = self.name
+            self.cache, self.seeded = {}, False
+            self.snap_big = self.snap_step = None
+            self.snap_due, self.snap_at = time.time() + COALESCE_S, 0.0
+            self.mirrored = (0, -1, False)
+            self.switches += 1
+            self.switch_done_at = time.time()
+            self.carry, self.carry_from = carry, old_name
+            self.seg_seq = self.seq
+            new_seq = self.seq
+            self.vn = getattr(self, "vn", 0) + 1
+            n = self.vn
+        self.cfg["_voice_remind"] = v.get("remind") or ""
+        self.cfg["live_ack"] = bool(v["ack"]) if v.get("ack") is not None else config.current(self.desk.settings)["live_ack"]
+        threading.Thread(target=self._segment_done, args=(old_t, old_seq, new_seq, self.name), daemon=True).start()
+        hand = [{"type": "session.instructions.append", "event_id": f"swh_{n}_{k}", "delegation_id": None, "content": x}
+                for k, x in enumerate(agentvoice.chunks(switch.handover(old_name, info, cand.get("machine") or "")))]
+        own = agentvoice.instruct_events(n, v.get("instructions") or "")
+        ctx_text = " ".join(x["content"][0]["text"] for x in startup_input(self.desk, t, history=self.cfg["live_context"]))
+        ctx_text, _ = cut_tokens(ctx_text, 1500)
+        ctx = [{"type": "session.thinking.append", "event_id": f"swc_{n}_{k}", "delegation_id": None,
+                "content": (f'Your new backend, the session "{self.name}": its state and recent work (silent context, '
+                            f'do not read it out): ' if k == 0 else "(continued) ") + x}
+               for k, x in enumerate(agentvoice.chunks(ctx_text, APPEND_TOKENS - 40))]
+        for ev in hand + own + ctx:
+            self._send(ev)
+        with self.lock:
+            self.instr_tokens += sum(est_tokens(e["content"]) for e in hand + own)
+        self._switch_say(did, f"Done: your backend is now the session {switch.describe(cand)}. Tell the user in a few "
+                              "words, then carry on with what you were talking about.")
+        self.log("switched", mode="hot", sid=self.sid, name=self.name, from_sid=old_t.sid, switches=self.switches,
+                 instr_tokens=self.instr_tokens, appends=len(hand + own + ctx),
+                 tokens=sum(est_tokens(e["content"]) for e in hand + own + ctx))
+        self._tell("state", state=self.state(transcript=False))
+        return {"switched": True, "mode": "hot", "sid": self.sid, "name": self.name}
+
+    def _bound_name(self) -> str:
+        if self.name:
+            return self.name
+        try:
+            return self.target.info().get("name") or ""
+        except (KeyError, RuntimeError, OSError):
+            return ""
+
+    def _segment_done(self, old_t: "Target", from_seq: int, upto_seq: int, to_name: str) -> None:
+        """The old session's part of the call: its note card; its mirror told it ended (another machine's)."""
+        try:
+            self._note(old_t, from_seq, upto_seq, switched_to=to_name)
+        except Exception as e:  # noqa: BLE001 - the call goes on
+            self.log("note_failed", error=f"{type(e).__name__}: {e}"[:300])
+        if old_t.remote is not None:
+            with self.lock:
+                ts = transcript_turns([f for f in self.frags if f["seq"] <= upto_seq], True, False)
+            try:
+                old_t._call("POST", "/voice", {"op": "mirror", "call": self.id, "started": self.t0, "from": 0,
+                                                "turns": ts, "ended": True})
+            except Exception as e:  # noqa: BLE001 - its mirror just goes stale
+                self.log("mirror_failed", error=f"{type(e).__name__}: {e}"[:200])
+
+    def _transfer(self, cand: dict, t: "Target", info: dict, did: str | None, why: str = "") -> dict:
+        """A new call with the other session: the voice says so; the call ends with `transfer` in its last state, and
+        the page that held it starts the next at once (Live.carries: the latest turns go with it)."""
+        name = info.get("name") or cand["name"]
+        say = (f"Tell the user in a few words that you are transferring them to the session {switch.describe(cand)} "
+               "now: a new call starts by itself in a moment.")
+        if why:
+            say = f"Orbit makes this switch a new call ({why}). " + say
+        self._switch_say(did, say)
+        old_name = self._bound_name()
+        with self.lock:
+            text = switch.carry_turns(turns(self.frags), switch.CARRY_TOKENS * 3)
+        token = self.live.carry_put({"from": self.sid, "from_name": old_name, "to": cand["sid"], "text": text})
+        with self.lock:
+            self.transfer = {"sid": cand["sid"], "name": name, "carry": token}
+        self.log("switched", mode="cold", sid=cand["sid"], name=name, from_sid=self.sid, why=why, carry_chars=len(text))
+        self._later(0, self._transfer_after_bye)
+        return {"switched": True, "mode": "cold", "sid": cand["sid"], "name": name, "carry": token}
+
+    def _transfer_after_bye(self) -> None:
+        start = time.time()
+        while not self.ended and time.time() - start < HANG_UP_WAIT_S:
+            if time.time() - start > 1.5 and time.time() - self.last_voice > 1.0:
+                break
+            time.sleep(0.2)
+        if not self.ended:
+            self.reason = "transfer"
+            self.hang_up()
 
     # ------------------------------------------------------------------ hang-up
     def hang_up(self) -> dict:
@@ -1745,11 +2059,18 @@ class Call:
             self.log("audio", up_bytes=self.up_bytes, down_bytes=self.down_bytes, quiet_chunks=self.quiet_chunks)
         self._to_sinks(None)  # (the watch's down stream ends)
 
-    def _note(self) -> dict | None:
-        """The call as a note card (no model call): its transcript by turn, the requests it made."""
+    def _note(self, target: "Target | None" = None, from_seq: int | None = None, upto_seq: int | None = None,
+              switched_to: str = "") -> dict | None:
+        """The call as a note card (no model call): its transcript by turn, the requests it made. After a switch, one
+        per bound session: its part of the call (fragments after from_seq, up to upto_seq), its requests, in it."""
         with self.lock:
-            ts = turns(self.frags)
-            reqs = [(k, self.dels[k]) for k in self.order if self.dels[k].get("cid") is not None]
+            target = target or self.target
+            lo = self.seg_seq if from_seq is None else from_seq
+            hi = upto_seq if upto_seq is not None else float("inf")
+            sid = target.sid
+            ts = turns([f for f in self.frags if lo < f["seq"] <= hi])
+            reqs = [(k, self.dels[k]) for k in self.order
+                    if self.dels[k].get("cid") is not None and self.dels[k].get("sid", sid) == sid]
         if not ts and not reqs:
             return None
         mins = max(1, round((time.time() - self.t0) / 60))
@@ -1768,8 +2089,14 @@ class Call:
         why = {"close_requested": "", "expired": " It ended: the voice session's time ran out.",
                "remote_hangup": " It ended: the page's connection closed.", "connection_lost": " It ended: the connection was lost.",
                "content": " It ended: a safety filter stopped it."}.get(self.reason, f" It ended ({self.reason})." if self.reason else "")
+        if switched_to:
+            why = f' The call went on with the session "{switched_to}".'
+        elif self.switches and self.reason != "transfer":
+            why = " (This session was switched to during the call.)" + why
+        if self.reason == "transfer" and self.transfer:
+            why = f' It ended to go on in a new call with the session "{self.transfer.get("name", "")}".'
         body = "\n\n".join(lines) + f"\n\n{tail}{why}"
-        return self.target.note(f"Voice call · {when} · {mins} min", body,
+        return target.note(f"Voice call · {when} · {mins} min" + (f" · → {switched_to}" if switched_to else ""), body,
                                 {"label": "Voice", "data": {"live": self.live_id, "call": self.id}})
 
 
@@ -1787,6 +2114,31 @@ class Live:
         # Call._mirror): sid → {call, started, turns, ended}. Memory only; the latest call of each session.
         self.mirrors: dict = {}
         self.pending: dict = {}  # voice ops sent out to the machine holding the call: id → (event, its answer)
+        self.carries: dict = {}  # a transfer's carry, until the next call takes it: token → {from, from_name, to, text, at}
+
+    def carry_put(self, c: dict) -> str:
+        token = uuid.uuid4().hex[:16]
+        with self.lock:
+            now = time.time()
+            for k in [k for k, v in self.carries.items() if now - v["at"] > switch.CARRY_TTL_S]:
+                self.carries.pop(k)
+            self.carries[token] = {**c, "at": now}
+        return token
+
+    def carry_take(self, token: str, sid: str) -> dict | None:
+        with self.lock:
+            c = self.carries.pop(token, None) if token else None
+        if c is None or c.get("to") != sid or time.time() - c["at"] > switch.CARRY_TTL_S:
+            return None
+        return c
+
+    def switch(self, sid: str, mode: str = switch.HOT) -> dict:
+        c = self.call
+        if c is None or c.ended:
+            raise KeyError("call")
+        if mode not in (switch.HOT, switch.COLD):
+            raise ValueError("mode: hot or cold")
+        return c.switch_to(sid, mode)
 
     def mirror(self, sid: str, b: dict) -> dict:
         with self.lock:
@@ -1821,7 +2173,7 @@ class Live:
     def model(self) -> str:
         return config.current(self.desk.settings)["live_model"]
 
-    def start(self, sid: str, sdp: str) -> dict:
+    def start(self, sid: str, sdp: str, carry: str = "") -> dict:
         if not isinstance(sdp, str) or not sdp.strip():
             raise ValueError("an SDP offer is needed")
         Target(self.desk, sid)  # (KeyError: no such session, here or on a machine this server reaches)
@@ -1831,6 +2183,7 @@ class Live:
             if self.call is not None and not self.call.ended:
                 raise Busy(self.call)
             new = self.call = Call(self, sid, self.model())
+        new.carry_in = self.carry_take(carry, sid) if carry else None  # (a transfer: the last call's latest turns)
         return new.create(sdp)
 
     def start_watch(self, sid: str) -> dict:

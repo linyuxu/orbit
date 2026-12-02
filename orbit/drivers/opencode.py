@@ -18,8 +18,9 @@ idle, `session.idle`): an error (`session.error`, the assistant message's) makes
 
 Permissions: OpenCode asks (`permission.asked`) only what its config says to ask (by default little: a path outside
 the project, the same call over and over). bypassPermissions answers every ask "once", acceptEdits the `edit` ones;
-any other ask, and every question (`question.asked`), waits for the user in OpenCode's own TUI: the session's
-terminal (⌘T) is `opencode attach` on this server and session, and the session's attention mark says what it asks
+any other ask, and every question (`question.asked`), is asked on the request's card (ProcessDriver.ask) and waits in
+OpenCode's own TUI too, answered either place: the session's terminal (⌘T) is `opencode attach` on this server and
+session; the session's attention mark says what it asks
 until it is answered there.
 
 Hand-off (builddoc/harness-server.md): the server runs in the Harness Server like any agent; its address, password
@@ -116,6 +117,8 @@ class HTTPFail(RuntimeError):
         self.code = code
 
 
+OPENCODE_ASK_S = 12 * 3600.0  # an ask waits this long on the card (OpenCode itself waits until it is answered)
+
 class OpenCodeDriver(ProcessDriver):
     harness = "opencode"
     label = "OpenCode"
@@ -134,7 +137,7 @@ class OpenCodeDriver(ProcessDriver):
         self._open = False  # subscribed and the session open: requests go out
         self._queued: str | None = None  # a request sent before that
         self._connected = threading.Event()  # this process's event stream is open
-        self._asks: dict[str, str] = {}  # permission asks and questions waiting for the user → what they ask
+        self._ask_ids: dict[str, str] = {}  # OpenCode's permission / question id → the ask on the card (ProcessDriver.ask)
         self._turn_reset()
 
     def _turn_reset(self) -> None:
@@ -476,11 +479,11 @@ class OpenCodeDriver(ProcessDriver):
         elif t == "permission.asked":
             self._permission(p)
         elif t == "question.asked":
-            q = next((x for x in p.get("questions") or [] if isinstance(x, dict)), {})
-            self._ask(str(p.get("id") or ""), f"OpenCode asks: {q.get('question') or q.get('header') or 'a question'}")
+            self._question(p)
         elif t in ("permission.replied", "question.replied", "question.rejected"):
-            if self._asks.pop(str(p.get("requestID") or ""), None) is not None:
-                self._attention()
+            aid = self._ask_ids.pop(str(p.get("requestID") or ""), None)
+            if aid:
+                self.ask_settled(aid)  # (answered in OpenCode's own TUI, or by Orbit: the card says so either way)
         elif t == "session.compacted" and mine:
             self.emit(DriverEvent("compaction", {}))
         elif t == "todo.updated" and mine and self.busy:
@@ -583,9 +586,10 @@ class OpenCodeDriver(ProcessDriver):
             return
         if not (self.busy and self._sent) or not (self._busy_seen or self._error or self._aborted):
             return  # (an idle from before this request)
-        if self._asks:
-            self._asks.clear()
-            self.emit(DriverEvent("attention", {"detail": ""}))
+        if self._ask_ids:  # (the turn is over: what it asked is moot)
+            for aid in list(self._ask_ids.values()):
+                self.ask_settled(aid, "gone")
+            self._ask_ids.clear()
         if self.stopping or self._aborted:
             for pid in sorted(self._started - self._ended):  # steps the stop cut short: not done, whatever OpenCode says
                 self._ended.add(pid)
@@ -598,30 +602,60 @@ class OpenCodeDriver(ProcessDriver):
 
     # ------------------------------------------------------------------ asks
     def _permission(self, p: dict) -> None:
+        """OpenCode asks a permission: what the mode allows is answered at once ("once"); anything else is asked on the
+        request's card (it also waits in OpenCode's own TUI, ⌘T; answered either place)."""
         rid, perm = str(p.get("id") or ""), str(p.get("permission") or "")
-        if not rid or rid in self._asks:
+        if not rid or rid in self._ask_ids:
             return
         if self.mode == "bypassPermissions" or (self.mode == "acceptEdits" and perm == "edit"):
             self._later(self._reply, rid)
             return
-        pats = ", ".join(str(x) for x in p.get("patterns") or [] if x)
-        self._ask(rid, f"OpenCode asks permission: {perm}" + (f" {pats}" if pats else ""))
+        pats = "\n".join(str(x) for x in p.get("patterns") or [] if x)
+        self._ask_ids[rid] = self.ask(
+            {"kind": "edit" if perm == "edit" else "permission", "title": f"Allow {perm}?", "detail": pats,
+             "options": [{"id": "once", "label": "Allow once"}, {"id": "always", "label": "Always allow"},
+                         {"id": "reject", "label": "Deny"}], "default": "", "text": False},
+            lambda a: self._reply(rid, a.get("option") if a.get("option") in ("once", "always", "reject") else "reject"),
+            lambda: None, timeout=OPENCODE_ASK_S)
 
-    def _reply(self, rid: str) -> None:
+    def _question(self, p: dict) -> None:
+        """OpenCode's question tool: each question asked in turn on the card (its options, or a typed answer); the
+        answers go back together."""
+        rid = str(p.get("id") or "")
+        qs = [q for q in p.get("questions") or [] if isinstance(q, dict)]
+        if not rid or rid in self._ask_ids or not qs:
+            return
+        self._ask_ids[rid] = ""
+        self._next_question(rid, qs, [])
+
+    def _next_question(self, rid: str, qs: list[dict], got: list[list[str]]) -> None:
+        if rid not in self._ask_ids:  # (answered in the TUI meanwhile)
+            return
+        if not qs:
+            self._ask_ids.pop(rid, None)
+            try:
+                self._call("POST", f"/question/{rid}/reply", {"answers": got})
+            except (RuntimeError, OSError) as e:
+                self.stderr_tail.append(f"OpenCode: answering a question: {e}")
+            return
+        q, rest = qs[0], qs[1:]
+        opts = [{"id": str(k), "label": str(o.get("label") or "")} for k, o in enumerate(q.get("options") or []) if isinstance(o, dict)]
+
+        def answered(a: dict) -> None:
+            val = str(a["text"]) if a.get("text") is not None else next((o["label"] for o in opts if o["id"] == a.get("option")), "")
+            self._next_question(rid, rest, got + [[val] if val else []])
+        self._ask_ids[rid] = self.ask(
+            {"kind": "question", "title": str(q.get("question") or q.get("header") or "OpenCode asks"),
+             "detail": "\n".join(f'{o.get("label")}: {o.get("description")}' for o in q.get("options") or []
+                                 if isinstance(o, dict) and o.get("description")),
+             "options": opts, "default": "", "text": q.get("custom", True) is not False},
+            answered, lambda: None, timeout=OPENCODE_ASK_S)
+
+    def _reply(self, rid: str, reply: str = "once") -> None:
         try:
-            self._call("POST", f"/permission/{rid}/reply", {"reply": "once"})
+            self._call("POST", f"/permission/{rid}/reply", {"reply": reply})
         except (RuntimeError, OSError) as e:
             self.stderr_tail.append(f"OpenCode: answering a permission: {e}")
-
-    def _ask(self, rid: str, detail: str) -> None:
-        if rid:
-            self._asks[rid] = detail
-            self._attention()
-
-    def _attention(self) -> None:
-        last = list(self._asks.values())[-1] if self._asks else ""
-        more = f" (+{len(self._asks) - 1} more)" if len(self._asks) > 1 else ""
-        self.emit(DriverEvent("attention", {"detail": (last[:180] + more) if last else ""}))
 
     # ------------------------------------------------------------------ a restart of the server (hand-off)
     def can_hand_off(self) -> bool:
@@ -636,7 +670,7 @@ class OpenCodeDriver(ProcessDriver):
                 "turn_msg": self._turn_msg, "roles": dict(self._roles), "kinds": dict(self._kinds),
                 "said": sorted(self._said), "started": sorted(self._started), "ended": sorted(self._ended),
                 "thinking": sorted(self._thinking), "subs": dict(self._subs),
-                "tasks": sorted(self._task_steps), "asks": dict(self._asks)}
+                "tasks": sorted(self._task_steps)}
 
     def restore(self, cp: dict[str, Any]) -> None:
         super().restore(cp)
@@ -653,7 +687,7 @@ class OpenCodeDriver(ProcessDriver):
         self._ended, self._thinking = {str(x) for x in cp.get("ended") or []}, {str(x) for x in cp.get("thinking") or []}
         self._subs = {str(k): str(v) for k, v in (cp.get("subs") or {}).items()}
         self._task_steps = {str(x) for x in cp.get("tasks") or []}
-        self._asks = {str(k): str(v) for k, v in (cp.get("asks") or {}).items()}
+        self._ask_ids = {}  # (what it asked is asked again: catching up reads GET /permission)
         self._open = bool(self.base and self.conv)
 
     def attach(self, proc, checkpoint: dict[str, Any], busy: bool) -> None:

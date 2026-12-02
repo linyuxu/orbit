@@ -350,3 +350,14 @@ li > .abox { margin-left:-4px; }
 .textLayer mark.ahl { color:transparent; background:rgba(214, 160, 0, .28); box-shadow:none; border-radius:2px; cursor:pointer; }
 .afpop.apdf .athread { max-height:50vh; overflow:auto; margin-top:6px; }
 .afpop.inpdf { position:absolute; z-index:5; }  /* (in a PDF's pages: it scrolls with them) */
+
+/* The agent asks the user (cards.js asksHtml): what waits, its choices; what was answered, a line */
+.needs { margin:8px 0; padding:10px 12px; border:1px solid var(--run); border-radius:var(--r-s); background:var(--surface); }
+.needs .nh { display:flex; align-items:center; gap:6px; color:var(--ink); }
+.needs .nd { margin:6px 0 0; padding:6px 8px; font:calc(12px * var(--ui-k))/1.45 var(--mono); background:var(--bg); border-radius:var(--r-s); white-space:pre-wrap; max-height:180px; overflow:auto; }
+.needs .no { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center; }
+.needs .no kbd { margin-right:5px; }
+.needs .ask-text { flex:1; min-width:180px; padding:4px 8px; border:1px solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--ink); font:inherit; }
+.needs .nt { margin-top:6px; font-size:calc(11px * var(--ui-k)); color:var(--ink-3); }
+.asked { display:flex; align-items:center; gap:6px; margin:4px 0; font-size:calc(12px * var(--ui-k)); color:var(--ink-3); }
+.asked b { color:var(--ink-2); font-weight:calc(500 + var(--wd)); }

@@ -299,6 +299,8 @@ $("#cards").addEventListener("click", e => {
   const lr = t.closest("[data-linkreq]");
   if (lr) { copyText(`orbit://session/${s.id}#${lr.dataset.linkreq}`); return; }
   if (t.closest("[data-stop]")) { sessionAction(s.id, "stop"); return; }
+  const ao = t.closest("[data-askopt]");  // an answer to what the agent asks (cards.js asksHtml)
+  if (ao) { answerAsk(s.id, ao.dataset.ask, { option: ao.dataset.askopt }); return; }
   const card = attr => { const b = t.closest(`[${attr}]`); return b && (S.cards.get(s.id) || []).find(c => c.id == b.getAttribute(attr)); };
   const ec = card("data-editreq");
   if (ec) { startEdit(s.id, ec); return; }

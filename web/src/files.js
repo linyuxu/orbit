@@ -425,6 +425,14 @@ function moveFileTab(path, from, to) {
   toast(`Moved to ${groupPath(to)}`);
 }
 const moveTabItems = (path, from) => groupMenuItems(gid => moveFileTab(path, from, gid), { current: from });
+/* An .html file as the page it is (its tab is its source): beside, sandboxed as an agent's page (orbit-agent show),
+   where Ask Anywhere works on its text (asides.js: its notes are found by this path). */
+async function showAsPage(path) {
+  try {
+    const r = await api("POST", "/api/show", { path, title: basename(path), quiet: true });
+    openSide({ kind: "web", url: r.url, title: r.title });
+  } catch (e) { toast("Show as page: " + e.message); }
+}
 function fileMenu(path, where) {
   const t = fileTabs().find(x => x.path === path);
   const root = ctxRoot();
@@ -432,6 +440,7 @@ function fileMenu(path, where) {
     { label: "Open", run: () => openFile(path, { pinned: true }) },
     t ? { label: t.pinned ? "Pinned" : "Pin", disabled: t.pinned, run: () => pinFile(path) } : null,
     EMBED ? null : { label: "Open in side tab", run: () => openSide({ kind: "file", path }) },
+    !EMBED && /\.html?$/i.test(path) ? { label: "Show as page", run: () => showAsPage(path) } : null,
     cur() || EMBED ? { label: "Ask about this file", run: () => askAboutFile(path) } : null,
     { label: "Reload from disk", run: async () => {
       const ed = EDITORS.get(path);

@@ -25,12 +25,11 @@ running when the turn completes, becomes a background step (`tool_end` with back
 Orbit shows it as a subagent's (the agent bar, the session's `bg_commands`); its output's end is kept from the deltas
 (bg_tail); its item's completion, maybe a turn later, is `bg_done`.
 
-Approvals: Orbit has no approval UI for Codex, so a server request is answered at once by mode (never left waiting):
-acceptEdits, plan and bypassPermissions run with `approvalPolicy: never` (as exec did), so they are rarely asked;
-default keeps the user's own config, which may ask. Commands (and network) are accepted only in bypassPermissions,
-file changes in acceptEdits and bypassPermissions, extra permissions are granted only in bypassPermissions;
-everything else is declined (a refused step fails, as in exec). Questions for the user get no answers, MCP
-elicitations are declined, client-side tool calls fail.
+Approvals: acceptEdits, plan and bypassPermissions run with `approvalPolicy: never` (as exec did), so they are rarely
+asked; default keeps the user's own config, which may ask. What the mode allows is answered at once (commands, network
+and extra permissions in bypassPermissions; file changes in acceptEdits too); anything else, and the agent's questions
+(request_user_input), is asked of the user on the request's card (ProcessDriver.ask), and what gets no answer in time
+gets the old answer (declined; no answers). MCP elicitations are declined, client-side tool calls fail.
 
 **Exec** (`ORBIT_CODEX_EXEC=1`, or when `codex app-server` fails at once: exits before it answers `initialize`, or
 does not know `thread/start`): `codex exec --json [resume <thread> | fork <thread>] -` per request; the first reports
@@ -761,25 +760,55 @@ class CodexDriver(ProcessDriver):
                 self._send_line(self._rpc("turn/interrupt", {"threadId": self._thread, "turnId": turn}))
 
     def _answer(self, msg: dict) -> None:
-        """A server request (an approval, a question): answered at once, by mode (see the module's docstring)."""
+        """A server request (an approval, a question). What the mode allows is answered at once (bypassPermissions:
+        commands, network, extra permissions; acceptEdits too: file changes); anything else is asked of the user on
+        the request's card (ask), and a question with no answer in time gets what Orbit answered before it could ask
+        (a decline, no answers). MCP elicitations are declined; client-side tool calls fail."""
         method, p = msg.get("method"), msg.get("params") or {}
         mode = self.mode
         bypass, edits = mode == "bypassPermissions", mode in ("acceptEdits", "bypassPermissions")
-        result: dict[str, Any] | None
+        rid = msg["id"]
+        send = lambda result: self._send_line(json.dumps({"id": rid, "result": result}))
+        allow = [{"id": "accept", "label": "Allow once"}, {"id": "acceptForSession", "label": "Allow for this session"},
+                 {"id": "decline", "label": "Deny"}]
         if method == "item/commandExecution/requestApproval":
-            result = {"decision": "accept" if bypass else "decline"}
-        elif method == "item/fileChange/requestApproval":
-            result = {"decision": "accept" if edits else "decline"}
-        elif method == "execCommandApproval":  # (the older protocol's)
+            if bypass:
+                return send({"decision": "accept"})
+            cmd = str(p.get("command") or "").strip()
+            detail = "\n".join(x for x in (cmd and f"$ {cmd}", p.get("cwd") and f"in {p['cwd']}", p.get("reason") or "") if x)
+            self.ask({"kind": "command", "title": "Run this command?", "detail": detail, "options": allow,
+                      "default": "decline", "text": False},
+                     lambda a: send({"decision": a.get("option") if a.get("option") in ("accept", "acceptForSession", "decline", "cancel") else "decline"}),
+                     lambda: send({"decision": "decline"}))
+            return
+        if method == "item/fileChange/requestApproval":
+            if edits:
+                return send({"decision": "accept"})
+            detail = "\n".join(x for x in (p.get("reason") or "", p.get("grantRoot") and f"Writes under {p['grantRoot']}") if x)
+            self.ask({"kind": "edit", "title": "Apply these file changes?", "detail": detail, "options": allow,
+                      "default": "decline", "text": False},
+                     lambda a: send({"decision": a.get("option") if a.get("option") in ("accept", "acceptForSession", "decline", "cancel") else "decline"}),
+                     lambda: send({"decision": "decline"}))
+            return
+        if method == "item/permissions/requestApproval":
+            want = p.get("permissions") if isinstance(p.get("permissions"), dict) else {}
+            granted = {k: want[k] for k in ("network", "fileSystem") if k in want}
+            if bypass:
+                return send({"permissions": granted, "scope": "turn"})
+            self.ask({"kind": "permission", "title": "Grant these permissions for this turn?",
+                      "detail": json.dumps(want, ensure_ascii=False)[:1500], "default": "deny", "text": False,
+                      "options": [{"id": "grant", "label": "Grant for this turn"}, {"id": "deny", "label": "Deny"}]},
+                     lambda a: send({"permissions": granted if a.get("option") == "grant" else {}, "scope": "turn"}),
+                     lambda: send({"permissions": {}, "scope": "turn"}))
+            return
+        if method == "item/tool/requestUserInput":
+            qs = [q for q in (p.get("questions") or []) if isinstance(q, dict) and q.get("id")]
+            self._ask_questions(qs, {}, send)
+            return
+        if method == "execCommandApproval":  # (the older protocol's: by mode, as before)
             result = {"decision": "approved" if bypass else {"denied": {"rejection": "Orbit runs this session without approvals"}}}
         elif method == "applyPatchApproval":
             result = {"decision": "approved" if edits else {"denied": {"rejection": "Orbit runs this session without approvals"}}}
-        elif method == "item/permissions/requestApproval":
-            want = p.get("permissions") if isinstance(p.get("permissions"), dict) else {}
-            granted = {k: want[k] for k in ("network", "fileSystem") if k in want} if bypass else {}
-            result = {"permissions": granted, "scope": "turn"}
-        elif method == "item/tool/requestUserInput":
-            result = {"answers": {}}
         elif method == "mcpServer/elicitation/request":
             result = {"action": "decline", "content": None, "_meta": None}
         elif method == "item/tool/call":
@@ -787,10 +816,31 @@ class CodexDriver(ProcessDriver):
         else:
             result = None
         if result is not None:
-            line = json.dumps({"id": msg["id"], "result": result})
+            line = json.dumps({"id": rid, "result": result})
         else:
-            line = json.dumps({"id": msg["id"], "error": {"code": -32601, "message": f"Orbit does not handle {method}"}})
+            line = json.dumps({"id": rid, "error": {"code": -32601, "message": f"Orbit does not handle {method}"}})
         self._send_line(line)
+
+    def _ask_questions(self, qs: list[dict], got: dict, send) -> None:
+        """The agent's questions (request_user_input), asked one after another; the answers go back together. One left
+        unanswered in time: no answers (as before)."""
+        if not qs:
+            return send({"answers": got})
+        q, rest = qs[0], qs[1:]
+        opts = [{"id": str(k), "label": str(o.get("label") or "")} for k, o in enumerate(q.get("options") or []) if isinstance(o, dict)]
+        detail = "\n".join(f'{o.get("label")}: {o.get("description")}' for o in (q.get("options") or [])
+                           if isinstance(o, dict) and o.get("description"))
+
+        def answered(a: dict) -> None:
+            if a.get("text") is not None:
+                val = str(a["text"])
+            else:
+                val = next((o["label"] for o in opts if o["id"] == a.get("option")), "")
+            self._ask_questions(rest, {**got, q["id"]: {"answers": [val] if val else []}}, send)
+        self.ask({"kind": "question", "title": str(q.get("question") or q.get("header") or "The agent asks"),
+                  "detail": detail, "options": opts, "default": "", "text": bool(q.get("isOther") or not opts),
+                  "secret": bool(q.get("isSecret"))},
+                 answered, lambda: send({"answers": {}}))
 
     def _notification(self, m: str, p: dict) -> None:
         th = str(p.get("threadId") or "")

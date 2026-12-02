@@ -12,10 +12,10 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/i;
 // ------------------------------------------------------------------ widgets
 class ImageWidget extends WidgetType {
   constructor(url, alt, width, block) { super(); this.url = url; this.alt = alt; this.width = width; this.block = block; }
-  eq(o) { return o.url === this.url && o.width === this.width && o.alt === this.alt; }
+  eq(o) { return o.url === this.url && o.width === this.width && o.alt === this.alt && o.block === this.block; }
   toDOM() {
     const wrap = document.createElement("span");
-    wrap.className = "cm-lp-img";
+    wrap.className = "cm-lp-img" + (this.block ? " solo" : "");  // (alone on its line: as wide as the pane allows)
     if (!this.url) { wrap.classList.add("bad"); wrap.textContent = this.alt || "image not found"; return wrap; }
     const img = document.createElement("img");
     img.src = this.url; img.alt = this.alt || ""; img.loading = "lazy"; img.draggable = false;
@@ -125,11 +125,12 @@ const callFolds = new Map();  // title → open: a folded one opened here stays 
 class CalloutWidget extends WidgetType {
   constructor(type, fold, title, body, opts, status) {
     super(); this.type = type; this.fold = fold; this.title = title; this.body = body; this.opts = opts; this.status = status;
+    this.open = !!callFolds.get(title);  // (part of what it shows: opened or folded again, it is drawn anew)
   }
-  eq(o) { return o.type === this.type && o.fold === this.fold && o.title === this.title && o.body === this.body && o.status === this.status; }
+  eq(o) { return o.type === this.type && o.fold === this.fold && o.title === this.title && o.body === this.body && o.status === this.status && o.open === this.open; }
   toDOM(view) {
     const box = document.createElement("div"), st = this.status ? JSON.parse(this.status) : null;
-    const shut = this.fold === "-" && !callFolds.get(this.title);
+    const shut = this.fold === "-" && !this.open;
     box.className = `cm-lp-callout cm-lp-c-${this.type.toLowerCase()}${shut ? " shut" : ""}`;
     const inl = s => this.opts.inline ? this.opts.inline(s) : s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     const body = this.opts.render ? this.opts.render(this.body) : this.body.split("\n").map(inl).join("<br>");
@@ -312,7 +313,8 @@ function build(state, opts) {
           const alt0 = doc.sliceString(from + 2, (c.getChildren("LinkMark")[1] || { from: from + 2 }).from);
           const [alt, w] = alt0.split("|");
           const src = url ? doc.sliceString(url.from, url.to).replace(/^<|>$/g, "") : "";
-          const widget = new ImageWidget(src ? opts.resolve(src, false) : "", alt, /^\d+$/.test(w || "") ? +w : 0);
+          const il = lineOf(from), solo = doc.sliceString(il.from, il.to).trim() === doc.sliceString(from, to).trim();
+          const widget = new ImageWidget(src ? opts.resolve(src, false) : "", alt, /^\d+$/.test(w || "") ? +w : 0, solo);
           if (!near(from, to)) decos.push(Decoration.replace({ widget }).range(from, to));
           else decos.push(Decoration.widget({ widget, side: 1 }).range(to));
           code.push([from, to]);
@@ -360,7 +362,7 @@ function build(state, opts) {
         const target = m[2].replace(/\\\|/g, "|").split("|")[0].split("#")[0].trim();
         if (m[1]) {
           const parts = m[2].split("|"), w = parts[1] && /^\d+$/.test(parts[1].trim()) ? +parts[1].trim() : 0;
-          const widget = IMAGE_EXT.test(target) ? new ImageWidget(opts.resolve(target, true), target, w) : new EmbedWidget(target);
+          const widget = IMAGE_EXT.test(target) ? new ImageWidget(opts.resolve(target, true), target, w, l.text.trim() === m[0]) : new EmbedWidget(target);
           if (!near(a, b)) decos.push(Decoration.replace({ widget }).range(a, b));
           else decos.push(Decoration.widget({ widget, side: 1 }).range(b));
         } else {
@@ -453,6 +455,7 @@ const lpTheme = EditorView.theme({
   ".cm-lp-img img": { display: "block", maxWidth: "260px", maxHeight: "180px", width: "auto", height: "auto",
     borderRadius: "var(--r-s)", border: "1px solid var(--line)", cursor: "zoom-in" },
   ".cm-lp-img img[style*=width]": { maxWidth: "100%", maxHeight: "none" },
+  ".cm-lp-img.solo img": { maxWidth: "100%", maxHeight: "none" },  // (an image alone on its line scales with the pane)
   ".cm-lp-bullet": { color: "var(--ink-3)", display: "inline-block", minWidth: ".6em" },
   ".cm-lp-emoji": { fontFamily: "'Apple Color Emoji', 'Segoe UI Emoji', sans-serif" },
   ".cm-wikilink": { color: "var(--link)", cursor: "pointer", textDecoration: "underline dotted 1px", textUnderlineOffset: "3px" },

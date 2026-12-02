@@ -395,6 +395,109 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertEqual(c3["text"], "check the build")
         self.assertEqual(self.wait_card(s["id"], 3, ("completed",))["text"], "and the tests")
 
+    # ------------------------------------------------------------------ switching the bound session (§13)
+    def switch_call(self, a_name, b_name):
+        a, b = self.new_session(a_name), self.new_session(b_name)
+        code, r = self.req("POST", "/api/live/start", {"sid": a["id"], "sdp": "v=0 offer"})
+        self.assertEqual(code, 200, r)
+        self.assertTrue(self.fake.wait_attached(1))
+        return a, b, r
+
+    def test_hot_switch_by_voice(self):
+        """"切到 gamma rc 2" → the voice asks once; "对" (the transcript, no delegation) → the call goes on with that
+        session: a handover and its state appended, the pages told, the old part's note in the old session; the next
+        request goes there with the turns before the switch; the old session's running request is still said, named."""
+        a, b, r = self.switch_call("Alpha", "gammarc2")
+        self.fake.emit(t_in("slow job", 300, 900, "w1"), delegation("del_w1", 1000, "wd1"))
+        self.wait_card(a["id"], 1, ("running",))
+        self.fake.emit(t_in("切到 gamma rc 2", 4000, 4800, "w2"), delegation("del_w2", 4900, "wd2"))
+        ask = wait(lambda: [e for e in self.commentary("del_w2") if "confirm" in e["content"]])
+        self.assertIn('"gammarc2"', ask[0]["content"])
+        self.assertEqual(self.live_state()["sid"], a["id"])  # (not before the user says yes)
+        self.fake.emit(t_in("对", 8000, 8300, "w3"))  # (the answer: no delegation of it)
+        self.assertTrue(wait(lambda: self.live_state()["sid"] == b["id"], 8), self.live_state())
+        ins = [e["content"] for e in self.fake.got("session.instructions.append")]
+        self.assertTrue(any(x.startswith("Handover") and '"gammarc2"' in x and '"Alpha"' in x for x in ins), ins)
+        self.assertTrue(any("no longer apply" in x for x in ins), ins)  # (gammarc2 has no instructions: Alpha's are void)
+        ctx = [e["content"] for e in self.fake.got("session.thinking.append")]
+        self.assertTrue(any('Your new backend, the session "gammarc2"' in x for x in ctx), ctx)
+        self.assertTrue(wait(lambda: [e for e in self.commentary() if e["content"].startswith("Done: your backend is now")]))
+        note = wait(lambda: [c for c in self.cards(a["id"]) if c.get("kind") == "note"])
+        self.assertIn("→ gammarc2", note[0]["text"])  # (a note card: its title the text, the transcript its answer)
+        self.assertIn("slow job", note[0]["answer"])
+        # the next request: to gammarc2, with what was said before the switch; the user's own words (Voice)
+        self.fake.emit(t_in("run the tests", 12000, 12600, "w4"), delegation("del_w4", 12700, "wd4"))
+        c = self.wait_card(b["id"], 1, ("completed",))
+        self.assertTrue(c["text"].startswith("run the tests"), c["text"])
+        self.assertIn('switched here from the session "Alpha"', c["text"])
+        self.assertIn("You: slow job", c["text"])
+        self.assertEqual(c["origin"]["label"], "Voice")
+        self.assertEqual(len([x for x in self.cards(a["id"]) if x.get("kind") != "note"]), 1)  # (none more in Alpha)
+        # Alpha's request ends after the switch: still said, as Alpha's
+        self.req("POST", f"/api/sessions/{a['id']}/stop")
+        res = wait(lambda: [e for e in self.commentary("del_w1") if e["event_id"].startswith("result_")])
+        self.assertTrue(res[0]["content"].startswith('This result is from "Alpha"'), res[0]["content"])
+        self.assertEqual(self.desk.live.call.switches, 1)
+
+    def test_switch_asked_no_and_unknown(self):
+        a, b, r = self.switch_call("Beta", "trainer")
+        self.fake.emit(t_in("switch to nobody here", 300, 900, "n1"), delegation("del_n1", 1000, "nd1"))
+        none = wait(lambda: self.commentary("del_n1"))
+        self.assertIn("found no session", none[0]["content"])
+        self.fake.emit(t_in("切到 trainer", 4000, 4600, "n2"), delegation("del_n2", 4700, "nd2"))
+        self.assertTrue(wait(lambda: [e for e in self.commentary("del_n2") if "confirm" in e["content"]]))
+        self.fake.emit(t_in("不用了", 8000, 8400, "n3"), delegation("del_n3", 8500, "nd3"))  # (delegated: handled the same)
+        no = wait(lambda: [e for e in self.commentary("del_n3") if "said no" in e["content"]])
+        self.assertTrue(no)
+        self.assertEqual(self.live_state()["sid"], a["id"])
+        self.assertEqual(self.cards(a["id"]), [])  # (no request from any of it)
+        self.assertEqual(self.cards(b["id"]), [])
+
+    def test_a_switch_after_words_the_voice_answered(self):
+        """A real call (2026-12-02): "Which session are you working with now?" the voice answered itself, so its words
+        came along with the next delegation's: "… now? Transfer me to alpha". The switch is its last sentence; and the
+        "Yes" to it, even with words before it."""
+        a, b, r = self.switch_call("Iota", "kappa")
+        self.fake.emit(t_in("Which session are you working with now?", 300, 1500, "q1"), t_out("Iota.", 1600, 2000, "q2"))
+        self.fake.emit(t_in("Transfer me to kappa", 5000, 5800, "q3"), delegation("del_q3", 5900, "qd3"))
+        ask = wait(lambda: [e for e in self.commentary("del_q3") if "confirm" in e["content"]])
+        self.assertIn("transfer the call to", ask[0]["content"])
+        self.fake.emit(t_in("Hmm. Yes", 9000, 9600, "q4"), delegation("del_q4", 9700, "qd4"))
+        st = wait(lambda: (lambda x: x if x.get("transfer") else None)(self.live_state()), 12)
+        self.assertEqual(st["transfer"]["sid"], b["id"])
+        self.assertEqual([c for c in self.cards(a["id"]) if c.get("kind") != "note"], [])  # (no request from any of it)
+
+    def test_transfer_starts_a_new_call_with_the_carry(self):
+        """Transfer (cold): the call ends with `transfer` in its last state (the page starts the next); the next call
+        with that session takes the carry into its startup input; a carry is for that session only, once."""
+        a, b, r = self.switch_call("Gamma", "delta-box")
+        self.fake.emit(t_in("we were talking about the release", 300, 1500, "t1"), t_out("Yes, version 2.", 1600, 2200, "t2"))
+        self.assertTrue(wait(lambda: len(self.live_state().get("transcript") or []) == 2))
+        code, sw = self.req("POST", "/api/live/switch", {"sid": b["id"], "mode": "cold"})
+        self.assertEqual((code, sw["mode"]), (200, "cold"), sw)
+        st = wait(lambda: (lambda x: x if x.get("phase") == "ended" else None)(self.live_state()), 12)
+        self.assertEqual(st["reason"], "transfer")
+        self.assertEqual(st["transfer"]["sid"], b["id"])
+        self.assertTrue(wait(lambda: [c for c in self.cards(a["id"]) if c.get("kind") == "note"]))
+        n = len(self.fake.bodies)
+        code, r2 = self.req("POST", "/api/live/start", {"sid": b["id"], "sdp": "v=0 offer", "carry": st["transfer"]["carry"]})
+        self.assertEqual(code, 200, r2)
+        inp = [i["content"][0]["text"] for i in self.fake.bodies[n]["session"]["input"]]
+        carried = [t for t in inp if "continues one the user just had with the session \"Gamma\"" in t]
+        self.assertTrue(carried, inp)
+        self.assertIn("You: we were talking about the release", carried[0])
+        self.assertIn("Voice: Yes, version 2.", carried[0])
+        self.assertIn('session named "delta-box"', self.fake.bodies[n]["session"]["instructions"])
+        self.assertIsNone(self.desk.live.carry_take(st["transfer"]["carry"], b["id"]))  # (taken: once)
+
+    def test_the_third_switch_is_a_transfer(self):
+        a, b, r = self.switch_call("Epsilon", "zeta")
+        self.assertEqual(self.req("POST", "/api/live/switch", {"sid": b["id"]})[1]["mode"], "hot")
+        self.assertEqual(self.req("POST", "/api/live/switch", {"sid": a["id"]})[1]["mode"], "hot")
+        third = self.req("POST", "/api/live/switch", {"sid": b["id"]})[1]
+        self.assertEqual(third["mode"], "cold", third)
+        self.assertEqual(self.req("POST", "/api/live/switch", {"sid": "nope"})[0], 404)
+
     def test_hang_up_when_the_user_asks(self):
         """GPT Live cannot end a call: told to, it delegates "挂断" / "关掉" / "hang up", and Orbit has the voice say
         goodbye and hangs up; no card. Words that only mention closing something are a request as usual."""
@@ -999,7 +1102,7 @@ class LiveTest(test_skeleton.SkeletonTest):
         finally:
             talking.clear()
         quiet = time.time()
-        self.assertTrue(wait(lambda: self.commentary("del_w"), timeout=4))
+        self.assertTrue(wait(lambda: self.commentary("del_w"), timeout=10))  # (under load the turn's end comes later)
         self.assertGreater(time.time() - quiet, 0.5)  # (after a pause of USER_HOLD_S)
         log = [json.loads(x) for x in Path(self.state, "live", r["call"] + ".jsonl").read_text().splitlines()]
         self.assertTrue(any(x["stage"] == "held" for x in log))

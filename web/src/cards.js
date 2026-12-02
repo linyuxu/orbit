@@ -96,6 +96,33 @@ function processHtml(c, timeline, body) {
   return `<div class="proc${open ? " open" : ""}"><button class="psum" data-steps="${key}" title="${open ? "Fold" : "Show"} what it did before the answer">${I("caretr", 13)}<span>${esc(parts.join(" · "))}</span></button>` +
     `<div class="pbody">${timeline}</div></div>`;
 }
+/* The agent asks the user (a permission, a question: the card's asks): what waits, with its choices (1, 2, 3 … with
+   the conversation in focus, or a click) and a field for a typed answer when it takes one; what was answered, a line. */
+function asksHtml(c) {
+  return (c.asks || []).map(a => {
+    if (a.done) {
+      const how = a.by === "timeout" ? " (no answer in time: answered automatically)" : a.by === "gone" ? " (the agent stopped)" : "";
+      return `<div class="asked">${I("check", 12)}<span>${esc(a.title)}</span><b>${esc(a.answer || "—")}</b><i>${esc(how)}</i></div>`;
+    }
+    const opts = (a.options || []).map((o, k) => `<button class="btn sm${o.id === a.default ? "" : " primary"}" data-askopt="${esc(o.id)}" data-ask="${esc(a.id)}" title="${k < 9 ? `${k + 1} (in the conversation)` : ""}"><kbd>${k + 1}</kbd>${esc(o.label)}</button>`).join("");
+    const left = a.at && a.timeout ? Math.max(0, Math.round(a.at + a.timeout - Date.now() / 1000)) : 0;
+    const dflt = (a.options || []).find(o => o.id === a.default);
+    return `<div class="needs" data-askbox="${esc(a.id)}"><div class="nh">${I("bell", 13)}<b>${esc(a.title)}</b></div>` +
+      (a.detail ? `<pre class="nd">${esc(a.detail)}</pre>` : "") +
+      `<div class="no">${opts}${a.text ? `<input class="ask-text" data-ask="${esc(a.id)}" type="${a.secret ? "password" : "text"}" placeholder="Type an answer, ⏎ sends">` : ""}</div>` +
+      (left ? `<div class="nt">With no answer in ${Math.ceil(left / 60)} min: ${esc(dflt ? dflt.label : "no answer")}</div>` : "") + `</div>`;
+  }).join("");
+}
+async function answerAsk(sid, aid, answer) {
+  try { await api("POST", `/api/sessions/${sid}/answer`, { id: aid, ...answer }); }
+  catch (e) { toast(e.message); }
+}
+/* The current session's question waiting for the user (the newest), or null. */
+function pendingAsk(sid = S.current) {
+  const cs = S.cards.get(sid) || [];
+  for (let i = cs.length - 1; i >= 0; i--) { const a = (cs[i].asks || []).filter(x => !x.done).pop(); if (a) return a; }
+  return null;
+}
 function footHtml(c) {
   if (!c.started) return "";
   const end = c.finished || Date.now() / 1000;
@@ -193,6 +220,7 @@ function cardHtml0(c) {
         ${c.state === "paused" && !c.continued ? `<button class="btn sm stop" data-continue="${c.id}" title="Resume the agent and let it go on">Continue</button>` : ""}
         ${c.answer && !active ? `<button class="ibtn sm amenu" data-amenu="${c.id}" title="This answer: copy, quote, pin, the journal (right-click)">${I("more", 14)}</button>` : ""}</div>
       ${processHtml(c, timelineHtml(c), body)}
+      ${asksHtml(c)}
       ${active && c.thinking && !c.partial ? `<div class="thinking" title="What the model is thinking (streams while it runs)">${esc(c.thinking.slice(-400))}</div>` : ""}
       ${body ? `<div class="md">${renderMd(body)}</div>` : ""}
       ${c.error && (c.state === "error" || c.state === "paused") ? `<div class="err-line">${esc(c.error)}</div>` : ""}
@@ -394,7 +422,9 @@ function renderCard(c) {
   el.dataset.rev = c.rev;
   const stepsList = el.querySelector(".steps ol");
   const scroll = stepsList ? stepsList.scrollTop : 0;
+  const typed = [...el.querySelectorAll(".ask-text")].map(x => [x.dataset.ask, x.value, x === document.activeElement]);  // (kept: a redraw while typing)
   el.innerHTML = cardHtml(c);
+  for (const [id, v, f] of typed) { const x = el.querySelector(`.ask-text[data-ask="${CSS.escape(id)}"]`); if (x) { x.value = v; if (f) x.focus(); } }
   if (typeof isAside === "function") { if (isAside(c)) asideChanged(c); else decorateCard(el); }  // (asides.js)
   const ns = el.querySelector(".steps ol");
   if (ns) ns.scrollTop = ACTIVE.has(c.state) ? ns.scrollHeight : scroll;

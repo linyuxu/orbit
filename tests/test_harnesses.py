@@ -47,6 +47,20 @@ class HarnessCases:
         notes.configure(str(t / "data"))
         cls._serve()
 
+    def wait_ask(self, sid, n=1):
+        """The card's n-th question for the user, once it waits."""
+        def got():
+            c = next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if x.get("asks")), None)
+            asks = (c or {}).get("asks") or []
+            return asks[n - 1] if len(asks) >= n and not asks[n - 1]["done"] else None
+        end = time.time() + 10
+        while time.time() < end:
+            v = got()
+            if v:
+                return v
+            time.sleep(0.05)
+        self.fail(f"question {n} never came")
+
     @classmethod
     def _serve(cls):
         from orbit.desk import Desk
@@ -441,18 +455,62 @@ class CodexTest(HarnessCases, unittest.TestCase):
         _, d = self.req("GET", f"/api/sessions/{e['id']}/cards")
         self.assertEqual([x["text"] for x in d["cards"]], ["by exec", "by app-server"])
 
-    def test_approvals_answered_by_mode(self):
-        """No approval UI for Codex: the driver answers each approval at once, by the session's mode."""
-        want = {"default": "cmd=decline file=decline", "acceptEdits": "cmd=decline file=accept",
-                "bypassPermissions": "cmd=accept file=accept"}
-        for mode, expect in want.items():
-            s = self.new_session(f"approve {mode}", mode=mode)
+    def test_approvals_by_mode_or_asked(self):
+        """What the mode allows is answered at once (bypassPermissions: everything here); anything else is asked on
+        the request's card and the user's answer goes back (default: allow the command, deny the edit); with no answer
+        in time, the old answer by mode (acceptEdits: the command declined, the edit allowed at once)."""
+        from orbit.drivers import process
+        s = self.new_session("approve bypass", mode="bypassPermissions")
+        self.send(s["id"], "approve")
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(c["answer"], "answer: cmd=accept file=accept")
+        self.assertFalse(c.get("asks"))  # (nothing asked)
+        # default: both asked; the user answers on the card
+        s = self.new_session("approve default", mode="default")
+        self.send(s["id"], "approve")
+        a = self.wait_ask(s["id"], 1)
+        self.assertEqual((a["kind"], a["title"], a["default"]), ("command", "Run this command?", "decline"))
+        self.assertIn("$ rm -rf /tmp/x", a["detail"])
+        self.assertEqual([o["label"] for o in a["options"]], ["Allow once", "Allow for this session", "Deny"])
+        self.assertIn("Run this command?", self.desk.get(s["id"]).attention)  # (the session's attention mark)
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "accept"})[0], 200)
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "accept"})[0], 409)  # (once)
+        b = self.wait_ask(s["id"], 2)
+        self.assertEqual(b["kind"], "edit")
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": b["id"], "option": "decline"})
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(c["answer"], "answer: cmd=accept file=decline")
+        self.assertEqual([(x["answer"], x["by"]) for x in c["asks"]], [("Allow once", "user"), ("Deny", "user")])
+        self.assertEqual(self.desk.get(s["id"]).attention, "")
+        # acceptEdits: the command asked, no answer in time → declined as before; the edit allowed at once
+        process.ASK_TIMEOUT_S, old = 1.0, process.ASK_TIMEOUT_S
+        try:
+            s = self.new_session("approve edits", mode="acceptEdits")
             self.send(s["id"], "approve")
             c = self.wait_card(s["id"], 1, ("completed",))
-            self.assertEqual(c["answer"], f"answer: {expect}", mode)
-            self.assertEqual(c["steps"][0]["error"], mode != "bypassPermissions")  # a declined command fails
+        finally:
+            process.ASK_TIMEOUT_S = old
+        self.assertEqual(c["answer"], "answer: cmd=decline file=accept")
+        self.assertEqual([(x["kind"], x["answer"], x["by"]) for x in c["asks"]], [("command", "Deny", "timeout")])
         answers = [json.loads(l) for l in (self.store / "answers.log").read_text().splitlines()]
-        self.assertEqual(answers[-1]["ask"], {"answers": {}})
+        self.assertEqual(answers[-1]["ask"], {"answers": {}})  # (no questions: answered at once)
+
+    def test_the_agents_questions_are_asked(self):
+        """request_user_input: each question asked in turn (its options as buttons; one that allows its own answer
+        takes typed text); the answers go back together."""
+        s = self.new_session("questions")
+        self.send(s["id"], "askq")
+        a = self.wait_ask(s["id"], 1)
+        self.assertEqual((a["kind"], a["title"]), ("question", "Which database?"))
+        self.assertEqual([o["label"] for o in a["options"]], ["Postgres", "SQLite"])
+        self.assertIn("SQLite: a file", a["detail"])
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "1"})
+        b = self.wait_ask(s["id"], 2)
+        self.assertTrue(b["text"])
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": b["id"], "text": "orbit-db"})
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(json.loads(c["answer"][len("answer: "):]),
+                         {"answers": {"db": {"answers": ["SQLite"]}, "name": {"answers": ["orbit-db"]}}})
 
     def test_falls_back_to_exec(self):
         """A codex without a working `app-server` (it exits at once): the session runs on `codex exec`."""
@@ -658,8 +716,9 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         self.assertEqual(len({x["pid"] for x in self.inputs()[self.mark:] if x["conv"] == conv}), 1)
 
     def test_permissions_by_mode(self):
-        """bypassPermissions answers every ask, acceptEdits the edit ones; any other waits for the user in the
-        terminal (⌘T: `opencode attach`), with the session's attention mark saying what it asks."""
+        """bypassPermissions answers every ask, acceptEdits the edit ones; any other is asked on the request's card and
+        waits in the terminal too (⌘T: `opencode attach`), with the session's attention mark saying what it asks:
+        answered in the terminal, the card says so; answered on the card, OpenCode gets it."""
         for mode, text in (("bypassPermissions", "ask"), ("acceptEdits", "edit")):
             s = self.new_session(f"perm {mode}", mode=mode)
             self.send(s["id"], text)
@@ -667,7 +726,9 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         s = self.new_session("perm ask", mode="acceptEdits")
         self.send(s["id"], "ask")
         att = self.wait_for(lambda: self.session(s["id"])["attention"], what="the attention mark")
-        self.assertEqual(att, "OpenCode asks permission: bash rm -rf build")
+        self.assertEqual(att, "Allow bash?")
+        a = self.wait_ask(s["id"])
+        self.assertEqual(([o["id"] for o in a["options"]], a["detail"]), (["once", "always", "reject"], "rm -rf build"))
         me = self.session(s["id"])
         self.assertTrue(me["terminal"])
         d = self.drv(s["id"])
@@ -676,18 +737,32 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         self.assertEqual(d.terminal_env, {"OPENCODE_SERVER_PASSWORD": d.password})
         ask = self.oc(s["id"], "GET", "/permission")[0]
         self.oc(s["id"], "POST", f"/permission/{ask['id']}/reply", {"reply": "reject"})  # (answered in its TUI)
-        self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: refused")
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(c["answer"], "answer: refused")
         self.assertEqual(self.session(s["id"])["attention"], "")
+        self.assertEqual([(x["done"], x["by"]) for x in c["asks"]], [(True, "elsewhere")])
+        # answered on the card
+        s = self.new_session("perm card", mode="default")
+        self.send(s["id"], "ask")
+        a = self.wait_ask(s["id"])
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "once"})[0], 200)
+        self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: allowed")
 
     def test_question_waits_in_the_terminal(self):
         s = self.new_session("question", mode="bypassPermissions")
         self.send(s["id"], "question")
-        self.assertEqual(self.wait_for(lambda: self.session(s["id"])["attention"], what="the attention mark"),
-                         "OpenCode asks: Which color?")
-        qid = list(self.drv(s["id"])._asks)[0]  # (the question's id, as its TUI shows it)
+        self.assertEqual(self.wait_for(lambda: self.session(s["id"])["attention"], what="the attention mark"), "Which color?")
+        qid = list(self.drv(s["id"])._ask_ids)[0]  # (the question's id, as its TUI shows it)
         self.oc(s["id"], "POST", f"/question/{qid}/reply", {"answers": [["blue"]]})
         self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: blue")
         self.assertEqual(self.session(s["id"])["attention"], "")
+        # answered on the card: its option
+        s = self.new_session("question card", mode="bypassPermissions")
+        self.send(s["id"], "question")
+        a = self.wait_ask(s["id"])
+        self.assertEqual([o["label"] for o in a["options"]], ["red", "blue"])
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "0"})
+        self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: red")
 
     def test_subagent_under_its_step(self):
         """A task is an Agent step; its child session's steps and words go under it, its report is the result.

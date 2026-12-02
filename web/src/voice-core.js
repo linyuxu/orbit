@@ -103,6 +103,16 @@ function voiceAwayState(call, st) {
 }
 const voiceAway = () => !!(VOICE.away && VOICE.away.phase !== "ended");
 function voiceState(st) {
+  // The call switched its session (said "切到 X" in it, builddoc/gpt-live.md §13): its bar and captions follow; the
+  // page stays where it is (never steal focus), a click on the bar goes there.
+  if (st.sid && st.phase !== "ended" && VOICE.sid && st.sid !== VOICE.sid) {
+    VOICE.sid = st.sid;
+    const s = typeof S !== "undefined" && S.sessions && S.sessions.get(st.sid);
+    VOICE_UI.toast(`Voice: now with ${s ? s.name : "another session"}`);
+  }
+  // A transfer: the call ended to go on in a new one with that session; this page held it, so it starts the next at
+  // once, keeping its microphone and audio (no new tap).
+  if (st.phase === "ended" && st.transfer && st.transfer.sid && VOICE.mic && !VOICE.transferring) { transferCall(st.transfer); return; }
   if (st.phase === "ended") {
     endMedia();
     if (VOICE.phase !== "ended") VOICE_UI.ended(st.error || VOICE_WHY[st.reason] || "");
@@ -307,21 +317,27 @@ function chimeIfReady() {
 }
 /* Start a call with session sid. Call it from the tap or click itself: what must happen inside the user's gesture
    (Safari: the AudioContext, and the microphone's request) happens before the first await. */
-async function startCall(sid) {
+async function startCall(sid, opts = {}) {
   if (!sid || VOICE.starting) return;
-  if (voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
+  // (a transfer goes on with the microphone, AudioContext and audio element the tap gave: iOS asks a tap for those)
+  const reuse = !!(opts.reuse && VOICE.mic && VOICE.mic.getAudioTracks().some(t => t.readyState === "live"));
+  if (!reuse && voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
   VOICE.starting = true; VOICE.sid = sid; VOICE.call = null; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = false;
-  holdScreen(true);  // (in the tap: the screen stays on from here to the hang-up)
   VOICE.chimed = false; VOICE.chime = undefined;  // (the call's answer says which sound, or false)
-  chimeReady();
-  try { METER.ctx = new AudioContext(); if (METER.ctx.state === "suspended") METER.ctx.resume().catch(() => {}); } catch { METER.ctx = null; }  // (made in the click: Safari lets it play)
-  voiceAudio.play().catch(() => {});  // (an empty play in the gesture: the element may play the voice later, iOS)
+  if (!reuse) {
+    holdScreen(true);  // (in the tap: the screen stays on from here to the hang-up)
+    chimeReady();
+    try { METER.ctx = new AudioContext(); if (METER.ctx.state === "suspended") METER.ctx.resume().catch(() => {}); } catch { METER.ctx = null; }  // (made in the click: Safari lets it play)
+    voiceAudio.play().catch(() => {});  // (an empty play in the gesture: the element may play the voice later, iOS)
+  }
   setVoicePhase("connecting");
   let pc = null;
   try {
-    VOICE.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    meterTap(VOICE.mic);
+    if (!reuse) {
+      VOICE.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      meterTap(VOICE.mic);
+    } else for (const t of VOICE.mic.getAudioTracks()) t.enabled = true;
     VOICE_UI.render();
     pc = VOICE.pc = new RTCPeerConnection();
     pc.addEventListener("track", e => {
@@ -338,7 +354,7 @@ async function startCall(sid) {
     dc.addEventListener("message", e => { try { voiceChannelEvent(JSON.parse(e.data)); } catch {} });
     await pc.setLocalDescription(await pc.createOffer());
     await iceGathered(pc);
-    const r = await api("POST", "/api/live/start", { sid, sdp: pc.localDescription.sdp });
+    const r = await api("POST", "/api/live/start", { sid, sdp: pc.localDescription.sdp, ...(opts.carry ? { carry: opts.carry } : {}) });
     if (VOICE.pc !== pc) { api("POST", "/api/live/stop", { call: r.call }).catch(() => {}); return; }  // hung up meanwhile
     VOICE.call = r.call; VOICE.chime = r.chime;
     await pc.setRemoteDescription({ type: "answer", sdp: r.sdp });
@@ -356,6 +372,17 @@ async function startCall(sid) {
     syncAwake();  // (it failed: the screen sleeps again)
     VOICE_UI.render();
   }
+}
+/* A transfer (§13): the ended call's connection goes, the microphone stays, and a new call with the other session
+   starts with the carry (the last call's latest turns go into its startup input). */
+async function transferCall(tr) {
+  VOICE.transferring = true;
+  try { if (VOICE.dc) VOICE.dc.close(); } catch {}
+  try { if (VOICE.pc) VOICE.pc.close(); } catch {}
+  VOICE.dc = VOICE.pc = null; VOICE.call = null; voiceAudio.srcObject = null;
+  VOICE_UI.toast(`Voice: transferring to ${tr.name || "another session"}…`);
+  try { await startCall(tr.sid, { reuse: true, carry: tr.carry }); } finally { VOICE.transferring = false; }
+  if (!VOICE.call) { endMedia(); setVoicePhase("ended"); VOICE_UI.render(); }  // (the new call did not start)
 }
 /* Mute: the microphone's track sends silence (the call goes on; GPT Live hears nothing, and may rest in standby). */
 const voiceLive = () => VOICE.phase !== "idle" && VOICE.phase !== "ended";

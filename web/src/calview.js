@@ -107,7 +107,7 @@ function calOpenHtml(ev, k) {
     people +
     (desc ? `<details class="mdesc"><summary>Invitation</summary><div>${calLinkify(desc)}</div></details>` : "") +
     (relHtml ? `<div class="cal-rel"><span class="cal-rl">Related</span>${relHtml}</div>` : "") +
-    `<div class="macts"><button class="btn sm" data-ma="prep" title="An agent prepares you, into the note (P)">Prep</button>` +
+    `<div class="macts"><button class="btn sm" data-ma="prep" title="An agent prepares you, into the note: a Fleet helper (P) or one of your sessions">Prep</button>` +
     `${ev.link ? `<button class="btn sm" data-ma="copy" title="Copy the meeting link (C)">Copy link</button>` : ""}</div></div>`;
 }
 const calRow = () => XV.rows.find(x => x.k === XV.cur);
@@ -189,7 +189,7 @@ $("#xview").addEventListener("click", e => {
     done();
     const k = act.closest(".cal-open").dataset.for, r = XV.rows.find(x => x.k === k); if (!r) return;
     XV.cur = k;
-    if (act.dataset.ma === "prep") { renderX(); prepMeeting(r.ev); }
+    if (act.dataset.ma === "prep") { prepMenu(r.ev, act); }
     else if (act.dataset.ma === "copy") calCopyLink(r.ev);
     else if (act.dataset.ma === "edit") { renderX(); editCalNote(); }
     return;
@@ -317,7 +317,7 @@ function showReminder(m) {
   el.onclick = e => {
     const a = e.target.closest("[data-r]"); if (!a) return;
     if (a.dataset.r === "join") openUrl(ev.link);
-    else if (a.dataset.r === "prep") prepMeeting(ev);
+    else if (a.dataset.r === "prep") prepMenu(ev, a);
     else if (a.dataset.r === "open") openCalendarAt(ev);
     if (a.dataset.r !== "prep") el.hidden = true;
   };

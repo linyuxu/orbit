@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 import re
@@ -44,15 +45,22 @@ class Agents:
         self.broadcast(ev)
         return ev
 
-    def show(self, html: str, title: str = "", by: str = "") -> dict:
-        """Store a page an agent made and show it in a side tab (served sandboxed at /show/<id>)."""
+    def show(self, html: str, title: str = "", by: str = "", source: str = "", quiet: bool = False) -> dict:
+        """Store a page an agent made and show it in a side tab (served sandboxed at /show/<id>). Its source (the
+        file it came from, else its text's hash) is kept beside it: Ask Anywhere finds the page's notes by it.
+        quiet: only stored (the page that asked opens it itself: an .html file shown as a page)."""
         if not html.strip():
             raise ValueError("nothing to show")
         self.show_dir.mkdir(parents=True, exist_ok=True)
         pid = uuid.uuid4().hex[:12]
         (self.show_dir / f"{pid}.html").write_text(html, encoding="utf-8")
-        ev = {"t": "show", "id": pid, "url": f"/show/{pid}", "title": title.strip() or "Page", "by": self.by_name(by),
+        title = title.strip() or "Page"
+        src = source or "page:" + hashlib.sha1(html.encode("utf-8", "replace")).hexdigest()[:16]
+        (self.show_dir / f"{pid}.json").write_text(json.dumps({"source": src, "title": title}), encoding="utf-8")
+        ev = {"t": "show", "id": pid, "url": f"/show/{pid}", "title": title, "by": self.by_name(by),
               "sid": self._by_sid(by)}  # (sid: the side tab goes with that session's tab, not whichever is in front)
+        if quiet:
+            return ev
         if ev["sid"]:  # beside that session, on every screen (desk/sides.py)
             self.side_op(ev["sid"], "open", {"id": pid, "kind": "web", "url": ev["url"], "title": ev["title"]})
         self.broadcast(ev)
@@ -71,6 +79,13 @@ class Agents:
             self.side_op(ev["sid"], "open", {"id": pid, "kind": "web", "url": url, "title": ev["title"]})
         self.broadcast(ev)
         return ev
+
+    def show_info(self, pid: str) -> dict:
+        """What is kept beside a page shown (its source, its title); {} for one shown before that was kept."""
+        try:
+            return json.loads((self.show_dir / f"{pid}.json").read_text(encoding="utf-8")) if pid.isalnum() else {}
+        except (OSError, ValueError):
+            return {}
 
     def show_path(self, pid: str) -> Path | None:
         p = self.show_dir / f"{pid}.html"

@@ -134,6 +134,18 @@ class CalendarTest(test_skeleton.SkeletonTest):
         finally:
             self.desk.unsubscribe(events)
         self.assertEqual(self.req("POST", "/api/calendar/prep", {"event": ev, "path": str(note) + ".nope"})[0], 400)
+        # one of the open sessions prepares instead (the meeting in its context): the brief still goes into the note
+        mine = self.new_session("project-x")
+        code, r2 = self.req("POST", "/api/calendar/prep", {"event": ev, "path": str(note), "session": mine["id"]})
+        self.assertEqual(code, 200, r2)
+        self.assertEqual((r2["session"]["id"], r2["session"]["name"], r2["card"]["origin"]["label"]), (mine["id"], "project-x", "Prep"))
+        self.wait_card(mine["id"], r2["card"]["id"], ("completed",))
+        for _ in range(50):
+            if "## Prep · project-x" in note.read_text():
+                break
+            time.sleep(0.1)
+        self.assertIn("## Prep · project-x", note.read_text())
+        self.assertEqual(self.req("POST", "/api/calendar/prep", {"event": ev, "path": str(note), "session": "nope"})[0], 404)
 
     def test_blocks(self):
         from orbit.services.calendar import noise

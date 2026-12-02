@@ -372,6 +372,7 @@ function fileAskBox(src, at, onSend) {
     `<button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
     `<div class="aform"><div class="aed"></div><button class="asend" title="Send (⌘⏎): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
   if (src.view && at) pinInPdf(pop, src.view, at);  // (over a PDF: in its pages, moving with them)
+  else if (src.page && at) { document.body.appendChild(pop); pop._page = src.page.fr; pop._pk = "sel"; placeOverPage(pop, at); }  // (over a page)
   else {
     document.body.appendChild(pop);
     const k = rectScale(), vw = innerWidth / S.zoom, vh = innerHeight / S.zoom, w = Math.min(560, vw - 24);
@@ -452,6 +453,7 @@ function fileAsideCard(c) {
    clean one: the disk's text now, not an edit; one with changes of its own: an edit, its next save writes both). */
 function asideWritten(m) {
   pdfNotesChanged(m.path);  // (a PDF's notes: its highlights again)
+  pageNotesChanged(m.path);  // (a page's)
   const ed = EDITORS.get(m.path); if (!ed || !ed.ed) return;
   const v = ed.ed.view, doc = v.state.doc;
   let i = 0; for (let k = 1; k <= doc.lines; k++) if (doc.line(k).text.includes(`orbit://aside/${m.aid})`)) { i = k; break; }
@@ -537,8 +539,8 @@ function pdfNotesParse(text) {
   for (let i = 0; i < lines.length; i++) {
     const t = /^>[ \t]?\[!question\][-+]?[ \t]*(.*)$/.exec(lines[i]); if (!t) continue;
     let j = i + 1; while (j < lines.length && /^>/.test(lines[j])) j++;
-    const w = /^>[ \t]?\*p\.(\d+)\*\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");
-    if (w) out.push({ page: +w[1], quote: w[2].replace(/…$/, ""), title: t[1], block: lines.slice(i, j).join("\n") });
+    const w = /^>[ \t]?\*(?:p\.(\d+)|page)\*\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");  // (a page's: "*page*")
+    if (w) out.push({ page: w[1] ? +w[1] : 0, quote: w[2].replace(/…$/, ""), title: t[1], block: lines.slice(i, j).join("\n") });
     i = j - 1;
   }
   return out;
@@ -636,6 +638,154 @@ function pdfNotesChanged(path) {
   }
 }
 
+/* ---------- in a page Orbit shows (an agent's page, an .html file shown as a page: /show/<id>, beside or as a tab).
+   It runs in an origin of its own, so this page cannot reach into it: pageasides.js in it (the server puts it there)
+   reports a selection, a click on a highlight, its scrolling, and draws the highlights it is sent. The questions and
+   answers are kept as a PDF's are, in the page's notes (<vault>/Page notes/<title>.md, found by its "Source:" line:
+   the file it was shown from, else its text's hash), each callout's second line "> *page* › “the text”". */
+const PAGES = new Map();  // frame → {source, title, notes}
+let PAGE_SEL = null;  // the selection in a page: {fr, quote, prefix, suffix, rect()}
+const pageFrames = () => [...(typeof FRAMES !== "undefined" ? FRAMES.values() : []), ...(typeof WEB_FRAMES !== "undefined" ? WEB_FRAMES.values() : [])]
+  .filter(f => f && f.tagName === "IFRAME" && /\/show\/\w+/.test(f.getAttribute("src") || ""));
+const pagePost = (fr, m) => { try { fr.contentWindow.postMessage(m, "*"); } catch {} };
+/* A rect in the page (its own pixels) as one on this page's screen (as getBoundingClientRect gives). */
+function pageRect(fr, r, vw) {
+  const f = fr.getBoundingClientRect(), s = vw ? f.width / vw : rectScale();
+  return { left: f.left + r.left * s, top: f.top + r.top * s, right: f.left + r.right * s, bottom: f.top + r.bottom * s, width: (r.right - r.left) * s, height: (r.bottom - r.top) * s };
+}
+/* A box over a page, under the text at `at`; hidden while that text is scrolled out of the frame. */
+function placeOverPage(pop, at) {
+  const k = rectScale(), vw = innerWidth / S.zoom, f = pop._page.getBoundingClientRect(), w = Math.min(560, f.width / k - 16, vw - 24);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(f.left / k + 8, Math.min(f.right / k - w - 8, at.left / k)) + "px";
+  pop.style.top = (at.bottom / k + 8) + "px";
+  pop.style.visibility = at.bottom < f.top || at.top > f.bottom ? "hidden" : "";
+}
+function pageAskSession(fr, done) {
+  if (S.current && fr.closest("#sideframes")) return done(S.current);
+  fileAskSession(done);
+}
+function askPage(src) {
+  src = src || PAGE_SEL;
+  if (!src || !askOn()) { toast("Select some text in the page to ask about it"); return; }
+  hideAskBtn(); pagePost(src.fr, { orbit: "page-unselect" }); PAGE_SEL = null;
+  pagePost(src.fr, { orbit: "page-open", k: "sel" });
+  fileAskBox({ path: "", quote: src.quote, follow: src.follow, page: src }, src.rect(), text => pageAskSession(src.fr, sid => pageAskSend(src, sid, text)));
+}
+async function pageAskSend(src, sid, text) {
+  const info = PAGES.get(src.fr) || {};
+  let notes;
+  try { notes = await api("POST", "/api/pdfnotes", { kind: "page", source: info.source, title: info.title || "Page", create: true }); }
+  catch (e) { toast("Ask: " + e.message); return; }
+  const aid = asideId(), q = src.quote.replace(/[“”]/g, '"');
+  const ph = `> [!question] ${qLine(text)} · [#…](orbit://aside/${aid})\n> *page* › “${q.length > 300 ? q.slice(0, 299) + "…" : q}”\n>\n> *Answering…*`;
+  const ed = EDITORS.get(notes.path);
+  try {
+    if (ed && ed.ed) { const v = ed.ed.view; v.dispatch({ changes: { from: v.state.doc.length, insert: "\n\n" + ph + "\n" } }); await saveFile(notes.path); }
+    else await api("POST", "/api/pdfnotes/append", { path: notes.path, text: ph });
+  } catch (e) { toast("Ask: " + e.message); return; }
+  await pageNotesLoad(src.fr);  // (its notes known before the answer can come)
+  const where = `the page “${info.title || "Page"}”` + (/^page:/.test(info.source || "") ? "" : ` (${info.source})`);
+  const body = (src.follow ? `Follow-up on what I asked about ${where} (your answer #${src.follow})` : `About this part of ${where}`) +
+    ` (asked in place: Orbit writes your answer into the page's notes, ${agentPath(notes.path)}; answer here, do not edit files):\n` +
+    (src.follow ? "" : src.quote.split("\n").map(l => "> " + l).join("\n") + "\n") + `\n${text}`;
+  const origin = { kind: "aside", id: aid, path: notes.path, lines: "", quote: src.quote, prefix: src.prefix || "", suffix: src.suffix || "",
+                   ask: text, html: info.source || "page" };
+  try {
+    const c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, { text: body, origin });
+    if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
+  } catch (e) { toast("Ask: " + e.message); }
+}
+/* A page's asides, from its notes: sent to it to draw (each time it loads, and when its notes change). */
+async function pageNotesLoad(fr) {
+  const info = PAGES.get(fr); if (!info || !info.source) return;
+  if (!askOn() && !info.notes) return;
+  try {
+    const n = await api("POST", "/api/pdfnotes", { kind: "page", source: info.source, title: "", create: false });
+    info.notes = n.path ? { path: n.path, asides: pdfNotesParse(n.text) } : null;
+  } catch { return; }
+  pagePost(fr, { orbit: "page-marks", asides: ((info.notes && info.notes.asides) || []).map((a, k) => ({ k, quote: a.quote, title: a.title.replace(/ · \[#.*$/, "") })) });
+}
+function pageNotesChanged(path) {
+  for (const [fr, info] of PAGES) {
+    if (!fr.isConnected) { PAGES.delete(fr); continue; }
+    if (!info.notes || info.notes.path === path) pageNotesLoad(fr);
+  }
+}
+/* A click on a highlight in a page: its question and answer, Follow up, the notes; over the page, moving with it. */
+function pageAsideShow(fr, k, at) {
+  const info = PAGES.get(fr), a = info && info.notes && info.notes.asides[k]; if (!a) return;
+  document.querySelectorAll(".afpop").forEach(x => { if (x._ed) x._ed.view.destroy(); x.remove(); });
+  const pop = document.createElement("div");
+  pop.className = "afpop abox apdf apage";
+  const done = /orbit:\/\/session\/[\w~-]+#(\d+)\)/.exec(a.title);
+  pop.innerHTML = `<div class="ahead">${I("chat", 12)}<span class="aabout">“${esc(shortQ(a.quote, 70))}”</span>` +
+    (done ? `<button class="btn sm" data-apfollow>Follow up</button>` : "") +
+    `<button class="btn sm" data-apnotes title="${esc(info.notes.path)}">Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
+    `<div class="athread md">${renderMd(a.block)}</div>`;
+  document.body.appendChild(pop);
+  pop._page = fr; pop._pk = k;
+  placeOverPage(pop, at);
+  pagePost(fr, { orbit: "page-open", k });
+  pop.addEventListener("click", e => {
+    if (e.target.closest("[data-afclose]")) pop.remove();
+    else if (e.target.closest("[data-apnotes]")) { pop.remove(); openFile(info.notes.path, { pinned: true }); }
+    else if (e.target.closest("[data-apfollow]")) {
+      pop.remove();
+      const sidm = /orbit:\/\/session\/([\w~-]+)#(\d+)\)/.exec(a.title);
+      const src = { fr, quote: a.quote, follow: done[1], rect: () => at };
+      pagePost(fr, { orbit: "page-open", k });
+      fileAskBox({ path: "", quote: a.quote, follow: done[1], page: src }, at, text => pageAskSend(src, sidm[1], text));
+      const box = document.querySelector(".afpop:not(.apage)"); if (box) box._pk = k;
+    }
+  });
+}
+/* The page's messages (pageasides.js): only from a page frame of this page's, read for what they say and no more. */
+function pageMessage(fr, m) {
+  if (!PAGES.has(fr)) PAGES.set(fr, { source: "", title: "", notes: null });
+  const info = PAGES.get(fr);
+  if (typeof m.source === "string" && m.source) info.source = m.source.slice(0, 1000);
+  if (typeof m.title === "string") info.title = m.title.slice(0, 200);
+  const r = x => x && typeof x === "object" && isFinite(x.left) && isFinite(x.top) ? pageRect(fr, x, +m.vw || 0) : null;
+  const pops = () => [...document.querySelectorAll(".afpop")].filter(p => p._page === fr);
+  if (m.orbit === "page-ready") pageNotesLoad(fr);
+  else if (m.orbit === "page-sel") {
+    const s = m.sel;
+    if (!s || !askOn() || typeof s.quote !== "string" || !s.quote.trim() || !r(s.rect)) {
+      if (PAGE_SEL && PAGE_SEL.fr === fr) { PAGE_SEL = null; if (askBtn.dataset.page) { delete askBtn.dataset.page; hideAskBtn(); } }
+      return;
+    }
+    const at = r(s.rect);
+    PAGE_SEL = { fr, quote: s.quote.slice(0, 1000), prefix: String(s.prefix || "").slice(-48), suffix: String(s.suffix || "").slice(0, 48), rect: () => at };
+    if (!ASIDE_DESK) return;
+    const k = rectScale(), vw = innerWidth / S.zoom;
+    askBtn.dataset.page = "1";
+    askBtn.style.left = Math.min(vw - 70, Math.max(8, at.right / k + 6)) + "px";
+    askBtn.style.top = Math.max(8, at.top / k - 32) + "px";
+    askBtn.classList.add("show");
+  } else if (m.orbit === "page-mark") { const at = r(m.rect); if (at && Number.isInteger(m.k)) pageAsideShow(fr, m.k, at); }
+  else if (m.orbit === "page-pos") { const at = r(m.rect); if (at) for (const p of pops()) if (p._pk === m.k) placeOverPage(p, at); }
+  else if (m.orbit === "page-press" || m.orbit === "page-esc") {  // a press in the page, or Esc there: its boxes go (one being typed in stays)
+    for (const p of pops()) {
+      if (p.classList.contains("apage")) p.remove();
+      else if (m.orbit === "page-esc" || !p._ed || !p._ed.getDoc().trim()) { if (p._ed) p._ed.view.destroy(); p.remove(); }
+    }
+  } else if (m.orbit === "page-menu" && askOn() && m.sel && typeof m.sel.quote === "string") {
+    const at = r(m.sel.rect); if (!at) return;
+    const src = { fr, quote: m.sel.quote.slice(0, 1000), prefix: String(m.sel.prefix || "").slice(-48), suffix: String(m.sel.suffix || "").slice(0, 48), rect: () => at };
+    const k = rectScale();
+    menu([{ label: "Ask here (kept in the page's notes)", key: "A", run: () => askPage(src) }, { label: "Copy", run: () => copyText(src.quote) }],
+         { at: { x: at.left / k, y: at.bottom / k } });
+  }
+}
+if (ASIDE_DESK) document.addEventListener("mousedown", e => {  // (a press on this page, not the Ask button: a page's selection is let go)
+  if (askBtn.dataset.page && !askBtn.contains(e.target)) { delete askBtn.dataset.page; PAGE_SEL = null; hideAskBtn(); }
+}, true);
+if (ASIDE_DESK && !(typeof EMBED !== "undefined" && EMBED)) addEventListener("message", e => {
+  const m = e.data; if (!m || typeof m.orbit !== "string" || !m.orbit.startsWith("page-")) return;
+  const fr = pageFrames().find(f => f.contentWindow === e.source); if (fr) pageMessage(fr, m);
+});
+
 /* ---------- the Ask button: beside Quote, at a selection in an answer (the desktop's; the phone's pill: m-conv.js) */
 const askBtn = document.createElement("button");
 askBtn.id = "askbtn"; askBtn.title = "Ask about the selection, here: the answer shows under it (⌘E → Ask here)";
@@ -643,6 +793,8 @@ askBtn.innerHTML = `${I("chat", 13)}<span>Ask</span>`;
 if (ASIDE_DESK) document.body.appendChild(askBtn);
 function hideAskBtn() { askBtn.classList.remove("show"); }
 function placeAskBtn() {
+  if (askBtn.dataset.page && PAGE_SEL) return;  // (a page's selection: placed by its message)
+  delete askBtn.dataset.page;
   const qb = $("#quotebtn");
   if (!qb || !qb.classList.contains("show") || (!asideAnchorFromSelection() && !fileAskSource() && !pdfAskSource())) { hideAskBtn(); return; }
   askBtn.style.left = (parseFloat(qb.style.left) + qb.offsetWidth + 4) + "px";
@@ -652,7 +804,7 @@ function placeAskBtn() {
 if (ASIDE_DESK) {
   document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
   document.addEventListener("scroll", hideAskBtn, true);
-  askBtn.addEventListener("mousedown", e => { e.preventDefault(); if (pdfAskSource()) askPdf(); else if (S.file) askFile(); else askHere(); });
+  askBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) askPage(); else if (pdfAskSource()) askPdf(); else if (S.file) askFile(); else askHere(); });
 }
 
 /* ---------- the clicks and keys of marks, markers, folded lines and cards */

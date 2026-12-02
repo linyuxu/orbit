@@ -69,6 +69,23 @@ class Driving:
                 s.terminal = bool(d.get("terminal"))
                 self._session_changed(s)
                 return
+            if ev.kind in ("ask", "ask_done"):  # the agent asks the user (a permission, a question), on its card
+                card = c or (s.cards[-1] if s.cards else None)
+                if card is None:
+                    return
+                asks = card.setdefault("asks", [])
+                if ev.kind == "ask":
+                    asks.append({k: d.get(k) for k in ("id", "kind", "title", "detail", "options", "default", "text",
+                                                       "secret", "timeout", "at")} | {"done": False})
+                else:
+                    for x in asks:
+                        if x["id"] == d["id"]:
+                            x.update(done=True, answer=d.get("answer", ""), by=d.get("by", "user"))
+                waiting = [x for x in asks if not x.get("done")]
+                s.attention = waiting[-1]["title"] if waiting else ""
+                self._card_changed(card)
+                self._session_changed(s)
+                return
             if ev.kind == "attention":  # the agent needs the user in its terminal ("" when no longer)
                 s.attention = d.get("detail", "")
                 self._session_changed(s)

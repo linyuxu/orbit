@@ -91,6 +91,14 @@ function onKey(e) {
   // The image viewer first: every key stops there while it shows (a view with keys of its own never sees Esc).
   if (typeof lbOn === "function" && lbOn()) { consume(); e.stopImmediatePropagation(); lightboxKey(combo); return; }
   if (!EMBED && keySeal(combo) === 0xaada133f) { consume(); toggleExperimental(); return; }
+  // The agent asks (cards.js asksHtml): ⏎ in its field sends the typed answer; 1–9 with the conversation in focus pick
+  if (!EMBED && combo === "Enter" && e.target.classList && e.target.classList.contains("ask-text")) {
+    consume(); if (e.target.value.trim() && S.current) answerAsk(S.current, e.target.dataset.ask, { text: e.target.value.trim() }); return;
+  }
+  if (!EMBED && !modal && /^Digit[1-9]$/.test(combo) && document.activeElement === conv && typeof pendingAsk === "function") {
+    const a = pendingAsk(), o = a && (a.options || [])[+combo.slice(5) - 1];
+    if (o) { consume(); answerAsk(S.current, a.id, { option: o.id }); return; }
+  }
   // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, ⌘⇧V hangs up.
   if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || combo === "MS:KeyV")) {
     consume();

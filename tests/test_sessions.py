@@ -17,6 +17,50 @@ class SessionsTest(test_skeleton.SkeletonTest):
         _, d = self.req("GET", "/api/sessions" + ("?closed=1" if closed else ""))
         return d
 
+    def wait_ask(self, sid, n=1):
+        end = time.time() + 10
+        while time.time() < end:
+            c = next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if x.get("asks")), None)
+            asks = (c or {}).get("asks") or []
+            if len(asks) >= n and not asks[n - 1]["done"]:
+                return asks[n - 1]
+            time.sleep(0.05)
+        self.fail(f"question {n} never came")
+
+    def test_claude_asks_on_the_card(self):
+        """Claude Code runs with --permission-prompt-tool stdio: a tool its mode does not allow, and AskUserQuestion,
+        come to Orbit (can_use_tool) and are asked on the card; the answer goes back as the host's (allow, allow for
+        this session with its rules made the session's, deny; the questions' answers in its input); none in time: denied."""
+        from orbit.drivers import process
+        s = self.new_session("claude-asks")
+        self.assertIn("--permission-prompt-tool", self.desk.get(s["id"]).driver.command())
+        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "permask"})
+        a = self.wait_ask(s["id"])
+        self.assertEqual((a["kind"], a["title"]), ("command", "Allow Bash?"))
+        self.assertIn("$ rm -rf build", a["detail"])
+        self.assertEqual([o["id"] for o in a["options"]], ["allow", "session", "deny"])
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "session"})
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertTrue(c["answer"].startswith("answer: allow "), c["answer"])
+        self.assertEqual(json.loads(c["answer"][len("answer: allow "):])[0]["destination"], "session")
+        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "askuser"})
+        a, end = None, time.time() + 10  # (the second card's question)
+        while time.time() < end and a is None:
+            c2 = next((x for x in self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"] if x["id"] == 2), None)
+            a = next((x for x in (c2 or {}).get("asks") or [] if not x["done"]), None)
+            time.sleep(0.05)
+        self.assertEqual((a["kind"], a["title"], [o["label"] for o in a["options"]]), ("question", "Which color?", ["Red", "Blue"]))
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": a["id"], "option": "1"})
+        self.assertEqual(self.wait_card(s["id"], 2, ("completed",))["answer"], 'answer: allow {"Which color?": "Blue"}')
+        process.ASK_TIMEOUT_S, old = 1.0, process.ASK_TIMEOUT_S
+        try:
+            self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "permask"})
+            c3 = self.wait_card(s["id"], 3, ("completed",))
+        finally:
+            process.ASK_TIMEOUT_S = old
+        self.assertEqual(c3["answer"], "answer: deny []")
+        self.assertEqual([(x["answer"], x["by"]) for x in c3["asks"]], [("Deny", "timeout")])
+
     def test_subagents_show_under_their_agent_step(self):
         """A subagent's text and tool calls go under the Agent step that started it, with its type and its report:
         live, and again from <session>/subagents/ when the cards are rebuilt."""

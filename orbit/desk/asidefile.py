@@ -28,7 +28,7 @@ WAITING = "> *Answering…*"
 
 def title_line(question: str, sid: str, cid: Any) -> str:
     q = " ".join(str(question).split())[:200]
-    return f"> [!question] {q} · [#{cid}](orbit://session/{sid}#{cid})"
+    return f"> [!question]- {q} · [#{cid}](orbit://session/{sid}#{cid})"  # ("-": folded once answered)
 
 
 def body_lines(c: dict) -> list[str]:
@@ -100,18 +100,24 @@ class AsideFiles:
         self.broadcast(ev)
 
 
-# ------------------------------------------------------------------ a PDF's notes: where its asides are kept
+# ------------------------------------------------------------------ a PDF's or a page's notes: where its asides are kept
 PDF_DIR = "PDF notes"
+# Where the notes of each kind of document asked in go: a PDF's, an HTML page's (an agent's page, an .html file shown
+# as a page). Two folders, one mechanism: a PDF's notes were in "PDF notes" before pages could be asked in.
+NOTES_DIRS = {"pdf": PDF_DIR, "page": "Page notes"}
 
 
-def pdf_notes(source: str, title: str, create: bool) -> dict[str, Any]:
-    """The notes of a PDF (Ask Anywhere in a PDF: its questions and answers, as callouts): <vault>/PDF notes/<title>.md,
-    the one whose "Source:" line is that PDF's address or path. Made (when create) with its title and source."""
+def pdf_notes(source: str, title: str, create: bool, kind: str = "pdf") -> dict[str, Any]:
+    """The notes of a PDF or a page (Ask Anywhere in it: its questions and answers, as callouts): <vault>/<its kind's
+    folder>/<title>.md, the one whose "Source:" line is that document's address or path. Made (when create) with its
+    title and source."""
     from orbit.workspace import notes
     src = " ".join(str(source).split())[:1000]
     if not src:
-        raise ValueError("a PDF's source (its address or path)")
-    d = notes.root() / PDF_DIR
+        raise ValueError("a document's source (its address or path)")
+    if kind not in NOTES_DIRS:
+        raise ValueError(f"no such kind of notes: {kind}")
+    d = notes.root() / NOTES_DIRS[kind]
     if d.is_dir():
         for p in sorted(d.glob("*.md")):
             try:
@@ -122,7 +128,7 @@ def pdf_notes(source: str, title: str, create: bool) -> dict[str, Any]:
                 return {"path": str(p), "text": p.read_text(errors="replace")}
     if not create:
         return {"path": "", "text": ""}
-    name = " ".join(re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", str(title or "")).split())[:100].strip(" .") or "PDF"
+    name = " ".join(re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", str(title or "")).split())[:100].strip(" .") or ("PDF" if kind == "pdf" else "Page")
     d.mkdir(parents=True, exist_ok=True)
     p, n = d / f"{name}.md", 2
     while p.exists():
@@ -133,11 +139,11 @@ def pdf_notes(source: str, title: str, create: bool) -> dict[str, Any]:
 
 
 def pdf_notes_append(path: str, text: str) -> dict[str, Any]:
-    """A placeholder callout added at the end of a PDF's notes (a file under <vault>/PDF notes only)."""
+    """A placeholder callout added at the end of a PDF's or a page's notes (a file under one of NOTES_DIRS only)."""
     from orbit.workspace import notes
     p = files._abs(path)
-    if p.suffix.lower() != ".md" or (notes.root() / PDF_DIR).resolve() not in p.resolve().parents:
-        raise ValueError("not a PDF's notes")
+    if p.suffix.lower() != ".md" or not any((notes.root() / d).resolve() in p.resolve().parents for d in NOTES_DIRS.values()):
+        raise ValueError("not a PDF's or a page's notes")
     f = files.read(str(p))
     old = f.get("text") or ""
     new = old.rstrip("\n") + "\n\n" + str(text).strip("\n") + "\n"

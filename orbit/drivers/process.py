@@ -34,6 +34,8 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
+import uuid
 from collections import deque
 from typing import Any
 
@@ -49,6 +51,7 @@ class DirectLauncher:
 
 DIRECT = DirectLauncher()
 
+ASK_TIMEOUT_S = 600.0  # the agent's question waits this long for the user, then gets the mode's answer
 STOP_GRACE = 5.0  # seconds an interrupted request has to finish before SIGINT (then kill)
 EXIT_WAIT = 15.0  # seconds the next request waits for an interrupted process to exit
 
@@ -77,6 +80,7 @@ class ProcessDriver(Driver):
         self._autos = 0  # how many such turns began (a Stop's give-up must not end the next one)
         self.woke: dict[str, str] | None = None  # what will have woken it ({why, what}: a harness sets it, the turn takes it)
         self._out, self.emit = self.emit, self._emit  # (every event passes _emit: a turn of its own is noticed there)
+        self.asks: dict[str, dict] = {}  # the agent's questions waiting for the user (ask): id → {reply, fallback, …}
 
     # ------------------------------------------------------------------ what a harness says
     def program(self) -> list[str]:
@@ -149,6 +153,65 @@ class ProcessDriver(Driver):
             if began:
                 self._out(DriverEvent("auto", dict(woke or {})))
         self._out(ev)
+
+    # ------------------------------------------------------------------ the agent needs the user (builddoc: asks)
+    def ask(self, spec: dict, reply, fallback, timeout: float | None = None) -> str:
+        """The agent asks the user (a permission, a question): Orbit shows it on the running request's card and the
+        user answers there (answer_ask). spec: {kind, title, detail, options: [{id, label}], default (the option a
+        timeout takes), text (a typed answer allowed)}. reply(answer) sends the answer to the agent ({option} or
+        {text}); fallback() answers as Orbit did before there was a way to ask (the mode's answer), when no answer comes
+        in `timeout` or the process goes."""
+        aid = "ask-" + uuid.uuid4().hex[:10]
+        timeout = ASK_TIMEOUT_S if timeout is None else timeout
+        tm = threading.Timer(timeout, self._ask_timeout, args=(aid,))
+        tm.daemon = True
+        with self.lock:
+            self.asks[aid] = {"reply": reply, "fallback": fallback, "timer": tm, "spec": spec}
+        self.emit(DriverEvent("ask", {"id": aid, **spec, "timeout": timeout, "at": time.time()}))
+        tm.start()
+        return aid
+
+    def answer_ask(self, aid: str, answer: dict) -> bool:
+        """The user's answer ({option: id} or {text}); False: no such question waits (answered, timed out, gone)."""
+        with self.lock:
+            a = self.asks.pop(aid, None)
+        if a is None:
+            return False
+        a["timer"].cancel()
+        try:
+            a["reply"](answer)
+        finally:
+            label = answer.get("text") if answer.get("text") is not None else next(
+                (o["label"] for o in a["spec"].get("options") or [] if o["id"] == answer.get("option")), answer.get("option"))
+            self.emit(DriverEvent("ask_done", {"id": aid, "answer": str(label or ""), "by": "user"}))
+        return True
+
+    def _ask_timeout(self, aid: str, why: str = "timeout") -> None:
+        with self.lock:
+            a = self.asks.pop(aid, None)
+        if a is None:
+            return
+        a["timer"].cancel()
+        try:
+            a["fallback"]()
+        except Exception:  # noqa: BLE001 - the process may be gone: nothing to answer
+            pass
+        d = a["spec"].get("default")
+        label = next((o["label"] for o in a["spec"].get("options") or [] if o["id"] == d), "")
+        self.emit(DriverEvent("ask_done", {"id": aid, "answer": label, "by": why}))
+
+    def ask_settled(self, aid: str, by: str = "elsewhere") -> None:
+        """A question answered where Orbit did not see it (the agent's own terminal): off the card, no reply."""
+        with self.lock:
+            a = self.asks.pop(aid, None)
+        if a is not None:
+            a["timer"].cancel()
+            self.emit(DriverEvent("ask_done", {"id": aid, "answer": "", "by": by}))
+
+    def _asks_gone(self) -> None:
+        """The process went: what it asked can no longer be answered."""
+        for aid in list(self.asks):
+            self._ask_timeout(aid, "gone")
 
     def finish(self, ok: bool, text: str | None = None, *, cancelled: bool = False, error: str = "",
                paused: bool = False) -> bool:
@@ -474,6 +537,10 @@ class ProcessDriver(Driver):
         with self.lock:
             if proc is not self.proc:
                 return  # an older process (replaced)
+        self._asks_gone()
+        with self.lock:
+            if proc is not self.proc:
+                return
             self.proc = None
             mine = self.busy and self.req_proc is proc
             auto, self.auto = self.auto, False  # a turn of its own ends with its process

@@ -141,7 +141,9 @@ class Meetings:
         return out
 
     # ---------- Prep: a Fleet helper prepares you for a meeting; its brief is appended to the meeting's note
-    def meeting_prep(self, event: dict, path: str) -> dict:
+    def meeting_prep(self, event: dict, path: str, session: str = "") -> dict:
+        """An agent prepares the user for a meeting; its brief goes into the meeting's note. A Fleet helper, or one of
+        the open sessions (session: its id), so the meeting lands in that session's context."""
         from orbit.workspace import files, notes
         note = files._abs(path)
         if not note.is_file():
@@ -161,7 +163,12 @@ class Meetings:
                 "person · what they will ask or want); open items and decisions to make; links to the sessions, notes and "
                 "files that matter (as paths). Your answer is "
                 "appended to the meeting note as it is; do not edit the note yourself.")
-        r = self.fleet_ask(text, str(note.parent))
+        if session:
+            s = self.get(session)  # (KeyError: no such session)
+            c = self.send(session, text, origin={"label": "Prep", "data": {"meeting": str(note)}})
+            r = {"session": {"id": session, "name": s.name}, "card": c}
+        else:
+            r = self.fleet_ask(text, str(note.parent))
         sid, cid = r["session"]["id"], r["card"]["id"]
         self.card_hooks[(sid, cid)] = lambda c: self._prep_done(c, note, r["session"]["name"])
         return {"session": r["session"], "card": r["card"]}

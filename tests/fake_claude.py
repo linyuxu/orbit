@@ -50,6 +50,18 @@ with open(os.path.join(root, "argv.log"), "a") as f:
 out_lock = threading.Lock()
 interrupted = threading.Event()
 inbox: queue.Queue = queue.Queue()
+host_answers: dict = {}  # control_response by request id (--permission-prompt-tool stdio: Orbit answers can_use_tool)
+host_got = threading.Condition()
+
+
+def can_use_tool(tool, inp, **extra):
+    """Ask the host (Orbit) as Claude Code does with --permission-prompt-tool stdio; its answer (None: none in 30 s)."""
+    rid = f"req_{time.time_ns()}"
+    out({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": tool,
+                                                                    "display_name": tool, "input": inp, **extra}})
+    with host_got:
+        host_got.wait_for(lambda: rid in host_answers, timeout=30)
+        return host_answers.pop(rid, None)
 running = threading.Event()  # a turn is in progress: a user message now steers it (as Claude Code does)
 steered: list = []
 
@@ -208,6 +220,25 @@ def _handle(text, n):
         assistant([{"type": "text", "text": play["answer"]}])
         result(play["answer"])
         return
+    if text.startswith("permask"):  # a Bash call the mode does not allow: the host answers
+        r = can_use_tool("Bash", {"command": "rm -rf build", "description": "Remove build"}, description="Remove build",
+                         permission_suggestions=[{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "rm -rf build"}],
+                                                  "behavior": "allow", "destination": "localSettings"}])
+        res = (r or {}).get("response") or {}
+        ans = f"answer: {res.get('behavior')} {json.dumps(res.get('updatedPermissions') or [], sort_keys=True)}"
+        assistant([{"type": "text", "text": ans}])
+        result(ans)
+        return
+    if text.startswith("askuser"):  # AskUserQuestion: the host's answers come in its updatedInput
+        r = can_use_tool("AskUserQuestion", {"questions": [{"question": "Which color?", "header": "Color", "multiSelect": False,
+                                                           "options": [{"label": "Red", "description": "warm"},
+                                                                       {"label": "Blue", "description": "cool"}]}]},
+                         requires_user_interaction=True)
+        res = (r or {}).get("response") or {}
+        ans = f"answer: {res.get('behavior')} {json.dumps((res.get('updatedInput') or {}).get('answers'), sort_keys=True)}"
+        assistant([{"type": "text", "text": ans}])
+        result(ans)
+        return
     if text.startswith("deaf"):  # a Stop never reaches it: the request ends in its own time
         assistant([{"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": "sleep 10"}}])
         time.sleep(10)
@@ -353,6 +384,11 @@ def main():
         msg = json.loads(line)
         if msg.get("type") == "control_request":
             interrupted.set()
+        elif msg.get("type") == "control_response":  # the host's answer to a can_use_tool
+            r = msg.get("response") or {}
+            with host_got:
+                host_answers[r.get("request_id")] = r
+                host_got.notify_all()
         elif msg.get("type") == "user":
             raw = "".join(b.get("text", "") for b in msg["message"]["content"])
             with open(os.path.join(root, "inputs.log"), "a") as f:  # what the agent really received

@@ -41,6 +41,9 @@ DEFAULT_PORT = 8770
 # Orbit's keys in an agent's page in a side tab (see Handler._show_page): web/src/framekeys.js, the one copy (the Mac
 # app puts the same into every frame; side.js takes only its keys)
 SHOW_KEYS = "<script>" + (WEB / "src" / "framekeys.js").read_text() + "</script>"
+# Ask Anywhere in an agent's page (its own origin: Orbit's page cannot reach in): web/src/pageasides.js in the page
+# reports a selection and draws the highlights it is sent, by messages (asides.js, its pages' part).
+PAGE_ASIDES = "<script>" + (WEB / "src" / "pageasides.js").read_text() + "</script>"
 
 class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
     server_version = "orbit"
@@ -120,6 +123,8 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
                 a["path"], a["lines"] = o["path"], str(o.get("lines") or "")[:20]  # (asidefile.py writes the answer there)
                 if isinstance(o.get("pdf"), str) and o["pdf"]:  # (asked in a PDF: kept in its notes, that path)
                     a["pdf"], a["page"] = o["pdf"][:1000], int(o.get("page") or 0)
+                elif isinstance(o.get("html"), str) and o["html"]:  # (asked in a page: kept in its notes, that path)
+                    a["html"] = o["html"][:1000]
             else:
                 raise ValueError("origin aside: card (the answer's #) or path (a Markdown file's)")
             if not re.fullmatch(r"[\w-]{1,40}", a["id"]) or not a["quote"].strip():
@@ -198,13 +203,16 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         info = {"sid": src, "name": str(b.get("from_name") or "")[:120], "machine": machine}
         return self._json(relay.deliver(self.desk, target, text, info, proof, verified_by=verified_by, cid=cid))
 
-    def _show_page(self, data: bytes) -> None:
+    def _show_page(self, data: bytes, info: dict | None = None) -> None:
         """An agent's page (/show/<id>), sandboxed: it runs scripts but in its own origin (no Orbit API). Orbit's
         own keys still work in it (⌘⇧O back to the main tab, ⌘W, …): a small script passes them to the page around
         it, which takes only those (side.js); the page's own keys (⌘C, ⌘F, …) stay its own."""
         bridge = SHOW_KEYS.encode()
         if b"/* Orbit: its keys from this side tab */" in data[:8192]:
             bridge = b""  # (another machine's page: its server put it in already; twice would act twice)
+        if b"/* Orbit: Ask Anywhere in this page */" not in data[:65536]:  # (the same: another machine's put it in)
+            page = json.dumps({"source": (info or {}).get("source") or "", "title": (info or {}).get("title") or ""}).replace("</", "<\\/")
+            bridge += f"<script>window.__ORBIT_PAGE__ = {page};</script>".encode() + PAGE_ASIDES.encode()
         m = next((x for x in (re.search(pat, data[:4096], re.I) for pat in (rb"<head[^>]*>", rb"<html[^>]*>", rb"<!doctype[^>]*>")) if x), None)  # (in that order)
         data = data[:m.end()] + bridge + data[m.end():] if m else bridge + data
         self.send_response(200)
@@ -493,7 +501,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             target = self.desk.show_path(m.group(1))
             if not target:
                 return self._json({"error": "not found"}, 404)
-            return self._show_page(target.read_bytes())
+            return self._show_page(target.read_bytes(), self.desk.show_info(m.group(1)))
         if p == "/api/ctx":
             return self._json(self.desk.get_ctx())
         if p == "/api/schedules":
@@ -928,10 +936,12 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p == "/api/show":
                 if b.get("url"):  # a web address beside the conversation
                     return self._json(self.desk.show_url(str(b["url"]), str(b.get("title", "")), str(b.get("by", ""))))
-                html = b.get("html")
+                html, source = b.get("html"), ""
                 if html is None and b.get("path"):
+                    source = str(files._abs(str(b["path"])))  # (a page's notes are found by it: Ask Anywhere)
                     html = files._abs(str(b["path"])).read_text(encoding="utf-8", errors="replace")
-                return self._json(self.desk.show(str(html or ""), str(b.get("title", "")), str(b.get("by", ""))))
+                return self._json(self.desk.show(str(html or ""), str(b.get("title", "")), str(b.get("by", "")), source=source,
+                                                 quiet=bool(b.get("quiet"))))
             if p == "/api/settings":
                 return self._json(self.desk.set_settings(b))
             if p in ("/api/keys", "/api/keys/check"):  # {"name", "op": add|update|remove|move, "id", "value", "label",
@@ -950,6 +960,13 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json({"keys": keys.set_key(self.desk.state_dir, name, b.get("value"))})
             if p == "/api/live/hangup":  # a session's agent asked to end the call with it (orbit-agent hangup)
                 return self._json(self.desk.live.hang_up_for(str(b.get("sid") or "")))
+            if p == "/api/live/switch":  # the call goes on with another session (hot), or a new call with it (cold)
+                try:
+                    return self._json(self.desk.live.switch(str(b.get("sid") or ""), str(b.get("mode") or "hot")))
+                except KeyError as e:
+                    return self._json({"error": f"no such {'call' if str(e) == repr('call') else 'session'}"}, 404)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if p in ("/api/live/start", "/api/live/stop"):  # a voice call (GPT Live): this machine, or a client with the
                 # token (the phone): the key stays here, the client gets only the call's SDP answer
                 from orbit.services.live import Busy, NoKey
@@ -959,7 +976,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     except KeyError:
                         return self._json({"error": "no such call"}, 404)
                 try:
-                    return self._json(self.desk.live.start(str(b.get("sid", "")), b.get("sdp")))
+                    return self._json(self.desk.live.start(str(b.get("sid", "")), b.get("sdp"), str(b.get("carry") or "")))
                 except NoKey as e:
                     return self._json({"error": str(e), "need": "openai-key"}, 400)
                 except Busy as e:
@@ -1074,9 +1091,11 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(notes.create(str(b.get("name", ""))))
             if p == "/api/notes/week":
                 return self._json(notes.week_note())
-            if p == "/api/pdfnotes":  # {source, title, create}: a PDF's notes (Ask Anywhere in it; desk/asidefile.py)
+            if p == "/api/pdfnotes":  # {source, title, create, kind}: a PDF's notes, or a page's (kind "page"): Ask
+                # Anywhere in it (desk/asidefile.py)
                 from orbit.desk import asidefile
-                return self._json(asidefile.pdf_notes(str(b.get("source") or ""), str(b.get("title") or ""), bool(b.get("create"))))
+                return self._json(asidefile.pdf_notes(str(b.get("source") or ""), str(b.get("title") or ""), bool(b.get("create")),
+                                                      str(b.get("kind") or "pdf")))
             if p == "/api/pdfnotes/append":  # {path, text}: a placeholder callout at the end of a PDF's notes
                 from orbit.desk import asidefile
                 return self._json(asidefile.pdf_notes_append(str(b.get("path") or ""), str(b.get("text") or "")))
@@ -1180,7 +1199,10 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p == "/api/calendar/note":  # {event, create?}: a meeting's note (where the meeting_notes setting says)
                 return self._json(self.desk.meeting_note(b.get("event") or {}, bool(b.get("create"))))
             if p == "/api/calendar/prep":  # a Fleet helper prepares the user for a meeting, into its note
-                return self._json(self.desk.meeting_prep(b.get("event") or {}, str(b.get("path", ""))))
+                try:
+                    return self._json(self.desk.meeting_prep(b.get("event") or {}, str(b.get("path", "")), str(b.get("session") or "")))
+                except KeyError:
+                    return self._json({"error": "no such session"}, 404)
             if p == "/api/attach-session" and b.get("machine"):  # another machine's conversation: resumed there
                 machine, fed = str(b["machine"]), self.desk.federation
                 if not fed:
@@ -1310,7 +1332,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside)", p)
+            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer)", p)
             if m:
                 sid, action = m.groups()
                 if action == "voice":  # its agent shapes and feeds the voice of a call with it (orbit-agent voice)
@@ -1358,6 +1380,12 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 if action == "withdraw":
                     self.desk.withdraw(sid, int(b.get("cid", 0)))
                     return self._json({"ok": True})
+                if action == "answer":  # {id, option | text}: the user answers what the session's agent asks
+                    try:
+                        return self._json(self.desk.answer_ask(sid, str(b.get("id") or ""),
+                                                               {"text": b["text"]} if "text" in b else {"option": b.get("option")}))
+                    except LookupError as e:
+                        return self._json({"error": str(e)}, 409)
                 if action == "aside":  # {id, resolved}: a question asked in place, put away (greyed) or back
                     return self._json({"cards": self.desk.aside_resolve(sid, str(b.get("id") or ""), bool(b.get("resolved")))})
                 if action == "edit":

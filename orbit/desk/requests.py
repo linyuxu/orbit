@@ -154,6 +154,19 @@ class Requests:
         self.save()
         return done
 
+    def answer_ask(self, sid: str, aid: str, answer: dict) -> dict:
+        """The user answers what the session's agent asks (its card's `asks`): {option: id} or {text}. LookupError:
+        nothing waits under that id (answered already, timed out, or its process gone)."""
+        s = self.get(sid)
+        if "text" in answer:
+            answer = {"text": str(answer["text"] or "")[:4000]}
+        else:
+            answer = {"option": str(answer.get("option") or "")}
+        drv = s.driver
+        if drv is None or not hasattr(drv, "answer_ask") or not drv.answer_ask(aid, answer):
+            raise LookupError("that question is no longer waiting")
+        return {"ok": True}
+
     def withdraw(self, sid: str, cid: int) -> None:
         """Take back a request still waiting in the queue."""
         s = self.get(sid)

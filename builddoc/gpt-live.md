@@ -16,7 +16,7 @@ live-prompting, voice-latency-cost, the live API reference) and Codex `rust-v0.1
 | **The Orbit server** | holds the OpenAI key (Settings → Voice); creates the GPT Live session (`POST /v1/live/sessions` with the page's SDP offer, returns the answer); attaches the **sideband** websocket (`/v1/live/sessions/{id}/attach`) and does everything else there: transcripts, delegations, context, results |
 | **The bound session** | an ordinary Orbit session: a delegation becomes a request in it (a card), its answer comes back to the call |
 
-One call is bound to one Orbit session (the one in front when the call starts; switching is phase 2). The page's
+One call is bound to one Orbit session at a time: the one in front when the call starts; the user may switch it in the call (§13). The page's
 data channel is restricted (`client.data_channel.allowed_client_events`: none it does not need), so the page can
 neither delegate nor inject context: only the server can.
 
@@ -436,4 +436,74 @@ Tested (`tests/test_live_watch.py`, the fake's WebSocket call mode): the session
 connection, a loud chunk relayed and a silent one not, a delegation into a card and its captions on the stream, the
 result said, hang-up ending the stream with the note card, silence filling a pause, the socket lost, the errors, and
 the token from another machine.
+
+## 13. Switching the bound session in a call
+
+The user talks to one session, then wants another ("切到 gammarc2", "transfer me to trainer"). Two ways, one model:
+the call has one **bound session** at a time, and everything bound to it (where requests go, the state snapshots,
+voice ops, the transcript mirror, the note card) follows the switch; requests already made keep their own session.
+
+| | Hot switch (A): the call goes on | Transfer (B): a new call |
+|---|---|---|
+| Said | "切到 / 切换到 / 换到 X", "switch to X", "talk to X" | "转接到 X", "新开一通 / 另起一个语音 … X", "transfer to X", "new call with X" |
+| GPT Live session | the same: its memory of the call stays | closed; a new one with X, started by the page itself (no tap) |
+| What changes | appended: a handover (instructions), X's own voice instructions marked as replacing every earlier version, X's state and recent work (silent context) | X's own instructions from the start (nothing left of the last session's); the last call's latest turns in its startup input |
+| Latency (~ measured rates, §3) | the appends land in about 3–6 s (instructions ≈650 tokens/s, context ≈240) | about 2–4 s of silence: the old call's goodbye, a new session and WebRTC connection, the chime |
+| Cost | no new session: no 15 s minimum, nothing beyond the call's minutes | a new session: its 15 s billed up front |
+| When | the default | asked for; or automatically when hot switching has grown the instructions too much (below); never for the watch (its audio relay is tied to one call) |
+
+**The flow.** GPT Live cannot switch: its instructions list switching among what it delegates. Orbit reads the
+delegated words (`switch_words`): a switch verb and a name, nothing else. The name is matched against every session
+this server reaches (its own and other machines', `machine/name`), fuzzily (lower case, digits for number words in
+Chinese and English, punctuation and spaces dropped; similarity ≥ 0.6, a name contained in the words counts whole):
+- one match: the voice asks once ("切到 macbook 上的 gammarc2 吗？", a commentary); the user's next turn, from the
+  transcript (or a delegation of it), says yes or no; anything else or 20 s of nothing drops the question;
+- two close matches: the voice asks which, and the answer is matched among them;
+- none: the voice says so and names a few sessions;
+- the session already bound: the voice says so.
+`POST /api/live/switch {sid, mode}` does the same without asking (the page, a test, an agent).
+A request takes every word since the last delegation, so a question the voice answered itself comes along ("Which
+session are you working with now? Transfer me to alpha", a real call): the switch, and the yes or no to it, are read
+in the whole words or else in their last sentence. Before that rule the words went to the session as a request, and the
+voice, imitating the earlier switch, asked to confirm and said it had switched when nothing had: its instructions now
+say never to ask or claim either until Orbit says so.
+
+**Hot switch, step by step.** (1) The segment so far goes into the old session as its note card ("… · switched to
+X"). (2) The call is bound to X: its cards are read once and followed, its name, its voice settings (`ack`). (3)
+Appended instructions: "Handover: from now on your backend is the agent session X (harness, folder, machine).
+Everything said above about the session Y now applies to X; session instructions given for Y no longer apply;
+Orbit's rules still do", then X's own session instructions with agentvoice's replacing head (or "X has no session
+instructions"). (4) Silent context: X's state snapshot, its last three requests with the start of their answers. (5)
+The voice is told to say the switch in a few words and carry on with the conversation. (6) The pages get the call's
+new session (their bar and captions follow it).
+
+**What the new session knows.** Its first request from the call carries the call's latest turns before the switch
+(≤ 1 500 characters, marked "Context, not an instruction"): no model call, the words as said. The request itself is
+the user's own words with the Voice origin, so the session takes it as the user's (driving.py's voice line): an
+approval given after the switch is the user's, not relayed by another session.
+
+**Requests already made.** They stay with their session (cards are followed by `(sid, card id)`; ids are per session).
+A result from the old session is still said, prefixed "This is from Y, the session before the switch". Correcting,
+steering or taking back acts on the bound session's requests only.
+
+**Too much appended.** Every hot switch appends about 1–3k tokens of instructions and context that can never be taken
+out, and the old rules are only overruled in words. So the third switch in a call, or appended instructions past 6 000
+tokens in all, or `usage_ratio` ≥ 0.6, makes the next switch a transfer (the voice says so).
+
+**Transfer, step by step.** (1) The voice says it in a few words; Orbit waits for it to finish (≤ 6 s). (2) A carry
+is kept on the server (from, to, the latest turns ≤ 1 200 tokens; 2 minutes). (3) The call ends (`reason: transfer`,
+its note card in the old session) with `transfer: {sid, carry}` in its last state. (4) The page that held it starts a
+new call with X at once, keeping its microphone stream, audio element and AudioContext (no new tap: iOS asks for one
+only for those); `/api/live/start {sid, sdp, carry}` puts the carry in the startup input ("this call continues one the
+user just had with Y; its latest turns follow") and on the first request. No page to take it (closed): nothing starts.
+
+**Machines and agents.** The bound session is a `Target`, so X may be another machine's (`macbook/gammarc2`, through
+the federation) and of any harness; the call stays on the server the page talks to. Cross-machine needs no transfer.
+
+**Measured** (gpt-live-1.1 over WebRTC, 2026-12-02; Chrome's fake microphone playing a spoken script into a temporary
+server with test agents): "Switch to beta" → the question spoken 2.5 s after the words; "Yes" → bound to beta 2.7 s
+later (the turn pause and the moment for a delegation), its words spoken 1 s after; "Which session are you working
+with now?" → "是 beta 会话" from the handover. "Transfer me to alpha" → asked, "Yes" → the goodbye, the old call ended
+6 s later (`transfer`), the page's new call with alpha posted 0.5 s after that and listening 1.5 s after the end, its
+startup input carrying 205 characters of the last call. Each session got its own note card.
 

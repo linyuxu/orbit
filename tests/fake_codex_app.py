@@ -82,7 +82,7 @@ def thread_obj(th, path):
     return {"id": th, "path": path, "model": state["model"], "status": {"type": "idle"}, "turns": []}
 
 
-def ask(method, params, timeout=5.0):
+def ask(method, params, timeout=30.0):
     """A server request; the client's answer (None: none in time)."""
     with wlock:
         next_id[0] += 1
@@ -210,6 +210,15 @@ class Turn:
                                                                "itemId": "exec-g", "command": "make", "cwd": os.getcwd()}, 30)
             logf("answers.log", {"cmd": (cmd or {}).get("decision"), "pid": os.getpid()})
             self.say(f"answer: cmd={(cmd or {}).get('decision')}", "final_answer")
+            return self.end()
+        if t.startswith("askq"):  # the agent's questions (request_user_input): two, the answers logged
+            q = ask("item/tool/requestUserInput", {"threadId": self.thread, "turnId": self.id, "itemId": "q-b", "isBlocking": True,
+                                                   "questions": [{"id": "db", "header": "DB", "question": "Which database?",
+                                                                  "options": [{"label": "Postgres", "description": "the server one"},
+                                                                              {"label": "SQLite", "description": "a file"}]},
+                                                                 {"id": "name", "header": "Name", "question": "What name?", "isOther": True}]})
+            logf("answers.log", {"askq": q})
+            self.say(f"answer: {json.dumps(q, sort_keys=True)}", "final_answer")
             return self.end()
         if t.startswith("approve"):
             cmd = ask("item/commandExecution/requestApproval", {"threadId": self.thread, "turnId": self.id, "itemId": "exec-a",

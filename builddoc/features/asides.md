@@ -2,8 +2,10 @@
 
 **A question about a part of a text is asked where that text is, and answered there; the conversation keeps one
 folded line for it.** Quote Anywhere puts the selection into an input; Ask Anywhere (experimental, `ui.md` §1 #12)
-sends a question about it and shows the answer beside the text. Both work on an answer, a Markdown file, a PDF and a
-side tab, on the desktop and the phone (`ui.md` §1 #11).
+sends a question about it and shows the answer beside the text. Both work on an answer, a Markdown file, a PDF, a page
+Orbit shows (an agent's page, an .html file shown as a page) and a side tab, on the desktop and the phone (`ui.md` §1
+#11). A website (`orbit-agent show URL`, a URL typed in ⌘P) is not one: it is another origin's page (in the app, a
+webview of its own), whose text Orbit cannot read or mark; ⌘L quotes from it.
 
 ## 1. Quote Anywhere
 
@@ -14,7 +16,7 @@ Select text → ❝ Quote (the floating button, ⌘L, or ⌘E → Quote into / Q
 
 - **Nothing is stored but requests.** Ask sends a normal request to the session (queued behind a running one) whose
   text says what it is about; its `origin` is `{kind: "aside", id, quote, prefix, suffix, ask}` plus where the text is:
-  `card` (an answer) or `path` + `lines` (a file), and `pdf` + `page` for a PDF. Follow-ups are more requests with the
+  `card` (an answer) or `path` + `lines` (a file), and `pdf` + `page` for a PDF, `html` (the page's source) for a page. Follow-ups are more requests with the
   same `id`. An aside is the session's cards with that `id`; resolved is a flag on their origins (`POST
   /api/sessions/SID/aside`).
 - **The anchor is a text quote** (W3C text-quote: the quote with what comes before and after), found again whenever
@@ -30,6 +32,7 @@ Select text → ❝ Quote (the floating button, ⌘L, or ⌘E → Quote into / Q
 | An answer | Ask beside Quote, ⌘E → Ask here, the phone's pill | A card under the paragraph (progress, Stop, follow-ups, Resolve); a 💬 with the count beside the text | The requests only |
 | A Markdown file (main pane or side tab) | The same | A callout under the paragraph, written into the file | The file |
 | A PDF (main pane or side tab) | The same | A highlight on the page; a click opens the question and answer over it (Follow up, Open notes); the bar's Notes opens the notes | `<vault>/PDF notes/<title>.md` |
+| A page Orbit shows (beside or as a tab) | The Ask button over the selection, ⌘E → Ask here (in the page) | A highlight in the page; a click opens the question and answer over it (Follow up, Notes) | `<vault>/Page notes/<title>.md` |
 
 ## 3. In a Markdown file
 
@@ -54,6 +57,23 @@ on the first question (`POST /api/pdfnotes`, `/api/pdfnotes/append`: only files 
 is as in §3 with a second line `> *p.N* › “quote”`. Highlights go on every text layer of the page (PDF.js may draw a new
 one beside the old) as each page's text is drawn. ⌘= ⌘- ⌘0 zoom the PDF (`interaction.md` §8).
 
+## 4b. In a page Orbit shows
+
+The pages are an agent's (`orbit-agent show FILE.html` or `-`) and an .html file's (its tab is its source; its menu's
+**Show as page** shows it beside). Each is served at `/show/<id>` in a sandbox of its own origin, so Orbit's page
+cannot reach its text. The server puts a small script in it (`web/src/pageasides.js`, after the keys bridge
+`framekeys.js`) with the page's source and title, and the two talk by messages (`postMessage`, read for what they say
+only):
+- the page reports a selection (its text, what comes before and after, where it is), a click on a highlight, the open
+  box's text moving as it scrolls, a press and Esc in it, ⌘E with a selection;
+- Orbit's page sends the highlights to draw (`page-marks`, again whenever the notes change) and which text the open
+  box is at.
+The notes are a PDF's mechanism with another folder: found by their `Source:` line, which is the file's path when the
+page came from a file (shown again, the same notes), else `page:<hash of its text>` (`POST /api/pdfnotes` with `kind:
+"page"`). Two folders, one mechanism: a PDF's notes were in `PDF notes` before pages could be asked in. Each callout's
+second line is `> *page* › “quote”`. The box over the page is placed over the frame at the text, moved as the page
+scrolls (`interaction.md` §1 #12), hidden while its text is scrolled out; a press in the page or Esc closes it.
+
 ## 5. Experimental gate
 
 Ask Anywhere is on only while Settings → Experimental is shown and its switch is on (settings `experimental` and
@@ -64,4 +84,5 @@ still show (cards, callouts, highlights).
 
 Chrome and WebKit, desktop and phone: ask in an answer, a file and a PDF (in the main pane and a side tab), follow up,
 resolve; the file gets the answer while its editor is open and typed in; a PDF word split by a hyphen is highlighted;
-the PDF box scrolls with the page and closes on a press elsewhere, Esc and a zoom; Experimental hidden turns Ask off.
+the PDF box scrolls with the page and closes on a press elsewhere, Esc and a zoom; a page shown as a page: ask,
+the highlight in it, its box moving with its scroll, closed by a press in it and Esc; Experimental hidden turns Ask off.
