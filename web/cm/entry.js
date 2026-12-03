@@ -35,7 +35,7 @@ import { java } from "@codemirror/lang-java";
 import { go } from "@codemirror/lang-go";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
-import { livePreview, lpRefresh } from "./livepreview.js";
+import { livePreview, lpRefresh, lpField, hostField } from "./livepreview.js";
 
 // ------------------------------------------------------------------ languages by file name
 const EXT = {
@@ -456,6 +456,9 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
     },
     focus: () => view.focus(),
     refresh: () => view.dispatch({ effects: lpRefresh.of(null) }),  // (the live preview built again: a callout's status changed)
+    // an element of the page's shown under the line ending at pos (Markdown, live preview), moving with the text; null: none
+    setField: (pos, el) => view.dispatch({ effects: lpField.of(el ? { pos, el } : null) }),
+    fieldAt: () => { const v = view.state.field(hostField, false); return v ? v.pos : null; },
     linkAt(x, y) {
       const pos = view.posAtCoords({ x, y });
       if (pos == null) return null;

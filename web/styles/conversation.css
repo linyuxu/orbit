@@ -343,7 +343,11 @@ li > .abox { margin-left:-4px; }
 .md .callout-kind { margin-right:8px; font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
 .md blockquote.callout > :last-child { margin-bottom:0; }
 
-/* Ask in a Markdown file: the box over the editor, under the selection (asides.js fileAskBox). */
+/* Ask in a Markdown file: the card in the editor (asides.js fileField), as wide as a callout; under one, its field only,
+   joined to it. Over a PDF or a page: the card over the text (noteCard). */
+.cm-content .afield { margin:6px 32px; font-family:var(--font); line-height:1.5; cursor:auto; white-space:normal; }
+.cm-content .afield.afollow { margin-top:-4px; padding:6px 12px 8px; border-top-left-radius:0; border-top-right-radius:0; }
+.cm-content .afield.afollow .aform { margin-top:0; }
 .afpop { position:fixed; z-index:45; margin:0; box-shadow:var(--menu-shadow); }
 
 /* Ask Anywhere in a PDF: the text asked about, on its page (PDF.js's text is transparent: the mark's tint shows) */

@@ -2082,10 +2082,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             ca.close(); cb.close()
 
     def test_ask_in_place_in_a_markdown_file(self):
-        """Ask in a Markdown file: text selected there → Ask (⌘⏎) → a placeholder callout under its paragraph, saved; the
-        session answers and the answer is written into the file (on disk and in the open editor, no conflict); the
-        editor shows the callout as a box with Follow up, which asks again into a callout after it; the conversation's
-        folded line names the file and goes there. Rendered Markdown draws callouts too."""
+        """Ask in a Markdown file, as in an answer: text selected there → Ask → its card under the paragraph, the keyboard
+        in it; ⌘⏎ → a placeholder callout there, saved; the answer is written into the file (on disk and in the open
+        editor, no conflict) and stays open with the field under it, the keyboard still there: a follow-up goes in a
+        callout after it; Esc folds them; Follow up opens the field again. The conversation's folded line names the
+        file and goes there. Rendered Markdown draws callouts too."""
         self.experimental(True)  # (Experimental: on for this test)
         sid = self.new_session("md-asides")["id"]
         for name, page in self.each():
@@ -2099,7 +2100,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 7 }} }}); }})()")
             self.assertEqual(page.evaluate("fileAskSource().quote"), "rank IC", name)
             page.evaluate("askFile(); 0")
-            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            # its card under the paragraph, in the editor, the keyboard in it (as in an answer)
+            page.wait_for_selector("#fbody .cm-content .afield .aed .cm-content", timeout=3000)
+            in_field = "() => !!(document.activeElement && document.activeElement.closest('.afield'))"
+            self.assertTrue(page.evaluate(in_field), name)
             page.keyboard.type("why rank?"); page.keyboard.press("Meta+Enter")
             page.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/')", timeout=10000)  # (answered: written in)
             text = p.read_text()
@@ -2107,14 +2111,28 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("\n\nNext paragraph.", text)
             self.assertEqual(page.evaluate(f"{ed}.getDoc()"), text, name)  # (the editor holds what the disk has)
             self.assertFalse(page.evaluate(f"!!EDITORS.get({json.dumps(str(p))}).conflict"), name)
-            # the editor's callout box, Follow up
-            page.evaluate(f"(() => {{ const v = {ed}.view; v.dispatch({{ selection: {{ anchor: 0 }} }}); }})()")
-            page.wait_for_selector(".cm-lp-callout [data-cact=follow]", timeout=5000)
+            # still in its card: the answer open (though "-"), the field under it with the keyboard, for a follow-up
+            page.wait_for_selector("#fbody .cm-lp-callout:not(.shut) .cm-lp-cbody", timeout=5000)
+            self.assertIn("answer: About this part", page.inner_text("#fbody .cm-lp-callout"), name)
+            self.assertTrue(page.evaluate(in_field), name)
+            self.assertTrue(page.evaluate("""() => { const c = document.querySelector('#fbody .cm-lp-callout'), f = document.querySelector('#fbody .afield');
+              return !!(c && f && (c.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING)) && !f.querySelector('.ahead'); }"""), name)
             page.screenshot(path=f"/tmp/orbit-md-aside-{name}.png")
-            page.dispatch_event(".cm-lp-callout [data-cact=follow]", "mousedown")
-            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
             page.keyboard.type("and plain IC?"); page.keyboard.press("Meta+Enter")
             page.wait_for_function(f"() => {ed}.getDoc().split('orbit://session/').length === 3", timeout=10000)
+            page.wait_for_function("() => document.querySelectorAll('#fbody .cm-lp-callout:not(.shut)').length === 2", timeout=5000)
+            self.assertTrue(page.evaluate(in_field), name)
+            page.screenshot(path=f"/tmp/orbit-md-aside-follow-{name}.png")
+            # Esc: the card folds (its answers too), the keyboard back in the file
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.querySelector('#fbody .afield') && document.querySelectorAll('#fbody .cm-lp-callout.shut').length === 2", timeout=3000)
+            self.assertTrue(page.evaluate(f"{ed}.view.hasFocus"), name)
+            # Follow up on a folded one: the field under it again, the keyboard in it
+            page.wait_for_selector(".cm-lp-callout [data-cact=follow]", timeout=5000)
+            page.dispatch_event(".cm-lp-callout [data-cact=follow]", "mousedown")
+            page.wait_for_selector("#fbody .afield.afollow .aed .cm-content", timeout=3000)
+            page.wait_for_function(in_field, timeout=3000)
+            page.keyboard.press("Escape")
             t2 = p.read_text()
             self.assertLess(t2.index("why rank?"), t2.index("and plain IC?"))
             self.assertLess(t2.index("and plain IC?"), t2.index("Next paragraph."))
@@ -2158,6 +2176,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("answered in the file", line.inner_text(), name)
             line.click()
             page.wait_for_function(f"() => S.file === {json.dumps(str(p))}", timeout=5000)
+            page.wait_for_selector("#fbody .afield.afollow .aed .cm-content", timeout=5000)  # (its card there, open: the field under it)
+            page.wait_for_function(in_field, timeout=3000)
+            page.keyboard.press("Escape")
             # rendered Markdown (answers, notes, the phone): a callout box
             html = page.evaluate("renderMd('> [!question] Why? · [#3](orbit://session/x#3)\\n> Because.')")
             self.assertIn('class="callout callout-question"', html, name)
@@ -2185,8 +2206,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(fr.evaluate("fileAskSource().quote"), "in detail", name)
             fr.wait_for_selector("#askbtn.show", timeout=3000)  # (Ask beside Quote, in the side tab)
             fr.dispatch_event("#askbtn", "mousedown")
-            fr.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
-            fr.click(".afpop .aed .cm-content"); page.keyboard.type("how much detail?"); page.keyboard.press("Meta+Enter")
+            fr.wait_for_selector(".afield .aed .cm-content", timeout=3000)
+            fr.click(".afield .aed .cm-content"); page.keyboard.type("how much detail?"); page.keyboard.press("Meta+Enter")
             fr.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/{sid}#')", timeout=10000)
             self.assertIn(f"](orbit://session/{sid}#", p.read_text(), name)  # (the main tab's session answered)
             self.assertEqual(fr.evaluate(f"{ed}.getDoc()"), p.read_text(), name)
@@ -2227,8 +2248,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector("#askbtn.show", timeout=3000)
             self.assertEqual(page.evaluate("PAGE_SEL && PAGE_SEL.quote"), "across asset", name)
             page.dispatch_event("#askbtn", "mousedown")
-            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            page.wait_for_selector(".afpop.apage .aed .cm-content", timeout=3000)
+            in_card = "() => !!(document.activeElement && document.activeElement.closest('.afpop.anote'))"
+            self.assertTrue(page.evaluate(in_card), name)
             page.keyboard.type("is that so?"); page.keyboard.press("Meta+Enter")
+            # still in its card, as in an answer: the answer shows there, the keyboard in its field for a follow-up
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apage'); return c && /answer: About this part of the page/.test(c.innerText); }", timeout=10000)
+            self.assertTrue(page.evaluate(in_card), name)
+            page.screenshot(path=f"/tmp/orbit-page-aside-card-{name}.png")
+            page.keyboard.type("and since when?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apage'); return c && c.querySelectorAll('.aitem').length === 2 && /answer: Follow-up on/.test(c.innerText); }", timeout=10000)
+            self.assertTrue(page.evaluate(in_card), name)
+            self.assertIn("2 questions", page.inner_text(".afpop.apage .ast"), name)
+            page.keyboard.press("Escape"); page.wait_for_timeout(150)
+            self.assertEqual(page.locator(".afpop").count(), 0, name)
             notes = None
             for _ in range(100):
                 notes = self.req("POST", "/api/pdfnotes", {"kind": "page", "source": html, "title": "", "create": False})[1]
@@ -2247,7 +2280,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             fr.click("mark.orbit-ahl")
             page.wait_for_selector(".afpop.apage", timeout=3000)
             self.assertIn("is that so?", page.inner_text(".afpop.apage"), name)
-            self.assertEqual(page.locator(".afpop.apage [data-apfollow]").count(), 1, name)
+            self.assertIn("and since when?", page.inner_text(".afpop.apage"), name)  # (its thread: the follow-up too)
+            self.assertEqual(page.locator(".afpop.apage .aed").count(), 1, name)  # (the field for the next one)
             page.screenshot(path=f"/tmp/orbit-page-aside-{name}.png")
             # it moves with the page as it scrolls
             y0 = page.evaluate("document.querySelector('.afpop.apage').getBoundingClientRect().top")
@@ -2270,7 +2304,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
     def test_ask_anywhere_in_a_pdf(self):
         """Ask Anywhere in a PDF: text selected on a page → Ask → the question goes to the session; it is kept in the PDF's
         notes (<vault>/PDF notes/<title>.md, found by its source) as a callout with its page and text, the answer written
-        in; the text is highlighted on its page; a click shows the question and answer, Follow up and the notes."""
+        in; the card stays, as in an answer: the answer shows in it and the keyboard stays in its field for a follow-up;
+        the text is highlighted on its page; a click shows that card again (its thread, the field, the notes)."""
         self.experimental(True)  # (Experimental: on for this test)
         sid = self.new_session("pdf-asides")["id"]
         for name, page in self.each():
@@ -2287,8 +2322,19 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             src = page.evaluate("(() => { const s = pdfAskSource(); return s && [s.page, s.quote]; })()")
             self.assertEqual(src, [1, "across asset"], name)
             page.evaluate("askPdf(); 0")
-            page.wait_for_selector(".afpop .aed .cm-content", timeout=3000)
+            page.wait_for_selector(".afpop.apdf .aed .cm-content", timeout=3000)
+            in_card = "() => !!(document.activeElement && document.activeElement.closest('.afpop.anote'))"
+            self.assertTrue(page.evaluate(in_card), name)
             page.keyboard.type("does it hold?"); page.keyboard.press("Meta+Enter")
+            # still in its card, as in an answer: the answer shows there, the keyboard in its field for a follow-up
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apdf'); return c && /answer: About this part of/.test(c.innerText); }", timeout=10000)
+            self.assertTrue(page.evaluate(in_card), name)
+            page.screenshot(path=f"/tmp/orbit-pdf-aside-card-{name}.png")
+            page.keyboard.type("since when?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apdf'); return c && c.querySelectorAll('.aitem').length === 2 && /answer: Follow-up on/.test(c.innerText); }", timeout=10000)
+            self.assertTrue(page.evaluate(in_card), name)
+            page.keyboard.press("Escape"); page.wait_for_timeout(100)
+            self.assertEqual(page.locator(".afpop").count(), 0, name)
             notes = None
             for _ in range(100):
                 notes = self.req("POST", "/api/pdfnotes", {"source": f"{pdf}", "title": "", "create": False})[1]
@@ -2309,7 +2355,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click()
             page.wait_for_selector(".afpop.apdf", timeout=3000)
             self.assertIn("does it hold?", page.inner_text(".afpop.apdf"), name)
-            self.assertEqual(page.locator(".afpop.apdf [data-apfollow]").count(), 1, name)
+            self.assertIn("since when?", page.inner_text(".afpop.apdf"), name)  # (its thread: the follow-up too)
+            self.assertEqual(page.locator(".afpop.apdf .aed").count(), 1, name)  # (the field for the next one)
             page.screenshot(path=f"/tmp/orbit-pdf-aside-{name}.png")
             # it moves with the page as it scrolls (in the PDF's pages, not over the screen)
             y0 = page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().top")

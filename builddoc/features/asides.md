@@ -25,14 +25,16 @@ Select text → ❝ Quote (the floating button, ⌘L, or ⌘E → Quote into / Q
 - **The conversation shows each aside as one folded line** (`.aline`); the answer shows where the text is.
 - **The Ask box is the input** (`interaction.md` §1 #10): the same editor and keys; ⌘⏎ sends.
 - **A box over the text belongs to it** (`interaction.md` §1 #12): pinned inside the content, closed by a press
-  elsewhere, Esc, or a zoom.
+  elsewhere (nothing typed), Esc, or a zoom.
+- **Asking is the same everywhere** (`interaction.md` §1 #13): sent, the card stays open with the answer coming into
+  it and the keyboard in its field, in an answer, a Markdown file, a PDF and a page alike, until Esc.
 
 | Where | Ask from | The answer shows | Kept in |
 |---|---|---|---|
 | An answer | Ask beside Quote, ⌘E → Ask here, the phone's pill | A card under the paragraph that stays there, as a file's callout: its head (QUESTION · the question · how it stands · copy · Resolve · Delete · ▸ ▾) always, its thread and follow-up field when open; open while asked or answered and when asked from this page, folded once answered elsewhere or after a reload; the highlighted text opens and folds it | The requests only (Delete hides them, over restarts) |
-| A Markdown file (main pane or side tab) | The same | A callout under the paragraph, written into the file | The file |
-| A PDF (main pane or side tab) | The same | A highlight on the page; a click opens the question and answer over it (Follow up, Open notes); the bar's Notes opens the notes | `<vault>/PDF notes/<title>.md` |
-| A page Orbit shows (beside or as a tab) | The Ask button over the selection, ⌘E → Ask here (in the page) | A highlight in the page; a click opens the question and answer over it (Follow up, Notes) | `<vault>/Page notes/<title>.md` |
+| A Markdown file (main pane or side tab) | The same | Its card under the paragraph, in the editor (the field, the keyboard in it); sent, a callout there, written into the file, the field under it for a follow-up (a callout after it); asked from there, open though answered, until Esc | The file |
+| A PDF (main pane or side tab) | The same | Its card over the text (moving with the page): the questions about it and their answers as they come, the field for the next one; sent, it stays, the keyboard in its field; a highlight on the page opens it again; Notes, Esc | `<vault>/PDF notes/<title>.md` |
+| A page Orbit shows (beside or as a tab) | The Ask button over the selection, ⌘E → Ask here (in the page) | The same card as a PDF's, over the page | `<vault>/Page notes/<title>.md` |
 
 ## 3. In a Markdown file
 

@@ -119,13 +119,15 @@ class TableWidget extends WidgetType {
 // An Obsidian callout ("> [!type] title", its body the quote's next lines; "-" after the type: folded): a box, its
 // title and body rendered. Off the cursor only (a click puts the cursor in: its source shows). opts.callout (the host):
 // status(title) → {html, actions: [{id, label}]} | null for its head (a question being answered: progress, Stop;
-// answered: Follow up, Remove), action(id, title) when one is clicked.
+// answered: Follow up, Remove; open: shown open though folded, until folded here; body: html shown for its body, as a
+// question's answer comes), action(id, title) when one is clicked.
 const CALLOUT = /^>[ \t]?\[!([\w-]+)\]([-+]?)[ \t]*(.*)$/;
 const callFolds = new Map();  // title → open: a folded one opened here stays open while the page lives
 class CalloutWidget extends WidgetType {
   constructor(type, fold, title, body, opts, status) {
     super(); this.type = type; this.fold = fold; this.title = title; this.body = body; this.opts = opts; this.status = status;
-    this.open = !!callFolds.get(title);  // (part of what it shows: opened or folded again, it is drawn anew)
+    const st = status ? JSON.parse(status) : null;
+    this.open = callFolds.has(title) ? !!callFolds.get(title) : !!(st && st.open);  // (part of what it shows: drawn anew when it changes)
   }
   eq(o) { return o.type === this.type && o.fold === this.fold && o.title === this.title && o.body === this.body && o.status === this.status && o.open === this.open; }
   toDOM(view) {
@@ -133,12 +135,12 @@ class CalloutWidget extends WidgetType {
     const shut = this.fold === "-" && !this.open;
     box.className = `cm-lp-callout cm-lp-c-${this.type.toLowerCase()}${shut ? " shut" : ""}`;
     const inl = s => this.opts.inline ? this.opts.inline(s) : s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-    const body = this.opts.render ? this.opts.render(this.body) : this.body.split("\n").map(inl).join("<br>");
+    const body = st && st.body ? st.body : this.opts.render ? this.opts.render(this.body) : this.body.split("\n").map(inl).join("<br>");
     box.innerHTML = `<div class="cm-lp-chead"><span class="cm-lp-ckind">${inl(this.type)}</span><span class="cm-lp-ctitle">${inl(this.title)}</span>` +
       (st && st.html ? `<span class="cm-lp-cstatus">${st.html}</span>` : "") +
       (st && st.actions ? st.actions.map(a => `<button class="cm-lp-cact" data-cact="${a.id}">${a.label}</button>`).join("") : "") +
       (this.fold ? `<span class="cm-lp-cfold">${shut ? "▸" : "▾"}</span>` : "") + `</div>` +
-      (shut || !this.body.trim() ? "" : `<div class="cm-lp-cbody md">${body}</div>`);
+      (shut || !(this.body.trim() || (st && st.body)) ? "" : `<div class="cm-lp-cbody md">${body}</div>`);
     box.addEventListener("mousedown", e => {
       if (this.fold && e.target.closest(".cm-lp-cfold")) {  // the arrow first (a title ending with a link sits next to it)
         e.preventDefault(); callFolds.set(this.title, shut); view.dispatch({ effects: lpRefresh.of(null) }); return;
@@ -160,6 +162,28 @@ class CalloutWidget extends WidgetType {
 }
 /* Built again (no change of the text): a callout's status changed (an answer came, a step was taken). */
 export const lpRefresh = StateEffect.define();
+
+// An element of the host's shown in the text, between lines, as a block: {pos, el} (pos: the end of the line it goes
+// under; it moves with the text, and stays after what is inserted right there: a callout put in above it) or null.
+// The same element each time (drawn anew, it is moved, not made again: what is typed in it stays).
+export const lpField = StateEffect.define();
+class HostWidget extends WidgetType {
+  constructor(el) { super(); this.el = el; }
+  eq(o) { return o.el === this.el; }
+  toDOM() { return this.el; }
+  destroy() {}
+  ignoreEvent() { return true; }
+}
+export const hostField = StateField.define({
+  create: () => null,
+  update(v, tr) {
+    if (v && tr.docChanged) v = { ...v, pos: tr.changes.mapPos(v.pos, 1) };
+    for (const e of tr.effects) if (e.is(lpField)) v = e.value;
+    if (v && v.pos > tr.state.doc.length) v = { ...v, pos: tr.state.doc.length };
+    return v;
+  },
+  provide: f => EditorView.decorations.from(f, v => v ? Decoration.set([Decoration.widget({ widget: new HostWidget(v.el), block: true, side: 1 }).range(v.pos)]) : Decoration.none),
+});
 
 // ------------------------------------------------------------------ building the decorations
 const hide = Decoration.replace({});
@@ -437,7 +461,7 @@ export function livePreview(opts) {
     },
     provide: f => EditorView.decorations.from(f, v => v.deco),
   });
-  return [field, lpTheme, Prec.low(EditorView.domEventHandlers({
+  return [field, hostField, lpTheme, Prec.low(EditorView.domEventHandlers({
     mousedown(e, view) {  // a click on an image zooms it (lightbox); on a formula, the cursor goes in: its source shows
       const img = e.target.closest && e.target.closest(".cm-lp-img img");
       if (img && opts.zoom) { e.preventDefault(); opts.zoom(img.src); return true; }

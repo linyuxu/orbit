@@ -20,7 +20,8 @@ only list of shortcuts: the ⌘/ sheet is generated from the same data, and ever
 | 9 | Keep the user's focus | A look does not move the work: a click in a list shows its row where the current work stays in front (a file clicked in the Files panel opens beside, as a preview the next click replaces; the keyboard stays in the list). Going into something is explicit: ⏎ or a double-click (the main pane, the keyboard in it) |
 | 10 | One input | Every field that sends to an agent (the input, an Ask box, a follow-up) is the input's editor with its keys: ⌘⏎ sends, @ / @@ complete, Esc leaves. A box with fewer keys than the input is a bug |
 | 11 | Same key, every host | A key does the same in the main pane, a side tab, a PDF or web view and the native app. The app's menu sends a key down the page's own order (`deskKey`): the focused view's keys first (a PDF's ⌘= ⌘- ⌘0 zoom it), then the table (§8). A key that works in the browser but not the app (or not in a side tab) is a bug |
-| 12 | A box over content belongs to it | A popover on a text or a page (an Ask box, an answer over a PDF) is placed inside that content, so it scrolls with it; a press elsewhere, Esc, or a re-layout of the content (a zoom) closes it |
+| 12 | A box over content belongs to it | A popover on a text or a page (an Ask box, an answer over a PDF) is placed inside that content, so it scrolls with it; a press elsewhere (nothing typed in it), Esc, or a re-layout of the content (a zoom) closes it |
+| 13 | One gesture, one behavior, every surface | A thing done in several places (Ask in an answer, a Markdown file, a PDF, a page) looks and behaves the same in each: the same card (head, thread, field), the same states, the same keys. Asked, the card stays open where it was, the answer comes into it, and the keyboard stays in its field for a follow-up, until Esc. A surface where it closes, jumps or folds instead is a bug |
 
 ## 2. The key handler
 
