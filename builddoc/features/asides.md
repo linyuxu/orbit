@@ -48,7 +48,9 @@ request's (`[#12](orbit://session/SID#12)`) and the `*Answering…*` line with t
 broadcasts `aside_write`; every open editor of that file makes the same change in what it holds (no conflict, nothing
 typed meanwhile lost). The `*Answering…*` line edited away: the answer goes after the callout. The placeholder deleted:
 nothing is written. The callout renders in live preview, in rendered Markdown and on the phone, with its state
-(answering · answered) and Follow up.
+(answering · answered), Follow up and Remove. Remove asks first (as Delete on an answer's card does), then takes the
+callout out of the file and hides its request in the conversation (`POST /api/sessions/SID/aside {cid, delete}`: the
+answered title names the request, not the aside). A placeholder never sent says Not sent, with Send again and Remove.
 
 ## 4. In a PDF
 

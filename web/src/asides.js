@@ -480,20 +480,31 @@ function fileAskResend(path, aid, title) {
     });
   });
 }
-/* Remove a question that was never sent: its callout out of the file. */
-function fileAskRemove(path, aid) {
+/* Remove a question from a file, asked first: its callout out of the file (with the blank lines before it); an answered
+   one (marker: "SID#CID", its title's link) also out of its conversation, as Delete on a conversation's aside does. */
+async function fileAskRemove(path, marker) {
+  const answered = /#\d+$/.test(marker), link = answered ? `orbit://session/${marker})` : `orbit://aside/${marker})`;
+  const ok = await dialog({ title: "Remove this question?",
+    body: answered ? "The question and its answer, from this file and from the conversation." : "It was never sent: its callout goes out of this file.",
+    ok: "Remove", danger: true });
+  if (!ok) return;
   const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
   const v = ed.ed.view, doc = v.state.doc;
-  let n = 1; while (n <= doc.lines && !doc.line(n).text.includes(`orbit://aside/${aid})`)) n++;
+  let n = 1; while (n <= doc.lines && !doc.line(n).text.includes(link)) n++;
   if (n > doc.lines) return;
   let e = n; while (e < doc.lines && /^>/.test(doc.line(e + 1).text)) e++;
-  let s0 = n; while (s0 > 1 && !doc.line(s0 - 1).text.trim()) s0--;  // (with the blank lines before it)
+  let s0 = n; while (s0 > 1 && !doc.line(s0 - 1).text.trim()) s0--;
   v.dispatch({ changes: { from: s0 > 1 ? doc.line(s0 - 1).to : doc.line(n).from, to: doc.line(e).to } });
-  FILE_UNSENT.delete(aid);
+  if (!answered) FILE_UNSENT.delete(marker);
   saveFile(path);
+  if (answered) {
+    const [sid, cid] = marker.split("#");
+    api("POST", `/api/sessions/${encodeURIComponent(sid)}/aside`, { cid: Number(cid), delete: true })
+      .catch(err => { if (!/no aside|not found|no session/i.test(err.message)) toast("Remove: " + err.message); });
+  }
 }
 /* A callout's head in the editor (livepreview.js opts.callout): a question being answered: its progress and Stop; an
-   answered one: Follow up. */
+   answered one: Follow up and Remove. */
 const calloutStatus = title => {
   const w = /orbit:\/\/aside\/([\w-]+)\)/.exec(title);
   if (w) {
@@ -504,7 +515,8 @@ const calloutStatus = title => {
     const word = c.state === "queued" ? "Queued" : ACTIVE.has(c.state) ? ["Working", n ? `${n} step${n === 1 ? "" : "s"}` : "", tool].filter(Boolean).join(" · ") : "Writing…";
     return { html: esc(word), actions: ACTIVE.has(c.state) || c.state === "queued" ? [{ id: "stop:" + w[1], label: "Stop" }] : [] };
   }
-  return /orbit:\/\/session\/[\w~-]+#\d+\)/.test(title) && askOn() ? { actions: [{ id: "follow", label: "Follow up" }] } : null;
+  const d = /orbit:\/\/session\/([\w~-]+#\d+)\)/.exec(title);
+  return d && askOn() ? { actions: [{ id: "follow", label: "Follow up" }, { id: "remove:" + d[1], label: "Remove" }] } : null;
 };
 function calloutAction(id, title, path) {
   if (id.startsWith("stop:")) { const c = FILE_ASIDES.get(id.slice(5)); if (c) asideStop(c.sid, c.id); return; }

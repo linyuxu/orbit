@@ -119,7 +119,7 @@ class TableWidget extends WidgetType {
 // An Obsidian callout ("> [!type] title", its body the quote's next lines; "-" after the type: folded): a box, its
 // title and body rendered. Off the cursor only (a click puts the cursor in: its source shows). opts.callout (the host):
 // status(title) → {html, actions: [{id, label}]} | null for its head (a question being answered: progress, Stop;
-// answered: Follow up), action(id, title) when one is clicked.
+// answered: Follow up, Remove), action(id, title) when one is clicked.
 const CALLOUT = /^>[ \t]?\[!([\w-]+)\]([-+]?)[ \t]*(.*)$/;
 const callFolds = new Map();  // title → open: a folded one opened here stays open while the page lives
 class CalloutWidget extends WidgetType {

@@ -168,13 +168,17 @@ class Requests:
                                         "hidden": bool((c or {}).get("hidden"))}
         return out
 
-    def aside_delete(self, sid: str, aid: str) -> list[int]:
+    def aside_delete(self, sid: str, aid: str, cid: int | str | None = None) -> list[int]:
         """A question asked in place deleted: its requests hidden (kept hidden over restarts, as an edited request's
-        old card), its card and folded lines gone from every screen. Refused while one of them runs."""
+        old card), its card and folded lines gone from every screen. Refused while one of them runs. `cid` instead of
+        `aid`: the aside that request is of (a file's answered callout names its request, not its aside)."""
         s = self.get(sid)
         self._ensure_loaded(s)
         gone = []
         with self.lock:
+            if not aid and cid is not None:
+                o = next((c.get("origin") or {} for c in s.cards if str(c["id"]) == str(cid)), {})
+                aid = o.get("id") if o.get("kind") == "aside" else ""
             mine = [c for c in s.cards if (c.get("origin") or {}).get("kind") == "aside" and (c.get("origin") or {}).get("id") == aid]
             if not mine:
                 raise ValueError(f"no aside {aid!r}")

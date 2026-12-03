@@ -10,6 +10,7 @@ ORBIT_UI_BROWSERS=chromium (or webkit) runs one of them.
 """
 
 import json
+import re
 import urllib.parse
 from urllib.parse import quote
 import os
@@ -2117,6 +2118,31 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             t2 = p.read_text()
             self.assertLess(t2.index("why rank?"), t2.index("and plain IC?"))
             self.assertLess(t2.index("and plain IC?"), t2.index("Next paragraph."))
+            # Remove (the follow-up's), asked first: Cancel keeps it; Remove takes it out of the file and the conversation
+            fcid = re.search(r"and plain IC\? · \[#(\d+)\]", t2).group(1)
+            rm = f".cm-lp-callout [data-cact='remove:{sid}#{fcid}']"
+            page.wait_for_selector(rm, timeout=5000)
+            page.dispatch_event(rm, "mousedown")
+            page.wait_for_selector(".dialog button.danger[data-ok]", timeout=3000)
+            page.screenshot(path=f"/tmp/orbit-md-aside-remove-{name}.png")
+            page.click(".dialog [data-cancel]")
+            page.wait_for_timeout(300)
+            self.assertEqual(p.read_text(), t2, name)
+            page.dispatch_event(rm, "mousedown")
+            page.click(".dialog button.danger[data-ok]")
+            page.wait_for_function(f"() => !{ed}.getDoc().includes('and plain IC?')", timeout=5000)
+            end = time.time() + 5
+            while time.time() < end and "and plain IC?" in p.read_text():
+                time.sleep(0.1)
+            t3 = p.read_text()
+            self.assertNotIn("and plain IC?", t3, name)
+            self.assertIn("why rank?", t3, name)
+            self.assertIn("each month.\n\n> [!question]- why rank?", t3, name)
+            self.assertRegex(t3, r"\n> [^\n]*\n\nNext paragraph\.", name)  # (no blank lines left behind)
+            end = time.time() + 5
+            while time.time() < end and not next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid), {}).get("hidden"):
+                time.sleep(0.1)
+            self.assertTrue(next(x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid).get("hidden"), name)
             # the conversation's folded line: names the file, goes there
             page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
             line = page.locator("#cards .aline", has_text=f"plan-{name}.md:3").first  # (this browser's; the other's are there too)
