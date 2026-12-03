@@ -544,6 +544,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._json({"version": __version__})
         if p == "/api/settings":
             return self._json(self.desk.settings)
+        if p == "/api/asides":  # ?path=: which of a file's questions asked in place became requests (asides.js)
+            return self._json({"asides": self.desk.asides_in(parse_qs(u.query).get("path", [""])[0])})
         if p == "/api/keys":  # Orbit's own API keys: whether each is set and its last four characters (this machine only)
             if self.from_remote:
                 return self._json({"error": "only on the server's own machine"}, 403)

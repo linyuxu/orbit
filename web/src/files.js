@@ -119,6 +119,7 @@ function mountFile(path, ed, f) {
       zoom: url => openLightbox(url),
     });
     if (typeof isTitledNote === "function" && isTitledNote(path)) mountNoteTitle(path, ed);
+    if (typeof fileAsidesLoad === "function" && isMdPath(path) && /orbit:\/\/aside\//.test(f.text)) fileAsidesLoad(path);  // (placeholders: were they sent?)
     applyReveal(path);
     if (!ed.host.dataset.linkmenu) {  // a link's own menu (right-click on it): how to open it
       ed.host.dataset.linkmenu = "1";

@@ -2396,6 +2396,37 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("Allow once", page.inner_text("#card-1 .asked"), name)
         self.req("POST", f"/api/sessions/{sid}/stop")
 
+    def test_a_question_never_sent_is_sent_again(self):
+        """A placeholder in a file whose request was never made (the server restarting as it was asked: a real one,
+        2026-12-02) is not left "Sending…": opening the file asks the server (GET /api/asides) and its head says Not
+        sent, with Send again (to the session, a failed try retried) and Remove."""
+        import urllib.parse
+        self.experimental(True)
+        sid = self.new_session("unsent")["id"]
+        for name, page in self.each():
+            aid = f"alost{name}"
+            md = Path(self.work, f"unsent-{name}.md")
+            md.write_text(f"# U\n\nRank IC is used here.\n\n> [!question] why rank? · [#…](orbit://aside/{aid})\n> *Answering…*\n\nTail.\n")
+            self.assertEqual(self.req("GET", "/api/asides?path=" + urllib.parse.quote(str(md)))[1]["asides"], {}, name)
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.evaluate("""() => { const real = window.api; window.FAILS = 1;
+              window.api = (m, url, b, o) => (m === "POST" && url.endsWith("/send") && FAILS-- > 0)
+                ? Promise.reject(Object.assign(new Error("Bad Gateway"), { status: 502 })) : real(m, url, b, o); }""")
+            page.evaluate(f"openFile({json.dumps(str(md))}); 0")
+            page.wait_for_selector(f"#fbody .cm-lp-callout [data-cact='resend:{aid}']", timeout=10000)
+            self.assertIn("Not sent", page.inner_text("#fbody .cm-lp-callout"), name)
+            page.screenshot(path=f"/tmp/orbit-unsent-{name}.png")
+            page.dispatch_event(f"#fbody .cm-lp-callout [data-cact='resend:{aid}']", "mousedown")
+            end = time.time() + 15
+            while time.time() < end and "orbit://session/" not in md.read_text():
+                time.sleep(0.2)
+            text = md.read_text()
+            self.assertIn("> [!question]- why rank? · [#", text, name)  # (its own placeholder took the answer)
+            self.assertIn("Rank IC is used here.", text.split("answer: About this part", 1)[1], name)  # (about the paragraph above)
+            got = self.req("GET", "/api/asides?path=" + urllib.parse.quote(str(md)))[1]["asides"]
+            self.assertEqual(list(got), [aid], name)
+
     def test_status_bar_usage_is_short(self):
         """The status bar's plan usage is short (its room is the status bar's): a name and a percent each, a bar only
         when something is used, when it resets only when it runs low; the title has every window and reset."""

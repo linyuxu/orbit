@@ -154,6 +154,20 @@ class Requests:
         self.save()
         return done
 
+    def asides_in(self, path: str) -> dict:
+        """The questions asked in place in a file that became requests: aside id → {sid, cid, state} (from what the
+        sessions keep of their requests' origins: none loaded for it). A placeholder in the file not here was never
+        sent (the page's send failed: the server restarting, the network)."""
+        out = {}
+        with self.lock:
+            for s in self.sessions.values():
+                for cid, o in (s.origins or {}).items():
+                    if isinstance(o, dict) and o.get("kind") == "aside" and o.get("path") == path and o.get("id"):
+                        c = next((x for x in s.cards if str(x.get("id")) == str(cid)), None) if s.cards else None
+                        out[o["id"]] = {"sid": s.id, "cid": c["id"] if c else float(cid), "state": (c or {}).get("state", "sent"),
+                                        "hidden": bool((c or {}).get("hidden"))}
+        return out
+
     def aside_delete(self, sid: str, aid: str) -> list[int]:
         """A question asked in place deleted: its requests hidden (kept hidden over restarts, as an edited request's
         old card), its card and folded lines gone from every screen. Refused while one of them runs."""

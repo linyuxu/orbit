@@ -360,6 +360,26 @@ function asidesMenuItems() {
    answer a callout under that paragraph. The page puts the placeholder in and saves (its title's link names the aside:
    orbit://aside/AID, the server finds it by that); the answer replaces it; follow-ups are callouts after it. */
 const FILE_ASIDES = new Map();  // aside id → its request's card (any session's: the live events), for a callout's head
+const FILE_UNSENT = new Set();  // aside ids whose placeholder is in a file but no request was ever made (its send failed)
+/* A file opened: which of its placeholders became requests (GET /api/asides, from what the sessions keep); the others
+   were never sent (the server restarting as it was asked, the network): their head says so, with Send again. */
+async function fileAsidesLoad(path) {
+  let r; try { r = await api("GET", `/api/asides?path=${encodeURIComponent(path)}`); } catch { return; }
+  for (const [aid, x] of Object.entries(r.asides || {})) if (!FILE_ASIDES.has(aid)) FILE_ASIDES.set(aid, { sid: x.sid, id: x.cid, state: x.state });
+  const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
+  for (const m of ed.ed.getDoc().matchAll(/orbit:\/\/aside\/([\w-]+)\)/g)) if (!FILE_ASIDES.has(m[1])) FILE_UNSENT.add(m[1]);
+  if (ed.ed.refresh) ed.ed.refresh();
+}
+/* Send an aside's request, again while the server restarts (a few seconds); FILE_UNSENT when it never got there. */
+async function asideSendRetry(sid, payload, aid) {
+  for (let k = 0; k < 6; k++) {
+    try { const c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, payload); FILE_UNSENT.delete(aid); return c; }
+    catch (e) { if (e.status && e.status < 500 && e.status !== 409) { FILE_UNSENT.add(aid); toast("Ask: " + e.message); return null; } }
+    await new Promise(ok => setTimeout(ok, 1500 + k * 500));
+  }
+  FILE_UNSENT.add(aid); toast("Ask: not sent (Orbit's server did not answer): Send again on its callout");
+  return null;
+}
 const isMdFile = p => /\.(md|markdown|mdx)$/i.test(p || "");
 /* What is selected in the Markdown file in front: {path, lines, quote, prefix, suffix, from, to}; null otherwise. */
 function fileAskSource() {
@@ -435,11 +455,42 @@ async function fileAskSend(src, sid, text) {
     ? `Follow-up on what I asked in ${agentPath(src.path)} (your answer #${src.follow}), asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file.\n\n${text}`
     : `About this part of ${agentPath(src.path)}:${src.lines} (asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file):\n${src.quote.split("\n").map(l => "> " + l).join("\n")}\n\n${text}`;
   const origin = { kind: "aside", id: aid, path: src.path, lines: src.lines, quote: src.quote, prefix: src.prefix || "", suffix: src.suffix || "", ask: text };
-  try {
-    const c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, { text: body, origin });
-    if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
-  } catch (e) { toast("Ask: " + e.message); }
+  const c = await asideSendRetry(sid, { text: body, origin }, aid);
+  if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
   ed.ed.refresh && ed.ed.refresh();
+}
+/* Send again a question whose placeholder is in the file but never became a request: its words from its head, the
+   text it is about from the paragraph above it; the same placeholder takes the answer. */
+function fileAskResend(path, aid, title) {
+  const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
+  const doc = ed.ed.view.state.doc;
+  let n = 1; while (n <= doc.lines && !doc.line(n).text.includes(`orbit://aside/${aid})`)) n++;
+  if (n > doc.lines) return;
+  let a = n - 1; while (a >= 1 && !doc.line(a).text.trim()) a--;
+  let b = a; while (b > 1 && doc.line(b - 1).text.trim() && !/^>/.test(doc.line(b - 1).text)) b--;
+  const quote = a >= 1 ? doc.sliceString(doc.line(b).from, doc.line(a).to) : "";
+  const text = title.replace(/^\s*/, "").replace(/ · \[#…\]\(orbit:[^)]*\)\s*$/, "");
+  fileAskSession(sid => {
+    const body = `About this part of ${agentPath(path)}:${b}-${a} (asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file):\n${quote.split("\n").map(l => "> " + l).join("\n")}\n\n${text}`;
+    const origin = { kind: "aside", id: aid, path, lines: `${b}-${a}`, quote, ask: text };
+    FILE_UNSENT.delete(aid); ed.ed.refresh && ed.ed.refresh();
+    asideSendRetry(sid, { text: body, origin }, aid).then(c => {
+      if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); }
+      ed.ed.refresh && ed.ed.refresh();
+    });
+  });
+}
+/* Remove a question that was never sent: its callout out of the file. */
+function fileAskRemove(path, aid) {
+  const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
+  const v = ed.ed.view, doc = v.state.doc;
+  let n = 1; while (n <= doc.lines && !doc.line(n).text.includes(`orbit://aside/${aid})`)) n++;
+  if (n > doc.lines) return;
+  let e = n; while (e < doc.lines && /^>/.test(doc.line(e + 1).text)) e++;
+  let s0 = n; while (s0 > 1 && !doc.line(s0 - 1).text.trim()) s0--;  // (with the blank lines before it)
+  v.dispatch({ changes: { from: s0 > 1 ? doc.line(s0 - 1).to : doc.line(n).from, to: doc.line(e).to } });
+  FILE_UNSENT.delete(aid);
+  saveFile(path);
 }
 /* A callout's head in the editor (livepreview.js opts.callout): a question being answered: its progress and Stop; an
    answered one: Follow up. */
@@ -447,6 +498,7 @@ const calloutStatus = title => {
   const w = /orbit:\/\/aside\/([\w-]+)\)/.exec(title);
   if (w) {
     const c = FILE_ASIDES.get(w[1]);
+    if (!c && FILE_UNSENT.has(w[1])) return { html: "Not sent", actions: [{ id: "resend:" + w[1], label: "Send again" }, { id: "remove:" + w[1], label: "Remove" }] };
     if (!c) return { html: "Sending…" };
     const n = (c.steps || []).filter(s => s.kind === "tool").length, tool = ACTIVE.has(c.state) ? currentTool(c) : "";
     const word = c.state === "queued" ? "Queued" : ACTIVE.has(c.state) ? ["Working", n ? `${n} step${n === 1 ? "" : "s"}` : "", tool].filter(Boolean).join(" · ") : "Writing…";
@@ -456,6 +508,8 @@ const calloutStatus = title => {
 };
 function calloutAction(id, title, path) {
   if (id.startsWith("stop:")) { const c = FILE_ASIDES.get(id.slice(5)); if (c) asideStop(c.sid, c.id); return; }
+  if (id.startsWith("resend:")) { fileAskResend(path, id.slice(7), title); return; }
+  if (id.startsWith("remove:")) { fileAskRemove(path, id.slice(7)); return; }
   if (id !== "follow") return;
   const m = /orbit:\/\/session\/([\w~-]+)#(\d+)\)/.exec(title), ed = EDITORS.get(path); if (!m || !ed || !ed.ed) return;
   const v = ed.ed.view, doc = v.state.doc;
