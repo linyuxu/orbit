@@ -2498,21 +2498,32 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and the fox?"); page.click("#card-1 .abox [data-asend]")  # (its send button)
             self.wait_card(sid, n0 + 2, ("completed",))
             page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
-            self.assertEqual(page.inner_text("#card-1 .amark").strip(), "2", name)
-            self.assertEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1 + (1 if name == "webkit" else 0), name)  # (⌘E → Asides; the second browser: the first's too)
-            # resolved: greyed, folded; on the server
+            self.assertEqual(page.inner_text("#card-1 .abox .ast").strip(), "2 questions", name)
+            self.assertEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1, name)  # (⌘E → Asides; the first browser's was deleted at its end)
+            # resolved: greyed and folded to its head (it stays under the text, as a file's callout); on the server
             page.click("#card-1 .abox [data-aresolve]")
-            page.wait_for_function("() => !document.querySelector('#card-1 .abox') && document.querySelector('#card-1 mark.ahl.done')", timeout=5000)
+            page.wait_for_selector("#card-1 .abox.done.shut", timeout=5000)
+            self.assertTrue(page.evaluate("!!document.querySelector('#card-1 mark.ahl.done')"), name)
             self.assertTrue(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"][n0]["origin"].get("resolved"), name)
-            # a reload: found again; its marker opens it
+            # a reload: found again, folded (answered); its head opens it, its arrow folds it
             page.reload(); page.evaluate(f"switchTo({json.dumps(sid)}); 0")
-            page.wait_for_selector("#card-1 .amark", timeout=8000)
-            page.click(f"#card-1 .amark[data-aside={json.dumps(c['origin']['id'])}]")
+            page.wait_for_selector("#card-1 .abox.shut", timeout=8000)
+            self.assertEqual(page.locator("#card-1 .amark").count(), 0, name)  # (no marker: the card itself)
+            page.click("#card-1 .abox .aabout")
             page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=5000)
-            page.click("#card-1 .abox [data-afold]")
-            self.assertEqual(page.locator("#card-1 .abox").count(), 0, name)
-            page.click(f"#card-{n0 + 1} .aline")  # (the folded line: to it)
-            page.wait_for_selector("#card-1 .abox", timeout=3000)
+            page.screenshot(path=f"/tmp/orbit-aside-open-{name}.png")
+            page.click("#card-1 .abox .afoldbtn")
+            page.wait_for_selector("#card-1 .abox.shut", timeout=3000)
+            page.click(f"#card-{n0 + 1} .aline")  # (the folded line: to it, open)
+            page.wait_for_selector("#card-1 .abox:not(.shut)", timeout=3000)
+            # deleted: gone from the answer and the conversation, hidden on the server
+            page.click("#card-1 .abox [data-adelete]")
+            page.wait_for_selector("button.danger[data-ok]", timeout=3000)  # (asked first: it cannot be undone here)
+            page.click("button.danger[data-ok]")
+            page.wait_for_function("() => !document.querySelector('#card-1 .abox')", timeout=5000)
+            self.assertEqual(page.locator(f"#card-{n0 + 1}").count(), 0, name)
+            cards = self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]
+            self.assertTrue(all(x.get("hidden") for x in cards if (x.get("origin") or {}).get("id") == c["origin"]["id"]), name)
             page.evaluate("getSelection().removeAllRanges(); 0")
 
     def test_the_shell_fits_its_panel(self):
@@ -2903,11 +2914,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and delta?"); page.click("#card-1 .abox [data-asend]")
                 self.wait_card(sid, n0 + 2, ("completed",))
                 page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
-                page.click("#card-1 .abox [data-afold]")
-                self.assertEqual(page.locator("#card-1 .abox").count(), 0, name)
+                page.click("#card-1 .abox .afoldbtn")  # (folded to its head, as a file's callout)
+                page.wait_for_selector("#card-1 .abox.shut", timeout=3000)
                 self.assertGreaterEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1, name)  # (the session sheet's Asides)
                 page.click(f"#card-{n0 + 1} .aline")
-                page.wait_for_selector("#card-1 .abox", timeout=3000)
+                page.wait_for_selector("#card-1 .abox:not(.shut)", timeout=3000)
             finally:
                 ctx.close()
 

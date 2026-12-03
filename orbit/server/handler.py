@@ -1386,7 +1386,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                                                                {"text": b["text"]} if "text" in b else {"option": b.get("option")}))
                     except LookupError as e:
                         return self._json({"error": str(e)}, 409)
-                if action == "aside":  # {id, resolved}: a question asked in place, put away (greyed) or back
+                if action == "aside":  # {id, resolved}: a question asked in place, put away (greyed) or back; {id, delete}: gone
+                    if b.get("delete"):
+                        return self._json({"hidden": self.desk.aside_delete(sid, str(b.get("id") or ""))})
                     return self._json({"cards": self.desk.aside_resolve(sid, str(b.get("id") or ""), bool(b.get("resolved")))})
                 if action == "edit":
                     return self._json(self.desk.edit(sid, int(b.get("cid", 0)), b.get("text", "")))

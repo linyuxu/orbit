@@ -48,6 +48,21 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertEqual((ok["origin"]["path"], ok["origin"]["lines"]), ("/tmp/x.md", "4-6"))
         self.assertNotIn("card", ok["origin"])
 
+    def test_an_aside_is_deleted(self):
+        """Deleted: its requests hidden (kept so over restarts: the session's hidden list); refused while one runs."""
+        s = self.new_session("aside-delete")
+        o = {"kind": "aside", "id": "d1", "card": 1, "quote": "q", "ask": "?"}
+        c = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "slow job", "origin": o})[1]
+        self.wait_card(s["id"], c["id"], ("running",))
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/aside", {"id": "d1", "delete": True})[0], 400)
+        self.req("POST", f"/api/sessions/{s['id']}/stop")
+        self.wait_card(s["id"], c["id"], ("cancelled",))
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/aside", {"id": "d1", "delete": True})
+        self.assertEqual((code, r["hidden"]), (200, [c["id"]]), r)
+        self.assertTrue(next(x for x in self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"] if x["id"] == c["id"]).get("hidden"))
+        self.assertIn(c["id"], self.desk.get(s["id"]).hidden)
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/aside", {"id": "nope", "delete": True})[0], 400)
+
     def test_a_pdfs_notes_are_found_by_its_source(self):
         """A PDF's notes: <vault>/PDF notes/<title>.md, made once with its title and source, found again by the source
         (not the title); a placeholder appended there only (no other file)."""

@@ -888,3 +888,9 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 .md .callout-title a { color:var(--ink-3); font-weight:400; text-decoration:none; }
 .md .callout-kind { margin-right:8px; font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
 .md blockquote.callout > :last-child { margin-bottom:0; }
+
+/* An aside's card folds as a file's callout (asides.js boxHtml) */
+.abox .akind { font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); flex:none; }
+.abox .aabout { color:var(--ink); }
+.abox .ast { flex:none; color:var(--ink-3); }
+.abox .afoldbtn { flex:none; color:var(--ink-3); padding:4px 10px; min-width:32px; text-align:center; }

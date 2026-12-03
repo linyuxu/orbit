@@ -29,7 +29,7 @@ Select text → ❝ Quote (the floating button, ⌘L, or ⌘E → Quote into / Q
 
 | Where | Ask from | The answer shows | Kept in |
 |---|---|---|---|
-| An answer | Ask beside Quote, ⌘E → Ask here, the phone's pill | A card under the paragraph (progress, Stop, follow-ups, Resolve); a 💬 with the count beside the text | The requests only |
+| An answer | Ask beside Quote, ⌘E → Ask here, the phone's pill | A card under the paragraph that stays there, as a file's callout: its head (QUESTION · the question · how it stands · copy · Resolve · Delete · ▸ ▾) always, its thread and follow-up field when open; open while asked or answered and when asked from this page, folded once answered elsewhere or after a reload; the highlighted text opens and folds it | The requests only (Delete hides them, over restarts) |
 | A Markdown file (main pane or side tab) | The same | A callout under the paragraph, written into the file | The file |
 | A PDF (main pane or side tab) | The same | A highlight on the page; a click opens the question and answer over it (Follow up, Open notes); the bar's Notes opens the notes | `<vault>/PDF notes/<title>.md` |
 | A page Orbit shows (beside or as a tab) | The Ask button over the selection, ⌘E → Ask here (in the page) | A highlight in the page; a click opens the question and answer over it (Follow up, Notes) | `<vault>/Page notes/<title>.md` |

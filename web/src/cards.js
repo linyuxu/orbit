@@ -407,7 +407,7 @@ function renderCard(c) {
   if (c.sid !== S.current || S.file) return;
   const box = $("#cards");
   let el = document.getElementById("card-" + c.id);
-  if (c.hidden) { if (el) el.remove(); return; }
+  if (c.hidden) { if (el) el.remove(); if (typeof isAside === "function" && isAside(c)) asideChanged(c); return; }  // (a deleted aside: its card under the text goes too)
   if (!el && CONV.sid === c.sid && CONV.from > 0) {  // one of the earlier cards not drawn: it stays undrawn
     const first = box.querySelector(".card");
     if (first && c.id < +first.id.slice(5)) return;

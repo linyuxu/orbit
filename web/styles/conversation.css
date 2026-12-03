@@ -361,3 +361,12 @@ li > .abox { margin-left:-4px; }
 .needs .nt { margin-top:6px; font-size:calc(11px * var(--ui-k)); color:var(--ink-3); }
 .asked { display:flex; align-items:center; gap:6px; margin:4px 0; font-size:calc(12px * var(--ui-k)); color:var(--ink-3); }
 .asked b { color:var(--ink-2); font-weight:calc(500 + var(--wd)); }
+
+/* An aside's card as a file's callout: its head always (QUESTION · the question · how it stands · ▸ ▾), its thread
+   and field when open */
+.abox .ahead { cursor:pointer; }
+.abox .akind { font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); flex:none; }
+.abox .aabout { color:var(--ink); font-weight:calc(500 + var(--wd)); }
+.abox .ast { flex:none; color:var(--ink-3); }
+.abox .afoldbtn { flex:none; color:var(--ink-3); padding:2px 8px; margin:-2px -4px -2px 0; min-width:24px; text-align:center; }
+.abox.shut { padding-bottom:8px; }

@@ -14,7 +14,7 @@
    The phone's app (web/m) loads this file too: its cards are drawn alike (.card > .ans > .md); it asks from the pill
    beside its Quote (m-conv.js), lists asides in its session sheet, and has no Ask button of this page's nor ⌘E. */
 const ASIDE_DESK = !!document.getElementById("quotebtn");  // (the desktop's page; else the phone's)
-const ASIDE = { open: new Set(), draft: null, typed: new Map() };
+const ASIDE = { open: new Set(), shut: new Set(), draft: null, typed: new Map() };
 const isAside = c => !!(c && c.origin && c.origin.kind === "aside");
 const shortQ = (q, n = 60) => { const t = String(q || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const asideId = () => "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -32,6 +32,10 @@ function asidesOf(sid) {
   return out;
 }
 const asideResolved = a => a.cards.length > 0 && a.cards.every(c => c.origin.resolved);
+const asideBusy = a => a.cards.some(c => ACTIVE.has(c.state) || c.state === "queued");
+/* Its card shows open: opened by the user, or (not folded by them) while it is asked or answered; else folded, as a
+   file's answered callout (`[!question]-`): its head only. */
+const asideOpen = a => ASIDE.open.has(a.id) || (!ASIDE.shut.has(a.id) && (!!a.draft || !a.cards.length || asideBusy(a)));
 
 /* ---------- finding the quoted text again: the answer's text without whitespace, and where each character is */
 const noWs = (t, skip = /\s/g) => String(t || "").replace(skip, "");
@@ -132,15 +136,23 @@ function threadHtml(a) {
   }).join(""));
 }
 function boxHtml(a) {
-  const done = asideResolved(a), n = a.cards.length;
-  return `<div class="abox${done ? " done" : ""}" data-abox="${esc(a.id)}">` +
-    `<div class="ahead">${I("chat", 12)}<span class="aabout" title="${esc(a.anchor.quote)}">About “${esc(shortQ(a.anchor.quote, 70))}”</span>` +
+  const done = asideResolved(a), n = a.cards.length, open = asideOpen(a), busy = asideBusy(a);
+  const first = n ? (a.cards[0].origin.ask || a.cards[0].text) : "";
+  const last = n ? a.cards[n - 1] : null;
+  const st = !n ? "asking" : busy ? (last.state === "queued" ? "queued" : "answering…") : last.state === "completed" ? `${n > 1 ? n + " questions" : "answered"}` : (STATE_WORD[last.state] || last.state).toLowerCase();
+  return `<div class="abox${done ? " done" : ""}${open ? "" : " shut"}" data-abox="${esc(a.id)}">` +
+    `<div class="ahead" data-atoggle="${esc(a.id)}" title="${open ? "Fold" : "Open"} (click)"><span class="akind">Question</span>` +
+    `<span class="aabout" title="${esc(a.anchor.quote)}">${esc(first ? shortQ(first, 80) : `About “${shortQ(a.anchor.quote, 60)}”`)}</span>` +
+    `<span class="ast">${esc(st)}</span>` +
     (n ? `<button class="ibtn sm" data-acopy="${esc(a.id)}" title="Copy the questions and answers">${I("copy", 12)}</button>` +
-         `<button class="btn sm" data-aresolve="${esc(a.id)}" title="${done ? "Open it again" : "Resolved: greyed, folded"}">${done ? "Reopen" : "Resolve"}</button>` : "") +
-    `<button class="ibtn sm" data-afold="${esc(a.id)}" title="${n ? "Fold (Esc)" : "Cancel (Esc)"}">${I("x", 12)}</button></div>` +
-    `<div class="athread">${threadHtml(a)}</div>` +
-    `<div class="aform"><div class="aed" data-ainput="${esc(a.id)}"></div>` +
-    `<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div></div>`;
+         `<button class="btn sm" data-aresolve="${esc(a.id)}" title="${done ? "Open it again" : "Resolved: greyed"}">${done ? "Reopen" : "Resolve"}</button>` +
+         (busy ? "" : `<button class="ibtn sm" data-adelete="${esc(a.id)}" title="Delete it: the questions and answers, and their lines in the conversation">${I("x", 12)}</button>`)
+       : `<button class="ibtn sm" data-afold="${esc(a.id)}" title="Cancel (Esc)">${I("x", 12)}</button>`) +
+    (n ? `<span class="afoldbtn" data-atoggle="${esc(a.id)}">${open ? "▾" : "▸"}</span>` : "") + `</div>` +
+    (open ? `<div class="athread">${threadHtml(a)}</div>` +
+      `<div class="aform"><div class="aed" data-ainput="${esc(a.id)}"></div>` +
+      `<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div>` : "") +
+    `</div>`;
 }
 /* Where a card goes: under the paragraph (list item, heading, quote) the text ends in; a code block's or a table's: under it. */
 function placeBox(md, after, a) {
@@ -151,7 +163,7 @@ function placeBox(md, after, a) {
   box.innerHTML = boxHtml(a);
   const el = box.firstChild;
   if (blk.matches("li")) blk.appendChild(el); else blk.after(el);
-  mountEditor(el);
+  if (asideOpen(a)) mountEditor(el);
   return el;
 }
 /* Its field: the input's own editor (composer.js: live preview, the Emacs keys, grows as it fills); ⌘⏎ sends (as the
@@ -203,9 +215,7 @@ function decorateCard(cardEl) {
     const r = findAnchor(md, a.anchor), done = asideResolved(a);
     const ms = r ? markRange(r, a.id, done) : [];
     if (!ms.length) continue;  // (the text is not there: its folded line shows it, asideLost)
-    const last = ms[ms.length - 1], n = a.cards.length;
-    last.insertAdjacentHTML("afterend", `<button class="amark${done ? " done" : ""}${ASIDE.open.has(a.id) ? " on" : ""}" data-aside="${esc(a.id)}" title="${n ? `${n} question${n === 1 ? "" : "s"} asked here` : "Asking here"} (click: ${ASIDE.open.has(a.id) ? "fold" : "open"})">${I("chat", 11)}${n > 1 ? n : ""}</button>`);
-    if (ASIDE.open.has(a.id)) placeBox(md, last.nextElementSibling, a);
+    placeBox(md, ms[ms.length - 1], a);  // (its card stays under the paragraph, folded or open, as a file's callout)
   }
 }
 /* An open aside whose text is not in a drawn answer (its answer not drawn, or the text gone): its card under its first
@@ -214,7 +224,7 @@ function asideLost() {
   for (const a of asidesOf(S.current).values()) {
     if (!ASIDE.open.has(a.id) || !a.cards.length || $(`.abox[data-abox="${CSS.escape(a.id)}"]`)) continue;
     const slot = $(`#card-${a.cards[0].id} .alost`);
-    if (slot) { slot.innerHTML = boxHtml(a); mountEditor(slot.firstChild); }
+    if (slot) { slot.innerHTML = boxHtml(a); if (asideOpen(a)) mountEditor(slot.firstChild); }
   }
 }
 function decorateAll() {
@@ -228,7 +238,8 @@ function asideChanged(c) {
   if (c.origin.path) return;  // (a file's: its callout, fileAsideCard)
   if (c.sid !== S.current || S.file) return;
   const box = $(`.abox[data-abox="${CSS.escape(c.origin.id)}"]`), a = asidesOf(c.sid).get(c.origin.id);
-  if (box && a && box.querySelectorAll(".aitem").length === a.cards.length && box.classList.contains("done") === asideResolved(a)) {
+  if (box && a && asideOpen(a) && !box.classList.contains("shut") && box.querySelectorAll(".aitem").length === a.cards.length
+      && box.classList.contains("done") === asideResolved(a) && !!box.querySelector("[data-adelete]") === !asideBusy(a)) {
     box.querySelector(".athread").innerHTML = threadHtml(a);
     return;
   }
@@ -258,6 +269,7 @@ async function asideSend(id, text) {
   try { c = await api("POST", `/api/sessions/${encodeURIComponent(sid)}/send`, { text: body, origin }); }
   catch (e) { toast("Ask: " + e.message); return; }
   ASIDE.typed.delete(id);
+  ASIDE.open.add(id); ASIDE.shut.delete(id);  // (asked here: it stays open for its answer until folded)
   if (ASIDE.draft && ASIDE.draft.id === id) ASIDE.draft = null;
   const box0 = $(`.abox[data-abox="${CSS.escape(id)}"]`);
   if (box0 && box0._ed) { box0._ed.setDoc("", false); }  // (emptied before the redraw: nothing typed is kept)
@@ -268,6 +280,7 @@ async function asideSend(id, text) {
 function asideFold(id) {
   const a = asidesOf(S.current).get(id);
   ASIDE.open.delete(id);
+  if (a && a.cards.length) ASIDE.shut.add(id);  // (folded to its head; a draft: gone)
   const b = $(`.abox[data-abox="${CSS.escape(id)}"]`); if (b) keepTyped(b);  // (what was typed stays, for when it opens again)
   if (!a || !a.cards.length) ASIDE.typed.delete(id);
   if (ASIDE.draft && ASIDE.draft.id === id) ASIDE.draft = null;
@@ -275,8 +288,9 @@ function asideFold(id) {
   if (typeof focusMain === "function") focusMain();
 }
 function asideToggle(id) {
-  if (ASIDE.open.has(id)) { asideFold(id); return; }
-  ASIDE.open.add(id);
+  const a0 = asidesOf(S.current).get(id);
+  if (a0 && asideOpen(a0)) { asideFold(id); return; }
+  ASIDE.open.add(id); ASIDE.shut.delete(id);
   const a = asidesOf(S.current).get(id); if (!a) return;
   decorateCard(document.getElementById("card-" + a.anchor.card)); asideLost();
 }
@@ -305,6 +319,15 @@ function asideGo(id) {
   setAtEnd(false);
   box.scrollIntoView({ block: "center" });
   box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
+}
+/* Delete: its questions and answers (hidden on every screen, over restarts) and their lines in the conversation. */
+async function asideDelete(id) {
+  const a = asidesOf(S.current).get(id); if (!a) return;
+  const ok = await dialog({ title: "Delete this question?", body: `${a.cards.length > 1 ? `Its ${a.cards.length} questions and answers` : "The question and its answer"}, and ${a.cards.length > 1 ? "their lines" : "its line"} in the conversation.`, ok: "Delete", danger: true });
+  if (!ok) return;
+  try { await api("POST", `/api/sessions/${encodeURIComponent(S.current)}/aside`, { id, delete: true }); }
+  catch (e) { toast(e.message); return; }
+  ASIDE.open.delete(id); ASIDE.shut.delete(id); ASIDE.typed.delete(id);
 }
 async function asideResolve(id) {
   const a = asidesOf(S.current).get(id); if (!a) return;
@@ -812,8 +835,10 @@ $("#cards").addEventListener("click", e => {
   const t = e.target;
   const go = t.closest("[data-ago]"); if (go) { asideGo(go.dataset.ago); return; }
   const mk = t.closest(".amark, mark.ahl"); if (mk && !window.getSelection().toString()) { asideToggle(mk.dataset.aside); return; }
-  const b = t.closest("[data-afold], [data-aresolve], [data-acopy], [data-astop], [data-asend]"); if (!b) return;
+  const b = t.closest("[data-afold], [data-aresolve], [data-acopy], [data-astop], [data-asend], [data-adelete]");
+  if (!b) { const h = t.closest("[data-atoggle]"); if (h) asideToggle(h.dataset.atoggle); return; }  // (its head: fold / open)
   if (b.dataset.asend) asideSendFrom(b.dataset.asend);
+  else if (b.dataset.adelete) asideDelete(b.dataset.adelete);
   else if (b.dataset.afold) asideFold(b.dataset.afold);
   else if (b.dataset.aresolve) asideResolve(b.dataset.aresolve);
   else if (b.dataset.acopy) asideCopy(b.dataset.acopy);

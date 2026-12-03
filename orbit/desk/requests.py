@@ -154,6 +154,28 @@ class Requests:
         self.save()
         return done
 
+    def aside_delete(self, sid: str, aid: str) -> list[int]:
+        """A question asked in place deleted: its requests hidden (kept hidden over restarts, as an edited request's
+        old card), its card and folded lines gone from every screen. Refused while one of them runs."""
+        s = self.get(sid)
+        self._ensure_loaded(s)
+        gone = []
+        with self.lock:
+            mine = [c for c in s.cards if (c.get("origin") or {}).get("kind") == "aside" and (c.get("origin") or {}).get("id") == aid]
+            if not mine:
+                raise ValueError(f"no aside {aid!r}")
+            if any(c["state"] in ACTIVE or c["state"] == "queued" for c in mine):
+                raise ValueError("a question of it is still running or waiting: stop it first")
+            for c in mine:
+                c["hidden"] = True
+                if c["id"] not in s.hidden:
+                    s.hidden.append(c["id"])
+                self._card_changed(c)
+                gone.append(c["id"])
+            self._session_changed(s)
+        self.save()
+        return gone
+
     def answer_ask(self, sid: str, aid: str, answer: dict) -> dict:
         """The user answers what the session's agent asks (its card's `asks`): {option: id} or {text}. LookupError:
         nothing waits under that id (answered already, timed out, or its process gone)."""
