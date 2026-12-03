@@ -40,6 +40,15 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         time.sleep(0.5)
         self.assertEqual(p.read_text(), "Nothing here.\n")
 
+    def test_a_follow_up_is_answered_in_its_callout(self):
+        """A follow-up's placeholder is a line in its question's callout: answered, its words stay, its link is the
+        request's, its "*Answering…*" line the answer; the head is untouched."""
+        t = ("a\n\n> [!question]- q · [#3](orbit://session/S#3)\n> first answer\n>\n"
+             "> **Follow-up:** and? · [#…](orbit://aside/f2)\n> *Answering…*\n\nb")
+        out = asidefile.apply(t, "f2", asidefile.title_line("and?", "S", 4), ["> second", "> answer"], asidefile.link("S", 4))
+        self.assertEqual(out, "a\n\n> [!question]- q · [#3](orbit://session/S#3)\n> first answer\n>\n"
+                              "> **Follow-up:** and? · [#4](orbit://session/S#4)\n> second\n> answer\n\nb")
+
     def test_an_aside_origin_is_an_answers_or_a_files(self):
         s = self.new_session("aside-origin")
         bad = {"kind": "aside", "id": "x1", "quote": "q", "ask": "?"}

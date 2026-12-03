@@ -118,7 +118,7 @@ class TableWidget extends WidgetType {
 
 // An Obsidian callout ("> [!type] title", its body the quote's next lines; "-" after the type: folded): a box, its
 // title and body rendered. Off the cursor only (a click puts the cursor in: its source shows). opts.callout (the host):
-// status(title) → {html, actions: [{id, label}]} | null for its head (a question being answered: progress, Stop;
+// status(title, body) → {html, actions: [{id, label}]} | null for its head (a question being answered: progress, Stop;
 // answered: Follow up, Remove; open: shown open though folded, until folded here; body: html shown for its body, as a
 // question's answer comes), action(id, title) when one is clicked.
 const CALLOUT = /^>[ \t]?\[!([\w-]+)\]([-+]?)[ \t]*(.*)$/;
@@ -277,7 +277,7 @@ function build(state, opts) {
       const body = [];
       for (let k = n + 1; k <= m; k++) body.push(doc.line(k).text.replace(/^>[ \t]?/, ""));
       let status = null;
-      try { const st = opts.callout && opts.callout.status(m0[3]); status = st ? JSON.stringify(st) : null; } catch {}
+      try { const st = opts.callout && opts.callout.status(m0[3], body.join("\n")); status = st ? JSON.stringify(st) : null; } catch {}
       block(l.from, end.to, new CalloutWidget(m0[1], m0[2], m0[3], body.join("\n"), opts, status));
     }
     n = m;

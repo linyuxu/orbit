@@ -5,9 +5,16 @@ Asked, the page puts a placeholder callout under that paragraph and saves the fi
     > [!question] why rank-IC? · [#…](orbit://aside/AID)
     > *Answering…*
 
+A follow-up goes in the same callout, after the answer (one card, its thread, as an answer's aside):
+
+    >
+    > **Follow-up:** and plain IC? · [#…](orbit://aside/AID2)
+    > *Answering…*
+
 The request's origin is {kind: "aside", id: AID, path, lines, quote, …}. When it ends (whichever server runs its session:
 here, or another machine's, its card comes here as every card does), this server writes the answer in: the title's
-link becomes the request's (`[#12](orbit://session/SID#12)`), the "*Answering…*" line the answer, each line quoted.
+link becomes the request's (`[#12](orbit://session/SID#12)`; a callout's head: folded, `[!question]-`; a follow-up's line:
+only its link), the "*Answering…*" line the answer, each line quoted.
 It writes the file on disk (a file of this machine) and tells every page (`aside_write`), whose editor with that file
 open makes the same change in what it holds, so nothing typed meanwhile is lost and no conflict is seen. A placeholder
 no longer in the file (deleted): nothing is written; the answer stays the session's (its folded line).
@@ -31,6 +38,18 @@ def title_line(question: str, sid: str, cid: Any) -> str:
     return f"> [!question]- {q} · [#{cid}](orbit://session/{sid}#{cid})"  # ("-": folded once answered)
 
 
+def link(sid: str, cid: Any) -> str:
+    return f"[#{cid}](orbit://session/{sid}#{cid})"
+
+
+def placed(line: str, aid: str, title: str, new_link: str) -> str:
+    """The placeholder's line answered: a callout's head is the title; a follow-up's line in one keeps its words, its
+    link the request's."""
+    if re.match(r"^>[ \t]?\[!", line):
+        return title
+    return line.replace(f"[#…]({MARK}{aid})", new_link)
+
+
 def body_lines(c: dict) -> list[str]:
     state = c.get("state")
     if state == "completed":
@@ -42,14 +61,14 @@ def body_lines(c: dict) -> list[str]:
     return [("> " + ln) if ln.strip() else ">" for ln in text.split("\n")]
 
 
-def apply(text: str, aid: str, title: str, body: list[str]) -> str | None:
+def apply(text: str, aid: str, title: str, body: list[str], new_link: str = "") -> str | None:
     """The file's text with the answer in: its placeholder's title replaced, its "*Answering…*" line the answer (or, that
     line edited away, the answer after the callout's last line). None: no placeholder for that aside."""
     lines = text.split("\n")
     i = next((k for k, ln in enumerate(lines) if MARK + aid + ")" in ln), None)
     if i is None:
         return None
-    lines[i] = title
+    lines[i] = placed(lines[i], aid, title, new_link) if new_link else title
     j = i + 1
     while j < len(lines) and lines[j].startswith(">"):
         if lines[j].strip() == WAITING:
@@ -82,7 +101,8 @@ class AsideFiles:
         o = c["origin"]
         path, aid = str(o["path"]), str(o.get("id") or "")
         title, body = title_line(o.get("ask") or c.get("text") or "", str(c["sid"]), c["id"]), body_lines(c)
-        ev: dict[str, Any] = {"t": "aside_write", "path": path, "aid": aid, "title": title, "body": body}
+        lk = link(str(c["sid"]), c["id"])
+        ev: dict[str, Any] = {"t": "aside_write", "path": path, "aid": aid, "title": title, "link": lk, "body": body}
         local = path
         if path.startswith("/@"):  # another machine's file: its pages' editors write it (through this server)
             from orbit.machines.federation import origin
@@ -91,7 +111,7 @@ class AsideFiles:
         if local:
             try:
                 f = files.read(local)
-                new = apply(f.get("text") or "", aid, title, body) if f.get("kind") == "text" else None
+                new = apply(f.get("text") or "", aid, title, body, lk) if f.get("kind") == "text" else None
                 if new is not None:
                     r = files.save(local, new, f["hash"])
                     ev.update(old_hash=f["hash"], hash=r["hash"], mtime=r["mtime"], size=r["size"])

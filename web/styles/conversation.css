@@ -311,14 +311,15 @@ li > .abox { margin-left:-4px; }
 .abox .ahead { display:flex; align-items:center; gap:6px; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); }
 .abox .aabout { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .abox .ahead .btn.sm { height:22px; padding:0 8px; font-size:calc(11.5px * var(--ui-k)); }
-.abox .aitem { margin-top:8px; }
-.abox .aitem + .aitem { border-top:1px dashed var(--line); padding-top:8px; }
-.abox .aask { display:inline-block; max-width:100%; padding:4px 10px; border-radius:10px; background:var(--req-bg); color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
-.abox .astatus { display:flex; align-items:center; gap:7px; margin-top:6px; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); }
-.abox .astatus .btn.sm { height:22px; padding:0 8px; margin-left:4px; }
-.abox .aans { margin-top:6px; padding:2px 0 0 10px; border-left:2px solid var(--line); }
-.abox .aans > :first-child { margin-top:0; }
-.abox .aans > :last-child { margin-bottom:0; }
+:is(.abox, .cm-lp-cbody) .aitem { margin-top:8px; }
+.cm-lp-cbody > .athread > .aitem:first-child { margin-top:2px; }  /* (a file's callout: its thread, as an answer's card) */
+:is(.abox, .cm-lp-cbody) .aitem + .aitem { border-top:1px dashed var(--line); padding-top:8px; }
+:is(.abox, .cm-lp-cbody) .aask { display:inline-block; max-width:100%; padding:4px 10px; border-radius:10px; background:var(--req-bg); color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+:is(.abox, .cm-lp-cbody) .astatus { display:flex; align-items:center; gap:7px; margin-top:6px; color:var(--ink-3); font-size:calc(12px * var(--ui-k)); }
+:is(.abox, .cm-lp-cbody) .astatus .btn.sm { height:22px; padding:0 8px; margin-left:4px; }
+:is(.abox, .cm-lp-cbody) .aans { margin-top:6px; padding:2px 0 0 10px; border-left:2px solid var(--line); }
+:is(.abox, .cm-lp-cbody) .aans > :first-child { margin-top:0; }
+:is(.abox, .cm-lp-cbody) .aans > :last-child { margin-bottom:0; }
 .abox .aform { margin-top:8px; display:flex; align-items:flex-end; gap:6px; }
 .abox .aed { flex:1; min-width:0; padding:4px 8px 0; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
 .abox .aed:focus-within { border-color:var(--focus); }

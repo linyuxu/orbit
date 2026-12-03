@@ -32,7 +32,7 @@ Select text → ❝ Quote (the floating button, ⌘L, or ⌘E → Quote into / Q
 | Where | Ask from | The answer shows | Kept in |
 |---|---|---|---|
 | An answer | Ask beside Quote, ⌘E → Ask here, the phone's pill | A card under the paragraph that stays there, as a file's callout: its head (QUESTION · the question · how it stands · copy · Resolve · Delete · ▸ ▾) always, its thread and follow-up field when open; open while asked or answered and when asked from this page, folded once answered elsewhere or after a reload; the highlighted text opens and folds it | The requests only (Delete hides them, over restarts) |
-| A Markdown file (main pane or side tab) | The same | Its card under the paragraph, in the editor (the field, the keyboard in it); sent, a callout there, written into the file, the field under it for a follow-up (a callout after it); asked from there, open though answered, until Esc | The file |
+| A Markdown file (main pane or side tab) | The same | Its card under the paragraph, in the editor (the field, the keyboard in it); sent, a callout there, written into the file, the field under it for a follow-up, which goes in the same callout (`> **Follow-up:** …` lines: one card, its thread, drawn as an answer's); asked from there, open though answered, until Esc | The file |
 | A PDF (main pane or side tab) | The same | Its card over the text (moving with the page): the questions about it and their answers as they come, the field for the next one; sent, it stays, the keyboard in its field; a highlight on the page opens it again; Notes, Esc | `<vault>/PDF notes/<title>.md` |
 | A page Orbit shows (beside or as a tab) | The Ask button over the selection, ⌘E → Ask here (in the page) | The same card as a PDF's, over the page | `<vault>/Page notes/<title>.md` |
 
@@ -45,8 +45,10 @@ Asked, the page writes a placeholder callout under the paragraph and saves:
 > *Answering…*
 ```
 
+A follow-up is lines in the same callout, after the answer: `>`, then `> **Follow-up:** the question · [#…](orbit://aside/AID)`
+and `> *Answering…*`; live preview draws the callout as its thread (each question, how it stands, its answer).
 When the request ends, the server that holds the file (`orbit/desk/asidefile.py`) replaces the title's link with the
-request's (`[#12](orbit://session/SID#12)`) and the `*Answering…*` line with the answer, each line quoted, then
+request's (`[#12](orbit://session/SID#12)`; a follow-up's line: only its link) and the `*Answering…*` line with the answer, each line quoted, then
 broadcasts `aside_write`; every open editor of that file makes the same change in what it holds (no conflict, nothing
 typed meanwhile lost). The `*Answering…*` line edited away: the answer goes after the callout. The placeholder deleted:
 nothing is written. The callout renders in live preview, in rendered Markdown and on the phone, with its state

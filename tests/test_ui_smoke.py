@@ -2084,9 +2084,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
     def test_ask_in_place_in_a_markdown_file(self):
         """Ask in a Markdown file, as in an answer: text selected there → Ask → its card under the paragraph, the keyboard
         in it; ⌘⏎ → a placeholder callout there, saved; the answer is written into the file (on disk and in the open
-        editor, no conflict) and stays open with the field under it, the keyboard still there: a follow-up goes in a
-        callout after it; Esc folds them; Follow up opens the field again. The conversation's folded line names the
-        file and goes there. Rendered Markdown draws callouts too."""
+        editor, no conflict) and stays open with the field under it, the keyboard still there: a follow-up goes in the
+        same callout (its thread, as an answer's card); Esc folds it; Follow up opens the field again; the
+        conversation's folded line goes there, the field open; Remove (asked first) takes the whole thread out of the
+        file and the conversation. Rendered Markdown draws callouts too."""
         self.experimental(True)  # (Experimental: on for this test)
         sid = self.new_session("md-asides")["id"]
         for name, page in self.each():
@@ -2120,65 +2121,61 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.screenshot(path=f"/tmp/orbit-md-aside-{name}.png")
             page.keyboard.type("and plain IC?"); page.keyboard.press("Meta+Enter")
             page.wait_for_function(f"() => {ed}.getDoc().split('orbit://session/').length === 3", timeout=10000)
-            page.wait_for_function("() => document.querySelectorAll('#fbody .cm-lp-callout:not(.shut)').length === 2", timeout=5000)
+            # the follow-up is in the same callout, its thread (as in an answer's card), the field still under it
+            page.wait_for_function("() => document.querySelectorAll('#fbody .cm-lp-callout').length === 1 && document.querySelectorAll('#fbody .cm-lp-callout:not(.shut) .aitem').length === 2", timeout=5000)
             self.assertTrue(page.evaluate(in_field), name)
+            t2 = p.read_text()
+            self.assertEqual(t2.count("[!question]"), 1, name)
+            self.assertRegex(t2, r"\n> answer: About[^\n]*(\n>[^\n]*)*\n>\n> \*\*Follow-up:\*\* and plain IC\? · \[#\d+\]\(orbit://session/[\w-]+#\d+\)\n> answer: Follow-up on")
+            self.assertLess(t2.index("and plain IC?"), t2.index("Next paragraph."))
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('#fbody .cm-lp-callout .aask')].map(x => x.textContent)"), ["why rank?", "and plain IC?"], name)
+            self.assertIn("2 questions", page.inner_text("#fbody .cm-lp-callout .cm-lp-chead"), name)
             page.screenshot(path=f"/tmp/orbit-md-aside-follow-{name}.png")
-            # Esc: the card folds (its answers too), the keyboard back in the file
+            # Esc: the card folds, the keyboard back in the file
             page.keyboard.press("Escape")
-            page.wait_for_function("() => !document.querySelector('#fbody .afield') && document.querySelectorAll('#fbody .cm-lp-callout.shut').length === 2", timeout=3000)
+            page.wait_for_function("() => !document.querySelector('#fbody .afield') && document.querySelectorAll('#fbody .cm-lp-callout.shut').length === 1", timeout=3000)
             self.assertTrue(page.evaluate(f"{ed}.view.hasFocus"), name)
             # Follow up on a folded one: the field under it again, the keyboard in it
-            page.wait_for_selector(".cm-lp-callout [data-cact=follow]", timeout=5000)
-            page.dispatch_event(".cm-lp-callout [data-cact=follow]", "mousedown")
+            page.wait_for_selector(".cm-lp-callout [data-cact^='follow:']", timeout=5000)
+            page.dispatch_event(".cm-lp-callout [data-cact^='follow:']", "mousedown")
             page.wait_for_selector("#fbody .afield.afollow .aed .cm-content", timeout=3000)
             page.wait_for_function(in_field, timeout=3000)
             page.keyboard.press("Escape")
-            t2 = p.read_text()
-            self.assertLess(t2.index("why rank?"), t2.index("and plain IC?"))
-            self.assertLess(t2.index("and plain IC?"), t2.index("Next paragraph."))
-            # Remove (the follow-up's), asked first: Cancel keeps it; Remove takes it out of the file and the conversation
-            fcid = re.search(r"and plain IC\? · \[#(\d+)\]", t2).group(1)
-            rm = f".cm-lp-callout [data-cact='remove:{sid}#{fcid}']"
+            # the conversation's folded line: names the file, goes there, its card open with the field
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            line = page.locator("#cards .aline", has_text=f"plan-{name}.md:3").first  # (this browser's; the other's are there too)
+            self.assertIn("answered in the file", line.inner_text(), name)
+            line.click()
+            page.wait_for_function(f"() => S.file === {json.dumps(str(p))}", timeout=5000)
+            page.wait_for_selector("#fbody .afield.afollow .aed .cm-content", timeout=5000)
+            page.wait_for_function(in_field, timeout=3000)
+            page.keyboard.press("Escape")
+            # Remove, asked first: Cancel keeps it; Remove takes the callout (its thread) out of the file and the conversation
+            cids = re.findall(r"orbit://session/[\w-]+#(\d+)\)", t2)
+            rm = f".cm-lp-callout [data-cact='remove:{sid}#{cids[0]}']"
             page.wait_for_selector(rm, timeout=5000)
             page.dispatch_event(rm, "mousedown")
             page.wait_for_selector(".dialog button.danger[data-ok]", timeout=3000)
+            self.assertIn("2 questions", page.inner_text(".dialog"), name)
             page.screenshot(path=f"/tmp/orbit-md-aside-remove-{name}.png")
             page.click(".dialog [data-cancel]")
             page.wait_for_timeout(300)
             self.assertEqual(p.read_text(), t2, name)
             page.dispatch_event(rm, "mousedown")
             page.click(".dialog button.danger[data-ok]")
-            page.wait_for_function(f"() => !{ed}.getDoc().includes('and plain IC?')", timeout=5000)
             end = time.time() + 5
-            while time.time() < end and "and plain IC?" in p.read_text():
+            while time.time() < end and "question" in p.read_text():
                 time.sleep(0.1)
-            t3 = p.read_text()
-            self.assertNotIn("and plain IC?", t3, name)
-            self.assertIn("why rank?", t3, name)
-            self.assertIn("each month.\n\n> [!question]- why rank?", t3, name)
-            self.assertRegex(t3, r"\n> [^\n]*\n\nNext paragraph\.", name)  # (no blank lines left behind)
+            self.assertEqual(p.read_text(), "# Plan\n\nWe rank stocks by rank IC each month.\n\nNext paragraph.\n", name)
+            hidden = lambda: {str(x["id"]): x.get("hidden") for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]}
             end = time.time() + 5
-            while time.time() < end and not next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid), {}).get("hidden"):
+            while time.time() < end and not all(hidden().get(c) for c in cids):
                 time.sleep(0.1)
-            self.assertTrue(next(x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid).get("hidden"), name)
+            self.assertTrue(all(hidden().get(c) for c in cids), name)
             page.evaluate(f"switchTo({json.dumps(sid)}); 0")
-            page.wait_for_function(f"() => !document.querySelector('#card-{fcid}')", timeout=5000)  # (its folded line gone)
-            first = re.search(r"why rank\? · \[#(\d+)\]", t3).group(1)
-            self.assertEqual(page.locator(f"#card-{first}").count(), 1, name)  # (the question followed up: still there)
-            page.reload(); page.evaluate(f"switchTo({json.dumps(sid)}); 0")
-            page.wait_for_selector(f"#card-{first}", timeout=8000)
-            self.assertEqual(page.locator(f"#card-{fcid}").count(), 0, name)  # (and after a reload)
-            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
-            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
-            # the conversation's folded line: names the file, goes there
-            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
-            line = page.locator("#cards .aline", has_text=f"plan-{name}.md:3").first  # (this browser's; the other's are there too)
-            self.assertIn("answered in the file", line.inner_text(), name)
-            line.click()
-            page.wait_for_function(f"() => S.file === {json.dumps(str(p))}", timeout=5000)
-            page.wait_for_selector("#fbody .afield.afollow .aed .cm-content", timeout=5000)  # (its card there, open: the field under it)
-            page.wait_for_function(in_field, timeout=3000)
-            page.keyboard.press("Escape")
+            page.wait_for_function(f"() => {json.dumps(cids)}.every(c => !document.querySelector('#card-' + c))", timeout=5000)  # (their folded lines gone)
+            page.reload(); page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(800)
+            self.assertEqual(sum(page.locator(f"#card-{c}").count() for c in cids), 0, name)  # (and after a reload)
             # rendered Markdown (answers, notes, the phone): a callout box
             html = page.evaluate("renderMd('> [!question] Why? · [#3](orbit://session/x#3)\\n> Because.')")
             self.assertIn('class="callout callout-question"', html, name)
