@@ -411,8 +411,9 @@ class Driving:
                 if o.get("label") == "Voice" and "live" in (o.get("data") or {}):  # GPT Live
                     hint = (hint + " This request came by voice (the user's transcribed speech: it may mishear words); "
                             "the start of your answer is spoken back to them, so lead with the takeaway in a sentence "
-                            "or two; code, tables and details stay in Orbit. If they ask to end the call (hang up, turn the voice "
-                            "off), run `orbit-agent hangup`; to move the call to another session (switch to it, "
+                            "or two; code, tables and details stay in Orbit. If they mean to end the call (they ask to hang up "
+                            "or turn the voice off, or say goodbye: 拜拜, 再见, 先这样, bye), do what else they asked first, then "
+                            "run `orbit-agent hangup`; a goodbye they only talk about (how hanging up should work) is not one. To move the call to another session (switch to it, "
                             "transfer), run `orbit-agent voice switch NAME` (the call goes on) or `orbit-agent voice transfer NAME` (a new call) and say only that it is done.").strip()
                 elif o.get("label"):  # sent from elsewhere (a chat, a webhook): the agent knows where its answer goes
                     via = " ".join(f"This request came via {o['label']}; your answer is "

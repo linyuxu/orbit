@@ -539,12 +539,16 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("POST", "/api/live/switch", {"sid": "nope"})[0], 404)
 
     def test_hang_up_words(self):
-        """Only the call's end, whatever surrounds it ("你自己关掉这个电话" went to the agent once, and the call ended only when
-        it got to it); a task that closes something else is a task."""
+        """Only the call's end, with fillers ("你自己关掉这个电话" went to the agent once, and the call ended only when it got
+        to it); a task that closes something else is a task, and so are words that say more than goodbye (a goodbye
+        picked out of them hung up on the user's words about hanging up: their request lost)."""
         for w in ("你自己关掉这个电话", "[clear throat] 你直接挂掉吧", "挂断吧", "好，你把电话挂了吧", "close the call yourself",
-                  "GitHub呢,你的 commit 的可以随便说 OK,拜拜 哎,我跟你说拜拜的时候,你应该挂断电话吧"):
+                  "OK,拜拜诶", "好的,再见", "嗯，那先这样，拜拜啦"):
             self.assertTrue(live.hangs_up(w), w)
-        for w in ("关掉这个文件", "把服务关掉", "关闭那个 server", "我跟你说拜拜的时候你应该挂断电话", "他说了再见就走了"):
+        # more than the call's end: a request, its agent judging the intent (a goodbye in it: the rest first, then hang up)
+        for w in ("关掉这个文件", "把服务关掉", "关闭那个 server", "我跟你说拜拜的时候你应该挂断电话", "他说了再见就走了",
+                  "GitHub呢,你的 commit 的可以随便说 OK,拜拜 哎,我跟你说拜拜的时候,你应该挂断电话吧",
+                  "算了,应该说是用户有这个挂断意图的时候,就挂断吧,这个要理解嘛,对吧?我跟你说拜拜,那肯定是意思是要挂断了"):
             self.assertFalse(live.hangs_up(w), w)
 
     def test_hang_up_when_the_user_asks(self):

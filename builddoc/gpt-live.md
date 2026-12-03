@@ -360,7 +360,10 @@ Built: `orbit/services/live/` (`session.py` the call, `ws.py` the websocket clie
   request: the voice is told to say a short goodbye, and Orbit hangs up once it stops speaking (6 s at most). The
   user's own transcript is read too: GPT Live often answers a goodbye itself ("OK，拜拜" → "嗯，拜拜。") and delegates
   nothing, so once the user pauses (the turn pause + 0.5 s) a turn that `hangs_up` ends the call the same way
-  (`hang_up_heard` in the call's log); whichever comes first hangs up, once. A session's agent asked by voice runs `orbit-agent hangup` (`POST /api/live/hangup {sid}`): this server's call with
+  (`hang_up_heard` in the call's log); whichever comes first hangs up, once. Words that say more than goodbye are a
+  request: its agent judges the intent (its voice hint: a goodbye in the request, the rest done first, then
+  `orbit-agent hangup`; a goodbye only talked about is not one); a goodbye picked out of a longer turn once hung up on
+  the user's own words about hanging up, and their request was lost. A session's agent asked by voice runs `orbit-agent hangup` (`POST /api/live/hangup {sid}`): this server's call with
   that session ends, or, with no call here, a `live-hangup` event goes out and the server holding the call (its
   federation, for `NAME~sid`) ends it.
 - **Sending.** In-process, `desk.send(sid, text, origin, client_id)`: the same code as the route. The card shows the

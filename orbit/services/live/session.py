@@ -147,17 +147,17 @@ HANG_UP_FILL = ("你", "请", "帮我", "麻烦", "把", "这个", "那个", "�
 
 
 BYE = ("拜拜", "再见", "bye", "byebye", "goodbye", "挂了吧", "挂断吧", "挂断")
-BYE_FILL = ("ok", "okay", "好", "好的", "那", "嗯", "就", "先", "了", "啦", "啊", "吧", "诶", "哎", "呀", "哈", "喽", "咯")
+BYE_FILL = ("ok", "okay", "好", "好的", "那", "嗯", "就", "先", "了", "啦", "啊", "吧", "诶", "哎", "呀", "哈", "喽", "咯", "先这样", "这样", "回头见", "明天见")
 
 
 def hangs_up(words: str) -> bool:
     """The words are only the call's end (read without the transcript's noise tags and fillers: "你自己关掉这个电话" was
-    taken for a request once, and the call ended only when the agent got to it), or one of their pieces between pauses
-    is only a goodbye ("…，OK，拜拜，…": the user said bye; "我跟你说拜拜的时候" is not one)."""
-    if _only(_norm(switch.clean(words)), HANG_UP_VERBS, HANG_UP_FILL):
-        return True
-    pieces = [_norm(x) for x in re.split(r"[\s,，。.!！?？、]+", switch.NOISE.sub(" ", words or "")) if x.strip()]
-    return len(pieces) > 1 and any(_only(x, BYE, BYE_FILL) for x in pieces)
+    taken for a request once, and the call ended only when the agent got to it): "OK，拜拜", "好的再见", "挂断吧". Words
+    that say more are a request, its agent judging the intent (its voice hint: a goodbye in it, the rest done first,
+    then `orbit-agent hangup`): a goodbye picked out of a longer turn hung up on the user's own words about hanging
+    up once ("…就挂断吧，这个要理解嘛…", 2026-12-02), and that request was lost."""
+    w = _norm(switch.clean(words))
+    return _only(w, HANG_UP_VERBS, HANG_UP_FILL) or _only(w, BYE, BYE_FILL + HANG_UP_FILL)
 
 
 def takes_back(words: str) -> bool:
