@@ -146,10 +146,17 @@ HANG_UP_FILL = ("你", "请", "帮我", "麻烦", "把", "这个", "那个", "�
                 "yourself", "just", "go", "ahead")
 
 
+BYE = ("拜拜", "再见", "bye", "byebye", "goodbye", "挂了吧", "挂断吧", "挂断")
+
+
 def hangs_up(words: str) -> bool:
-    """(Read without the transcript's noise tags and fillers: "你自己关掉这个电话" was taken for a request once, and the
-    call ended only when the agent got to it.)"""
-    return _only(_norm(switch.clean(words)), HANG_UP_VERBS, HANG_UP_FILL)
+    """The words are only the call's end (read without the transcript's noise tags and fillers: "你自己关掉这个电话" was
+    taken for a request once, and the call ended only when the agent got to it), or one of their pieces between pauses
+    is only a goodbye ("…，OK，拜拜，…": the user said bye; "我跟你说拜拜的时候" is not one)."""
+    if _only(_norm(switch.clean(words)), HANG_UP_VERBS, HANG_UP_FILL):
+        return True
+    pieces = [_norm(x) for x in re.split(r"[\s,，。.!！?？、]+", switch.NOISE.sub(" ", words or "")) if x.strip()]
+    return len(pieces) > 1 and any(_only(x, BYE, ("ok", "okay", "好", "好的", "那", "嗯", "就", "先", "了", "啦", "啊", "吧")) for x in pieces)
 
 
 def takes_back(words: str) -> bool:

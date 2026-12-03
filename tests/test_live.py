@@ -541,9 +541,10 @@ class LiveTest(test_skeleton.SkeletonTest):
     def test_hang_up_words(self):
         """Only the call's end, whatever surrounds it ("你自己关掉这个电话" went to the agent once, and the call ended only when
         it got to it); a task that closes something else is a task."""
-        for w in ("你自己关掉这个电话", "[clear throat] 你直接挂掉吧", "挂断吧", "好，你把电话挂了吧", "close the call yourself"):
+        for w in ("你自己关掉这个电话", "[clear throat] 你直接挂掉吧", "挂断吧", "好，你把电话挂了吧", "close the call yourself",
+                  "GitHub呢,你的 commit 的可以随便说 OK,拜拜 哎,我跟你说拜拜的时候,你应该挂断电话吧"):
             self.assertTrue(live.hangs_up(w), w)
-        for w in ("关掉这个文件", "把服务关掉", "关闭那个 server"):
+        for w in ("关掉这个文件", "把服务关掉", "关闭那个 server", "我跟你说拜拜的时候你应该挂断电话", "他说了再见就走了"):
             self.assertFalse(live.hangs_up(w), w)
 
     def test_hang_up_when_the_user_asks(self):
