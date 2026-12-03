@@ -142,11 +142,14 @@ HANG_UP_VERBS = ("挂断", "挂掉", "挂了", "挂电话", "结束通话", "结
 HANG_UP_FILL = ("你", "请", "帮我", "麻烦", "把", "这个", "那个", "实时", "语音", "通话", "电话", "模式", "吧", "了", "一下",
                 "啊", "嗯", "呃", "好", "好的", "ok", "okay", "现在", "先", "就", "可以", "掉", "the", "call", "voice", "live",
                 "realtime", "mode", "now", "please", "you", "can", "this", "it", "for", "today", "那", "我们", "今天", "到这",
-                "到这里", "就到这", "就这样", "thanks", "thank", "谢谢")
+                "到这里", "就到这", "就这样", "thanks", "thank", "谢谢", "自己", "直接", "马上", "赶紧", "帮忙", "掉吧",
+                "yourself", "just", "go", "ahead")
 
 
 def hangs_up(words: str) -> bool:
-    return _only(_norm(words), HANG_UP_VERBS, HANG_UP_FILL)
+    """(Read without the transcript's noise tags and fillers: "你自己关掉这个电话" was taken for a request once, and the
+    call ended only when the agent got to it.)"""
+    return _only(_norm(switch.clean(words)), HANG_UP_VERBS, HANG_UP_FILL)
 
 
 def takes_back(words: str) -> bool:
@@ -1246,7 +1249,9 @@ class Call:
             if self._switch_choice(did, d, words):
                 return
         sw = switch.switch_words(words) if words else None
-        if sw and self._switch_asked(did, d, sw[0], sw[1]):
+        if sw and pending and self._switch_same(sw[1], pending):  # ("是的 切到 X", or X said again: that is the yes)
+            return self._switch_answer(did, d, True, words)
+        if sw and self._switch_asked(did, d, sw[0], sw[1], words):
             return
         if words:
             self.live.hear(self.sid, words, self.live_id or self.id, did)  # (the user's own words: relay's proof)
@@ -1337,6 +1342,15 @@ class Call:
         elif op == "ack":
             self.cfg["live_ack"] = config.current(self.desk.settings)["live_ack"] if b.get("ack") is None else bool(b["ack"])
             evs = []
+        elif op == "switch":  # `orbit-agent voice switch NAME [--transfer]`: the user asked this session's agent
+            found = switch.match(str(b.get("name") or ""), switch.candidates(self.desk))
+            if not found:
+                raise ValueError(f"no session named like {b.get('name')!r}")
+            close = [c for sc, c in found if found[0][0] - sc < switch.CLOSE]
+            if len(close) > 1:
+                raise ValueError("which one: " + ", ".join(switch.describe(c) for c in close[:4]))
+            self.log("voice_op", op=op, name=b.get("name"), sid=found[0][1]["sid"])
+            return {"call": self.id, **self._switch_go(found[0][1], switch.COLD if b.get("transfer") else switch.HOT, None)}
         elif op == "say":  # the agent speaks through the voice; the request it is running then gets no spoken result
             with self.lock:
                 running = [cid for cid, c in self.cache.items() if c.get("state") in ACTIVE]
@@ -1772,16 +1786,24 @@ class Call:
                     "content": text}])
         self.said_at = time.time()
 
-    def _switch_asked(self, did: str, d: dict, mode: str, said: str) -> bool:
-        """"切到 X" / "转接到 X": the voice asks once (or which, or says there is none). False: no switch after all (a
-        long "name" that is no session's: the words are a task)."""
+    def _switch_same(self, said: str, pending: dict) -> bool:
+        try:
+            found = switch.match(said, switch.candidates(self.desk))
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(found) and found[0][1]["sid"] == pending["cand"]["sid"]
+
+    def _switch_asked(self, did: str, d: dict, mode: str, said: str, words: str = "") -> bool:
+        """"切到 X" / "转接到 X": a name meant beyond doubt (said as it is, nothing near it) switches at once; else the
+        voice asks once (or which), or says there is none. False: no switch after all (a long "name" that is no
+        session's, or words before the switch and no session by that name: the words are a request)."""
         try:
             cands = switch.candidates(self.desk)
         except Exception as e:  # noqa: BLE001 - nothing to match: told as none
             self.log("switch_failed", error=f"{type(e).__name__}: {e}"[:300])
             cands = []
         found = switch.match(said, cands)
-        if not found and len(switch.norm(said)) > 16:
+        if not found and (len(switch.norm(said)) > 16 or (words and not switch.led(words))):
             return False
         with self.lock:
             d.update(done=True, how="switch", text=said)
@@ -1796,6 +1818,11 @@ class Call:
         if top[1]["sid"] == self.sid and mode == switch.HOT:
             self._switch_say(did, f"The user asked to switch to {switch.describe(top[1])}: it is your backend already. "
                                   "Tell them in a few words.")
+            return True
+        if switch.certain(found):  # (the name as it is, no other near it: no question; the user asked for simpler)
+            with self.lock:
+                self.switch_done_at = time.time()  # (a "yes" said anyway after it is not a request)
+            self._switch_go(top[1], mode, did)
             return True
         close = [c for sc, c in found if top[0] - sc < switch.CLOSE and c["sid"] != self.sid]
         with self.lock:
@@ -1882,9 +1909,8 @@ class Call:
         self._switch_answer(None, None, yn, words)
 
     def too_much(self) -> str:
-        """Why a switch now is a transfer instead (appends pile up and the old rules are only overruled), or ""."""
-        if self.switches >= switch.HOT_MAX - 1:
-            return f"this would be switch number {self.switches + 1} in this call"
+        """Why a switch now is a transfer instead (appends pile up and the old rules are only overruled), or "". Not
+        by how many switches: a handover is ~160 tokens (a real call); what is appended decides."""
         if self.instr_tokens > switch.INSTR_MAX:
             return "the instructions appended in this call are long"
         if (self.usage.get("context_ratio") or 0) >= switch.RATIO_MAX:

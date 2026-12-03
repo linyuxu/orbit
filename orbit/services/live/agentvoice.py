@@ -10,6 +10,8 @@ composes these.
              chunks; each starts with the instructions' reminder line when the session has one ("Rules still in
              force: …"), so the rules stay near the newest material over a long call.
   ack        the spoken "on it" at a delegation, for this session's calls (None: Settings → Voice).
+  switch     the call goes on with another session (by its name, matched as a spoken one is), or --transfer: a new
+             call with it (builddoc/gpt-live.md §13), when the user asks this session's agent to switch.
   say        words for the voice to speak now, close to word for word (session.commentary.append: GPT Live words it
              itself). The request the agent is running then gets no spoken result (its card shows everything).
   transcript the call's transcript by turn ({who, start ms, text, done}); a call held by another machine mirrors it
@@ -176,6 +178,11 @@ def handle(desk, sid: str, b: dict) -> dict:
             raise ValueError(f"that is about {tokens(text)} tokens; `voice say` takes at most {SAY_MAX} (a few "
                              f"sentences): say less, or send material with `voice context`")
         body = {"text": text}
+    elif op == "switch":  # the user asked this session's agent to move the call to another session
+        name = str(b.get("name") or "").strip()
+        if not name:
+            raise ValueError("switch to which session? (its name)")
+        body = {"name": name, "transfer": bool(b.get("transfer"))}
     elif op == "ack":
         a = b.get("ack")
         if a not in (True, False, None):
@@ -183,7 +190,7 @@ def handle(desk, sid: str, b: dict) -> dict:
         s.voice = {k: x for k, x in {**s.voice, "ack": a}.items() if x is not None}
         body = {"ack": a}
     else:
-        raise ValueError(f"no such voice op: {op} (get, instruct, context, ack, say, transcript)")
+        raise ValueError(f"no such voice op: {op} (get, instruct, context, ack, say, switch, transcript)")
     if op in ("instruct", "ack"):
         desk.save()
     r = live.voice_op_for(sid, op, body) if live is not None else {"applied": False}

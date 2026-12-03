@@ -661,11 +661,24 @@ def cmd_voice(a: argparse.Namespace) -> None:
     elif a.op == "say":
         text = read_text(a.words) if a.src == "-" or not a.src else " ".join([a.src, *a.words])
         body = {"op": "say", "text": text}
+    elif a.op in ("switch", "transfer"):  # (transfer: switch --transfer)
+        name = " ".join([a.src, *a.words]).strip()
+        if not name:
+            sys.exit(f"orbit-agent: voice {a.op} SESSION" + (" [--transfer]" if a.op == "switch" else ""))
+        body = {"op": "switch", "name": name, "transfer": a.transfer or a.op == "transfer"}
     else:  # ack
         if a.src not in ("on", "off", "default"):
             sys.exit("orbit-agent: voice ack on | off | default")
         body = {"op": "ack", "ack": {"on": True, "off": False, "default": None}[a.src]}
     r = call("POST", path, body)
+    if a.op in ("switch", "transfer"):
+        if not r.get("applied"):
+            sys.exit("orbit-agent: no voice call with this session is running (no machine took it)")
+        if r.get("error"):
+            sys.exit(f"orbit-agent: {r['error']}")
+        print(("the call goes on with " if r.get("mode") == "hot" else "a new call starts with ") + str(r.get("name") or "it")
+              if r.get("switched") else f"not switched: {r.get('error') or 'the session could not be reached'}")
+        return
     if not r.get("applied") and a.op in ("say", "context"):
         sys.exit("orbit-agent: not delivered: no voice call with this session is running (no machine took it)")
     if r.get("call") == "ended" and a.op in ("say", "context"):
@@ -895,7 +908,7 @@ def main(argv: list[str] | None = None) -> None:
     hu.set_defaults(func=cmd_hangup)
 
     vo = sub.add_parser("voice", help="shape the voice of a call with this session: instructions, silent material, ack")
-    vo.add_argument("op", choices=["instruct", "context", "ack", "say", "transcript", "show"])
+    vo.add_argument("op", choices=["instruct", "context", "ack", "say", "switch", "transfer", "transcript", "show"])
     vo.add_argument("src", nargs="?", default="", help="instruct/context: FILE (- : stdin); ack: on | off | default; "
                                                       "say: the words (- or none: stdin)")
     vo.add_argument("words", nargs="*", help=argparse.SUPPRESS)
@@ -903,6 +916,7 @@ def main(argv: list[str] | None = None) -> None:
     vo.add_argument("--follow", action="store_true", help="transcript: each turn as it completes, until the call ends")
     vo.add_argument("--remind", default=None, help="instruct: a one-line reminder sent with each context batch")
     vo.add_argument("--clear", action="store_true", help="instruct: drop this session's instructions")
+    vo.add_argument("--transfer", action="store_true", help="switch: a new call with that session (else the call goes on)")
     vo.set_defaults(func=cmd_voice)
 
     rm = sub.add_parser("remind", help="a reminder to the user's phone at a time (once or repeating); no agent wakes")

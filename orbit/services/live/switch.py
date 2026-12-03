@@ -15,7 +15,6 @@ HOT, COLD = "hot", "cold"
 MATCH_MIN = 0.6  # similarity of a spoken name to a session's name, at least
 CLOSE = 0.08  # two matches this close: the user is asked which
 CONFIRM_S = 20.0  # the question "switch to X?" waits this long for an answer
-HOT_MAX = 3  # the third switch in a call is a transfer (appends pile up; the old rules are only overruled in words)
 INSTR_MAX = 6000  # appended instruction tokens in a call past which a switch is a transfer
 RATIO_MAX = 0.6  # the call's context usage_ratio past which a switch is a transfer
 CARRY_TOKENS = 1200  # the last call's turns a transfer carries into the new call
@@ -27,7 +26,7 @@ COLD_VERBS = r"(?:转接到|转接给|转接|转给|新开一通(?:电话|语音
              r"|transfer(?:\s+me)?\s+to|new\s+call\s+(?:with|to)|start\s+a\s+new\s+call\s+(?:with|to))"
 HOT_VERBS = r"(?:切换到|切到|切去|换到|换成|转到|switch(?:\s+over)?\s+to|talk\s+to|go\s+to|connect\s+(?:me\s+)?to)"
 LEAD = r"^\s*(?:(?:那|好|好的|嗯|呃|ok|okay|please|请|麻烦|帮我|你|我们|我要|我想|现在|先)[\s,，、]*)*"
-TAIL = r"[\s,，。.!！?？]*(?:吧|了|一下|那个会话|这个会话|会话|session|please|谢谢|thanks)?[\s,，。.!！?？]*$"
+TAIL = r"[\s,，。.!！?？]*(?:的|吧|了|啊|一下|那个会话|这个会话|会话|session|please|谢谢|thanks)?[\s,，。.!！?？]*$"
 SWITCH_RE = re.compile(LEAD + r"(?P<verb>" + COLD_VERBS + "|" + HOT_VERBS + r")\s*(?:session\s+|会话\s*)?(?P<name>.+?)" + TAIL, re.I)
 COLD_RE = re.compile(COLD_VERBS, re.I)
 
@@ -42,6 +41,20 @@ EN_DIGITS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "fi
              "eight": "8", "nine": "9", "ten": "10"}
 
 
+# What GPT Live's transcript puts around the words (a real call, 2026-12-02): noise tags, closed or not ("[clear
+# throat 对的"), fillers before ("Mm", "嗯", "OK"), a stutter ("切切到"), a particle after ("… assistant 的").
+NOISE = re.compile(r"\[[A-Za-z _'-]*\]?")
+FILLER = re.compile(r"^(?:\s|[,，。.!！?？、]|mm+|hmm+|uh+|um+|ok(?:ay)?|嗯+|呃+|啊+|哦+|那个?|好的?|先|现在|就|请|帮我|麻烦|我要|我想|你)+", re.I)
+STUTTER = re.compile(r"(切|换|转)\1+")
+
+
+def clean(words: str) -> str:
+    """The words without the transcript's noise tags, a stutter, or fillers before them."""
+    w = NOISE.sub(" ", words or "")
+    w = STUTTER.sub(r"\1", w)
+    return FILLER.sub("", " ".join(w.split())).strip()
+
+
 def last_part(words: str) -> str:
     """The last sentence of the words. A request takes every word since the last one, so a question the voice answered
     itself comes along ("Which session are you on now? Transfer me to alpha", a real call): the switch is the last."""
@@ -50,13 +63,29 @@ def last_part(words: str) -> str:
 
 
 def switch_words(words: str) -> tuple[str, str] | None:
-    """(mode, the name said) when the words are only a switch: a verb and a name ("切到 gammarc2", "transfer me to the
-    trainer"), or end with one (its last sentence); else None. A long sentence is a task, not a switch."""
-    whole = _switch_words(words)
-    if whole is not None:
-        return whole
-    last = last_part(words)
-    return _switch_words(last) if last and last != (words or "").strip() else None
+    """(mode, the name said) when the words are a switch: a verb and a name ("切到 gammarc2", "transfer me to the
+    trainer"), or end with one after a pause (a space or a stop in the transcript), whatever came before it: a question
+    the voice answered itself, "先不看吧", "是的", noise (the words since the last request all come along). The last
+    switch verb counts (said twice: the latest). Else None; a long name is a task, not a switch."""
+    w = clean(words)
+    tail = None
+    for m in re.finditer(r"(" + COLD_VERBS + "|" + HOT_VERBS + ")", w, re.I):
+        tail = m
+    if tail is None:
+        return None
+    if tail.start() == 0:
+        return _switch_words(w)
+    before = w[:tail.start()]
+    if not re.search(r"[\s,，。.!！?？、](?:那|现在|好|就|请|帮我|麻烦|我要|我想|你)*$", before):  # ("把文件切到另一个目录": one sentence, a task)
+        return None
+    return _switch_words(w[tail.start():])
+
+
+def led(words: str) -> bool:
+    """The words are the switch alone (nothing before its verb): a name that is no session's is then said so;
+    otherwise (words before it) they are a request after all."""
+    w = clean(words)
+    return bool(re.match(r"(" + COLD_VERBS + "|" + HOT_VERBS + ")", w, re.I))
 
 
 def _switch_words(words: str) -> tuple[str, str] | None:
@@ -67,6 +96,7 @@ def _switch_words(words: str) -> tuple[str, str] | None:
     if not m:
         return None
     name = re.sub(r"^(?:the|那个|这个)\s*", "", m.group("name").strip(" ,，。.!！?？"), flags=re.I)
+    name = re.sub(r"\s*(?:的|吧|了|啊)$", "", name).strip()
     if not name or len(name) > 40:
         return None
     return (COLD if COLD_RE.fullmatch(m.group("verb").strip()) else HOT), name
@@ -95,11 +125,21 @@ def candidates(desk) -> list[dict]:
     return [c for c in out if c["name"]]
 
 
+def spans(said: str) -> set[str]:
+    """Every run of consecutive words of what was said, joined as norm() joins them ("gamma rc 2" → gammarc2): a name
+    inside the words counts only as whole words ("nobody here" holds no session "Body")."""
+    t = (said or "").lower()
+    t = re.sub(r"\b(" + "|".join(EN_DIGITS) + r")\b", lambda m: EN_DIGITS[m.group(1)], t)
+    t = "".join(CN_DIGITS.get(ch, ch) for ch in t)
+    words = [w for w in re.split(r"[^a-z0-9]+", t) if w]
+    return {"".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, min(len(words), i + 6) + 1)}
+
+
 def score(said: str, name: str) -> float:
     a, b = norm(said), norm(name)
     if not a or not b:
         return 0.0
-    if a == b or (len(b) >= 3 and b in a):
+    if a == b or (len(b) >= 3 and b in spans(said)):
         return 1.0
     part = "".join(re.findall(r"[a-z0-9]+", a))  # ("伽马 rc2": the recognizer wrote part of the name in Chinese)
     r = difflib.SequenceMatcher(None, a, b).ratio()
@@ -131,12 +171,17 @@ def yes_no(words: str) -> bool | None:
     whole = _yes_no(words)
     if whole is not None:
         return whole
+    c = clean(words)
+    if c and c != (words or "").strip():
+        got = _yes_no(c)
+        if got is not None:
+            return got
     last = last_part(words)
     return _yes_no(last) if last and last != (words or "").strip() else None
 
 
 def _yes_no(words: str) -> bool | None:
-    w = norm(words)
+    w = norm(NOISE.sub(" ", words or ""))
     if not w or len(w) > 16:
         return None
     w = re.sub(r"^(?:嗯|呃|啊|那)+", "", w)
@@ -151,6 +196,17 @@ def _yes_no(words: str) -> bool | None:
     for y in sorted(yes, key=len, reverse=True):
         rest = rest.replace(y, "")
     return True if not rest else None
+
+
+def affirms(words: str) -> bool:
+    """The words begin with a yes ("是的 切到 invest assistant"): with a switch to the same session, a confirmation."""
+    w = norm(clean(words))
+    return any(w.startswith(norm(y)) for y in ("是的", "是", "对的", "对", "好的", "好", "嗯对", "yes", "yeah", "sure", "ok"))
+
+
+def certain(found: list[tuple[float, dict]]) -> bool:
+    """One session meant beyond doubt: its name said as it is (score 1.0) and no other near it. Then no question."""
+    return bool(found) and found[0][0] >= 0.99 and not any(sc >= 0.85 for sc, _ in found[1:])
 
 
 def describe(c: dict) -> str:

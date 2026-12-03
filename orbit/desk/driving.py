@@ -412,7 +412,8 @@ class Driving:
                     hint = (hint + " This request came by voice (the user's transcribed speech: it may mishear words); "
                             "the start of your answer is spoken back to them, so lead with the takeaway in a sentence "
                             "or two; code, tables and details stay in Orbit. If they ask to end the call (hang up, turn the voice "
-                            "off), run `orbit-agent hangup`.").strip()
+                            "off), run `orbit-agent hangup`; to move the call to another session (switch to it, "
+                            "transfer), run `orbit-agent voice switch NAME` (the call goes on) or `orbit-agent voice transfer NAME` (a new call) and say only that it is done.").strip()
                 elif o.get("label"):  # sent from elsewhere (a chat, a webhook): the agent knows where its answer goes
                     via = " ".join(f"This request came via {o['label']}; your answer is "
                                    "sent back there, so write it for that reader.".split())

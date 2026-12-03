@@ -456,12 +456,25 @@ voice ops, the transcript mirror, the note card) follows the switch; requests al
 delegated words (`switch_words`): a switch verb and a name, nothing else. The name is matched against every session
 this server reaches (its own and other machines', `machine/name`), fuzzily (lower case, digits for number words in
 Chinese and English, punctuation and spaces dropped; similarity ≥ 0.6, a name contained in the words counts whole):
-- one match: the voice asks once ("切到 macbook 上的 gammarc2 吗？", a commentary); the user's next turn, from the
-  transcript (or a delegation of it), says yes or no; anything else or 20 s of nothing drops the question;
+- one match beyond doubt (the name as it is, as whole words, and no other name near it, ≥ 0.85): switched at once,
+  no question (a real call: "应该简单一点");
+- one match otherwise: the voice asks once ("切到 macbook 上的 gammarc2 吗？", a commentary); the user's next turn,
+  from the transcript (or a delegation of it), says yes or no (noise tags and fillers around it do not count), and a
+  yes with the switch said again ("是的 切到 X 的") is the yes; anything else or 20 s of nothing drops the question;
 - two close matches: the voice asks which, and the answer is matched among them;
 - none: the voice says so and names a few sessions;
 - the session already bound: the voice says so.
-`POST /api/live/switch {sid, mode}` does the same without asking (the page, a test, an agent).
+`POST /api/live/switch {sid, mode}` does the same without asking (the page, a test), and `orbit-agent voice switch
+NAME [--transfer]` from the bound session's agent (its voice line says to, when the user asks it to switch): a
+switch that reached the agent anyway is done, not explained.
+
+The words are read after the transcript's dressing is taken off: noise tags, closed or not (`[clear throat`), fillers
+before (`Mm`, `嗯`, `OK`, `那现在`), a stutter (`切切到`), a particle after (`的`, `吧`). The switch is the last switch
+verb in the words when a pause (a space or a stop) comes before it; "把文件切到另一个目录" (no pause) stays a task, and
+a switch with words before it and no session by that name is a request after all. A real call (2026-12-02) failed four
+times on exactly these: "[clear throat [clear throat 先不看吧 切切到那个 invest assistant", "是的 切到 invest assistant 的",
+"[clear throat 对的"; each went to the agent as a request, and the voice, imitating the earlier question, asked to
+confirm a switch Orbit never saw.
 A request takes every word since the last delegation, so a question the voice answered itself comes along ("Which
 session are you working with now? Transfer me to alpha", a real call): the switch, and the yes or no to it, are read
 in the whole words or else in their last sentence. Before that rule the words went to the session as a request, and the
@@ -487,8 +500,9 @@ A result from the old session is still said, prefixed "This is from Y, the sessi
 steering or taking back acts on the bound session's requests only.
 
 **Too much appended.** Every hot switch appends about 1–3k tokens of instructions and context that can never be taken
-out, and the old rules are only overruled in words. So the third switch in a call, or appended instructions past 6 000
-tokens in all, or `usage_ratio` ≥ 0.6, makes the next switch a transfer (the voice says so).
+out, and the old rules are only overruled in words. So appended instructions past 6 000 tokens in all, or
+`usage_ratio` ≥ 0.6, make the next switch a transfer (the voice says so). Not the number of switches: a handover is
+about 160 tokens (a real call), and a third switch made a transfer the user had not asked for.
 
 **Transfer, step by step.** (1) The voice says it in a few words; Orbit waits for it to finish (≤ 6 s). (2) A carry
 is kept on the server (from, to, the latest turns ≤ 1 200 tokens; 2 minutes). (3) The call ends (`reason: transfer`,
