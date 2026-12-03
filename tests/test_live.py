@@ -563,6 +563,21 @@ class LiveTest(test_skeleton.SkeletonTest):
         log = Path(self.state, "live", r["call"] + ".jsonl").read_text()
         self.assertIn('"hang_up_asked"', log)
 
+    def test_a_goodbye_the_voice_answered_hangs_up(self):
+        """"OK，拜拜" that GPT Live answered itself ("嗯，拜拜。", no delegation: it cannot hang up, 2026-12-02): Orbit reads
+        the user's turn in the transcript once they paused, and hangs up after the voice's goodbye. A sentence that
+        only mentions bye does not."""
+        self.assertTrue(live.hangs_up("OK,拜拜诶"))
+        self.assertFalse(live.hangs_up("诶,我叫你拜拜你怎么挂不挂断?"))
+        s, r = self.start_call("Bye heard")
+        self.fake.emit(t_in("我跟你说拜拜的时候你应该挂断电话", 500, 1600, "b0"))
+        time.sleep(self.desk.live.call.cfg["live_turn_pause"] + 1.5)
+        self.assertNotIn(self.live_state().get("phase"), ("ended", None))  # (only a mention)
+        self.fake.emit(t_in("OK,", 3000, 3300, "b1"), t_in("拜拜", 3300, 3700, "b2"), t_out("嗯,拜拜。", 3900, 4500, "o1"))
+        self.assertTrue(wait(lambda: self.live_state().get("phase") in ("ended", None), 15))
+        log = Path(self.state, "live", r["call"] + ".jsonl").read_text()
+        self.assertIn('"hang_up_heard"', log)
+
     def test_the_sessions_agent_hangs_up(self):
         """orbit-agent hangup (POST /api/live/hangup with its session): the call with that session ends; another
         session's agent ends nothing here."""

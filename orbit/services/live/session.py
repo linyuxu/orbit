@@ -143,10 +143,11 @@ HANG_UP_FILL = ("你", "请", "帮我", "麻烦", "把", "这个", "那个", "�
                 "啊", "嗯", "呃", "好", "好的", "ok", "okay", "现在", "先", "就", "可以", "掉", "the", "call", "voice", "live",
                 "realtime", "mode", "now", "please", "you", "can", "this", "it", "for", "today", "那", "我们", "今天", "到这",
                 "到这里", "就到这", "就这样", "thanks", "thank", "谢谢", "自己", "直接", "马上", "赶紧", "帮忙", "掉吧",
-                "yourself", "just", "go", "ahead")
+                "yourself", "just", "go", "ahead", "诶", "哎", "呀", "哈", "喽", "咯")
 
 
 BYE = ("拜拜", "再见", "bye", "byebye", "goodbye", "挂了吧", "挂断吧", "挂断")
+BYE_FILL = ("ok", "okay", "好", "好的", "那", "嗯", "就", "先", "了", "啦", "啊", "吧", "诶", "哎", "呀", "哈", "喽", "咯")
 
 
 def hangs_up(words: str) -> bool:
@@ -156,7 +157,7 @@ def hangs_up(words: str) -> bool:
     if _only(_norm(switch.clean(words)), HANG_UP_VERBS, HANG_UP_FILL):
         return True
     pieces = [_norm(x) for x in re.split(r"[\s,，。.!！?？、]+", switch.NOISE.sub(" ", words or "")) if x.strip()]
-    return len(pieces) > 1 and any(_only(x, BYE, ("ok", "okay", "好", "好的", "那", "嗯", "就", "先", "了", "啦", "啊", "吧")) for x in pieces)
+    return len(pieces) > 1 and any(_only(x, BYE, BYE_FILL) for x in pieces)
 
 
 def takes_back(words: str) -> bool:
@@ -1416,10 +1417,32 @@ class Call:
         """"挂断" / "hang up": the voice says a short goodbye, then the call ends (as the page's hang-up does)."""
         with self.lock:
             d.update(done=True, how="hangup", text=words)
-        self.log("hang_up_asked", delegation=did, words=words)
+            already, self.hanging = getattr(self, "hanging", False), True
+        self.log("hang_up_asked", delegation=did, words=words, already=already or None)
+        if already:  # (heard in the transcript first: hanging up already)
+            return
         self._send({"type": "session.commentary.append", "event_id": f"bye_{did}", "delegation_id": did,
                     "content": "The user asked to end the call. Say a short goodbye (a few words) now; Orbit hangs up "
                                "right after."})
+        self._later(0, self._hang_up_after_bye)
+
+    def _bye_tick(self) -> None:
+        """A goodbye the voice answered itself: the user's turn (once they paused) is only the call's end ("OK，拜拜"),
+        and GPT Live said bye without delegating it (it cannot hang up; it said "我帮你挂" and did nothing: 2026-12-02).
+        Orbit reads the user's own transcript, not only what is delegated, and hangs up after the voice's goodbye."""
+        with self.lock:
+            if self.closing or self.ended or getattr(self, "hanging", False):
+                return
+            seen = getattr(self, "bye_seq", 0)
+            said = [f for f in self.frags if f["who"] == "user" and f["seq"] > seen]
+            if not said or time.time() - self.last_user < self.cfg["live_turn_pause"] + 0.5:
+                return
+            self.bye_seq = max(f["seq"] for f in said)
+            words = "".join(f["text"] for f in ordered(said))
+            if not hangs_up(words):
+                return
+            self.hanging = True
+        self.log("hang_up_heard", words=words)
         self._later(0, self._hang_up_after_bye)
 
     def _hang_up_after_bye(self) -> None:
@@ -1762,6 +1785,7 @@ class Call:
                 self._release()
                 self._snapshot()
                 self._switch_tick()
+                self._bye_tick()
             except Exception as e:  # noqa: BLE001 - the clock goes on (it also ends an expired call)
                 self.log("tick_error", error=f"{type(e).__name__}: {e}"[:300])
             if n % 100 == 0:  # every 25 s a ping keeps the sideband honest
