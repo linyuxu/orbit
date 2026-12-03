@@ -22,7 +22,7 @@ class Streams:
             self._sse_write({"t": "hello", "sessions": self.desk.all_sessions(), "groups": self.desk.all_groups(),
                              "home": str(Path.home()),  # (the page writes it as ~)
                              "machines": self.desk.federation.machines() if self.desk.federation else []})
-            while True:
+            while not self.desk.shells.closed:  # (the server shutting down: the stream ends, the page connects again)
                 try:
                     ev = q.get(timeout=15)
                 except queue.Empty:
@@ -51,7 +51,7 @@ class Streams:
             self._sse_write({"t": "screen", "d": base64.b64encode(screen).decode(), **sh.public()})
             if not sh.alive:
                 self._sse_write({"t": "exit", "code": sh.code})
-            while True:
+            while not self.desk.shells.closed:  # (the server shutting down: the stream ends, the page connects again)
                 try:
                     ev = q.get(timeout=15)
                 except queue.Empty:
@@ -63,6 +63,7 @@ class Streams:
             pass
         finally:
             sh.unsubscribe(q)
+            self.close_connection = True  # (an event stream has no length: it ends only with its connection)
 
     def _sse_write(self, ev: dict | str) -> None:
         data = ev if isinstance(ev, str) else json.dumps(ev, ensure_ascii=False)

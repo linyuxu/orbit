@@ -106,7 +106,21 @@ function fitShell() {
 function shellInput(d) {  // in order, one request at a time
   const id = SH.id;
   if (!id) return;
-  SH.out = SH.out.then(() => api("POST", `/api/shell/${id}/input`, { data: d })).catch(e => toast("Shell: " + e.message));
+  SH.out = SH.out.then(() => api("POST", `/api/shell/${id}/input`, { data: d }))
+    .catch(e => { if (e.status === 404 && id === SH.id) shellLost(); else toast("Shell: " + e.message); });
+}
+/* The shell is gone from the server: it restarted (a shell lives in its process, an agent's in the Harness Server).
+   The pane gets a new one in the same folder by itself, and says so; what was typed into the old one is lost. */
+async function shellLost() {
+  if (SH.lost || !SH.key) return;
+  SH.lost = true;
+  const key = SH.key;
+  SH.note = "\x1b[2m[Orbit's server restarted: this is a new shell]\x1b[0m\r\n";
+  for (let k = 0; k < 10 && SH.key === key; k++) {
+    try { await connectShell(key, { force: true }); break; }
+    catch { await new Promise(ok => setTimeout(ok, 1000 + k * 500)); }  // (the server not back yet)
+  }
+  SH.lost = false;
 }
 function applyShell() {
   shellEl.hidden = $("#hsplit").hidden = !SH.shown;
@@ -168,6 +182,7 @@ async function connectShell(sid, { force = false } = {}) {
     if (es !== SH.es) return;
     const m = JSON.parse(ev.data);
     if (m.t === "screen") { SH.term.reset(); SH.term.write(b64bytes(m.d)); SH.info = m; SH.dead = !m.alive; shellTitle();
+                           if (SH.note) { SH.term.write(SH.note); SH.note = ""; }
                            const { cols, rows } = SH.term; api("POST", `/api/shell/${info.id}/resize`, { cols, rows }).catch(() => {}); }
     else if (m.t === "data") SH.term.write(b64bytes(m.d));
     else if (m.t === "reset") SH.term.reset();
@@ -177,6 +192,8 @@ async function connectShell(sid, { force = false } = {}) {
         : `\r\n\x1b[2m[the shell exited${m.code != null ? " with code " + m.code : ""}: ⏎ starts a new one]\x1b[0m\r\n`);
     }
   };
+  // its stream closed for good (the server back without it: 404; EventSource retries only while it cannot connect)
+  es.onerror = () => { if (es === SH.es && es.readyState === 2 && SH.shown) shellLost(); };
   shellTitle();
 }
 async function restartShell() {

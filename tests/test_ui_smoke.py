@@ -2656,6 +2656,49 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertGreaterEqual(got[2], -0.5, (name, z, got))  # (above the status bar)
             page.evaluate("setZoom(1, false); 0")
 
+    def restart_same_port(self):
+        """The test server stopped and started again on its port (the page stays): its desk anew, from the state."""
+        import threading
+        from orbit.desk import Desk
+        from orbit.server import make_server
+        cls, port = type(self), self.port
+        cls._unserve()
+        cls.desk = Desk(cls.state)
+        for _ in range(50):
+            try:
+                cls.srv = make_server(port, cls.desk); break
+            except OSError:
+                time.sleep(0.1)
+        cls.srv.RequestHandlerClass.port = port
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    def test_a_shell_gone_with_the_server_comes_back(self):
+        """A shell lives in the server's process: after a restart its id is unknown (its stream 404, its input 404). The
+        pane gets a new shell in the same folder by itself and says so; typing works again (it did not: 2026-12-02)."""
+        sid = self.new_session("shell-back")["id"]
+        screen = "(() => { const b = SH.term.buffer.active; let t = ''; for (let i = 0; i < b.length; i++) t += b.getLine(i).translateToString(true) + '\\n'; return t; })()"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(200)
+            page.evaluate("showShell(true); 0")
+            page.wait_for_function("() => SH.id && SH.es && SH.es.readyState === 1", timeout=8000)
+            page.evaluate("shellInput('printf %s-%s one 42; echo\\r'); 0")
+            page.wait_for_function(f"() => {screen}.includes('one-42')", timeout=8000)
+            # its input goes to a shell the server no longer has (gone without a word, as in a restart)
+            old = page.evaluate("SH.id")
+            self.desk.shells.by_id.pop(old)
+            page.evaluate("shellInput('echo lost\\r'); 0")
+            page.wait_for_function(f"() => SH.id && SH.id !== {json.dumps(old)} && {screen}.includes(\"server restarted\")", timeout=10000)
+            page.evaluate("shellInput('printf %s-%s two 43; echo\\r'); 0")
+            page.wait_for_function(f"() => {screen}.includes('two-43')", timeout=8000)
+            # the server restarted (on its port, its shells gone with its process): the stream, back, finds none
+            old = page.evaluate("SH.id")
+            self.restart_same_port()
+            page.wait_for_function(f"() => SH.id && SH.id !== {json.dumps(old)} && SH.es && SH.es.readyState === 1", timeout=20000)
+            page.evaluate("shellInput('printf %s-%s three 44; echo\\r'); 0")
+            page.wait_for_function(f"() => {screen}.includes('three-44')", timeout=8000)
+            page.evaluate("hideShell(); 0")
+
     def test_tabs_shrink_first_then_wrap_under_the_lead(self):
         """The tab strip shrinks its tabs first (never under 150pt: some of each name still shows), then wraps; a wrapped
         row starts at the window's left edge, under the lead (☰ · logo · the group), not beside it; the first row's tabs

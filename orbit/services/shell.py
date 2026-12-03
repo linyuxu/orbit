@@ -167,6 +167,7 @@ class Shells:
     def __init__(self):
         self.by_id: dict[str, Shell] = {}
         self.lock = threading.Lock()
+        self.closed = False  # (the server shutting down: the shells' streams end, so their pages connect again)
 
     def open(self, key: str, cwd: str, title: str = "", env: dict | None = None, argv: list[str] | None = None) -> Shell:
         """The shell for key (a session id, or a folder), started if it is not there or has exited."""
@@ -204,6 +205,7 @@ class Shells:
         return [s.public() for s in self.by_id.values()]
 
     def shutdown(self) -> None:
+        self.closed = True
         for s in list(self.by_id.values()):
             s.kill()
 
