@@ -63,6 +63,25 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertIn(c["id"], self.desk.get(s["id"]).hidden)
         self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/aside", {"id": "nope", "delete": True})[0], 400)
 
+    def test_a_files_answered_question_is_removed_by_its_request(self):
+        """A file's answered callout names its request (SID#CID), not its aside: delete by {cid} hides that aside's
+        requests, and they stay hidden over a server restart (its card and folded line gone after it too)."""
+        s = self.new_session("aside-remove")
+        p = Path(self.work, "rm.md")
+        p.write_text("Rank IC.\n\n> [!question] why? · [#…](orbit://aside/rm1)\n> *Answering…*\n")
+        o = {"kind": "aside", "id": "rm1", "path": str(p), "lines": "1", "quote": "Rank IC.", "ask": "why?"}
+        c = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "About rm.md:1 why?", "origin": o})[1]
+        plain = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "a plain one"})[1]
+        self.wait_card(s["id"], plain["id"], ("completed",))
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/aside", {"cid": plain["id"], "delete": True})[0], 400)  # (not an aside)
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/aside", {"cid": c["id"], "delete": True})
+        self.assertEqual((code, r["hidden"]), (200, [c["id"]]), r)
+        type(self)._unserve()
+        type(self)._serve()
+        cards = {x["id"]: x for x in self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"]}
+        self.assertTrue(cards[c["id"]].get("hidden"), cards[c["id"]])
+        self.assertFalse(cards[plain["id"]].get("hidden"))
+
     def test_a_pdfs_notes_are_found_by_its_source(self):
         """A PDF's notes: <vault>/PDF notes/<title>.md, made once with its title and source, found again by the source
         (not the title); a placeholder appended there only (no other file)."""

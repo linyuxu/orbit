@@ -2143,6 +2143,15 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             while time.time() < end and not next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid), {}).get("hidden"):
                 time.sleep(0.1)
             self.assertTrue(next(x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if str(x["id"]) == fcid).get("hidden"), name)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_function(f"() => !document.querySelector('#card-{fcid}')", timeout=5000)  # (its folded line gone)
+            first = re.search(r"why rank\? · \[#(\d+)\]", t3).group(1)
+            self.assertEqual(page.locator(f"#card-{first}").count(), 1, name)  # (the question followed up: still there)
+            page.reload(); page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_selector(f"#card-{first}", timeout=8000)
+            self.assertEqual(page.locator(f"#card-{fcid}").count(), 0, name)  # (and after a reload)
+            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
             # the conversation's folded line: names the file, goes there
             page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
             line = page.locator("#cards .aline", has_text=f"plan-{name}.md:3").first  # (this browser's; the other's are there too)
