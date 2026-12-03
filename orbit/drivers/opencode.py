@@ -18,7 +18,7 @@ idle, `session.idle`): an error (`session.error`, the assistant message's) makes
 
 Permissions: OpenCode asks (`permission.asked`) only what its config says to ask (by default little: a path outside
 the project, the same call over and over). bypassPermissions answers every ask "once", acceptEdits the `edit` ones;
-any other ask, and every question (`question.asked`), is asked on the request's card (ProcessDriver.ask) and waits in
+any other ask, and every question (`question.asked`), is asked on the request's card (Driver.ask) and waits in
 OpenCode's own TUI too, answered either place: the session's terminal (⌘T) is `opencode attach` on this server and
 session; the session's attention mark says what it asks
 until it is answered there.
@@ -137,7 +137,7 @@ class OpenCodeDriver(ProcessDriver):
         self._open = False  # subscribed and the session open: requests go out
         self._queued: str | None = None  # a request sent before that
         self._connected = threading.Event()  # this process's event stream is open
-        self._ask_ids: dict[str, str] = {}  # OpenCode's permission / question id → the ask on the card (ProcessDriver.ask)
+        self._ask_ids: dict[str, str] = {}  # OpenCode's permission / question id → the ask on the card (Driver.ask)
         self._turn_reset()
 
     def _turn_reset(self) -> None:

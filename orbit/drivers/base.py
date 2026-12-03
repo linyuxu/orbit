@@ -33,6 +33,8 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -91,6 +93,8 @@ def tool_summary(params: Any) -> str:
     return ""
 
 
+ASK_TIMEOUT_S = 600.0  # the agent's question waits this long for the user, then gets the mode's answer
+
 @dataclass
 class DriverEvent:
     kind: str
@@ -147,6 +151,67 @@ class Driver:
         self.emit = emit
         self.resume = resume
         self.state_dir = state_dir
+        self.asks: dict[str, dict] = {}  # the agent's questions waiting for the user (ask): id → {reply, fallback, …}
+        self._ask_lock = threading.RLock()
+
+    # ------------------------------------------------------------------ the agent needs the user (builddoc/features/asks.md; any driver)
+    def ask(self, spec: dict, reply, fallback, timeout: float | None = None) -> str:
+        """The agent asks the user (a permission, a question): Orbit shows it on the running request's card and the
+        user answers there (answer_ask). spec: {kind, title, detail, options: [{id, label}], default (the option a
+        timeout takes), text (a typed answer allowed)}. reply(answer) sends the answer to the agent ({option} or
+        {text}); fallback() answers as Orbit did before there was a way to ask (the mode's answer), when no answer comes
+        in `timeout` or the process goes."""
+        aid = "ask-" + uuid.uuid4().hex[:10]
+        timeout = ASK_TIMEOUT_S if timeout is None else timeout
+        tm = threading.Timer(timeout, self._ask_timeout, args=(aid,))
+        tm.daemon = True
+        with self._ask_lock:
+            self.asks[aid] = {"reply": reply, "fallback": fallback, "timer": tm, "spec": spec}
+        self.emit(DriverEvent("ask", {"id": aid, **spec, "timeout": timeout, "at": time.time()}))
+        tm.start()
+        return aid
+
+    def answer_ask(self, aid: str, answer: dict) -> bool:
+        """The user's answer ({option: id} or {text}); False: no such question waits (answered, timed out, gone)."""
+        with self._ask_lock:
+            a = self.asks.pop(aid, None)
+        if a is None:
+            return False
+        a["timer"].cancel()
+        try:
+            a["reply"](answer)
+        finally:
+            label = answer.get("text") if answer.get("text") is not None else next(
+                (o["label"] for o in a["spec"].get("options") or [] if o["id"] == answer.get("option")), answer.get("option"))
+            self.emit(DriverEvent("ask_done", {"id": aid, "answer": str(label or ""), "by": "user"}))
+        return True
+
+    def _ask_timeout(self, aid: str, why: str = "timeout") -> None:
+        with self._ask_lock:
+            a = self.asks.pop(aid, None)
+        if a is None:
+            return
+        a["timer"].cancel()
+        try:
+            a["fallback"]()
+        except Exception:  # noqa: BLE001 - the process may be gone: nothing to answer
+            pass
+        d = a["spec"].get("default")
+        label = next((o["label"] for o in a["spec"].get("options") or [] if o["id"] == d), "")
+        self.emit(DriverEvent("ask_done", {"id": aid, "answer": label, "by": why}))
+
+    def ask_settled(self, aid: str, by: str = "elsewhere") -> None:
+        """A question answered where Orbit did not see it (the agent's own terminal): off the card, no reply."""
+        with self._ask_lock:
+            a = self.asks.pop(aid, None)
+        if a is not None:
+            a["timer"].cancel()
+            self.emit(DriverEvent("ask_done", {"id": aid, "answer": "", "by": by}))
+
+    def _asks_gone(self) -> None:
+        """The process went: what it asked can no longer be answered."""
+        for aid in list(self.asks):
+            self._ask_timeout(aid, "gone")
 
     @classmethod
     def models(cls) -> list[dict[str, str]]:

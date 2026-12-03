@@ -6,7 +6,7 @@ waits for the user, and a timeout gives the old answer.
 
 ## Model
 
-`ProcessDriver.ask(spec, reply, fallback, timeout)` (`orbit/drivers/process.py`): spec `{kind: command | edit |
+`Driver.ask(spec, reply, fallback, timeout)` (`orbit/drivers/base.py`: any driver, a ProcessDriver or one spoken to over its own protocol): spec `{kind: command | edit |
 permission | question, title, detail (the command, the files, the patterns), options [{id, label}], default (the option a
 timeout takes), text (a typed answer allowed), secret}`. It emits `ask` (the desk puts it on the running card's `asks`
 and the session's attention mark says its title) and, when settled, `ask_done {answer, by: user | timeout | gone |

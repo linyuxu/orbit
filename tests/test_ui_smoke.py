@@ -2354,6 +2354,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("Because ranks are robust", page.inner_text("#fbody .cm-lp-cbody"), name)
             page.dispatch_event("#fbody .cm-lp-chead", "mousedown")
             page.wait_for_selector("#fbody .cm-lp-callout.shut", timeout=3000)
+            # the arrow itself (the title ends with a link right before it): a 24 px target that folds and opens
+            self.assertGreaterEqual(page.evaluate("document.querySelector('#fbody .cm-lp-cfold').getBoundingClientRect().width"), 24, name)
+            page.dispatch_event("#fbody .cm-lp-cfold", "mousedown")
+            page.wait_for_selector("#fbody .cm-lp-callout:not(.shut) .cm-lp-cbody", timeout=3000)
 
     def test_the_agents_question_on_its_card(self):
         """What the agent asks shows on the running request's card: the question, what is at stake, its choices (a

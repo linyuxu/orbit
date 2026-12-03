@@ -321,7 +321,7 @@ class ClaudeDriver(ProcessDriver):
     # ------------------------------------------------------------------ what would prompt: asked on the card
     def _can_use_tool(self, msg: dict) -> None:
         """A tool the permission mode does not allow, or AskUserQuestion (--permission-prompt-tool stdio): asked of the
-        user on the request's card (ProcessDriver.ask), the answer sent back as the SDK host's (control_response).
+        user on the request's card (Driver.ask), the answer sent back as the SDK host's (control_response).
         No answer in time: denied, as print mode did before. (Probed against Claude Code 2.1.330, 2026-12-02.)"""
         rid, r = msg.get("request_id"), msg.get("request") or {}
         tool, inp = str(r.get("tool_name") or ""), dict(r.get("input") or {})

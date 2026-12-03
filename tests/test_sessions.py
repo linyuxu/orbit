@@ -27,11 +27,31 @@ class SessionsTest(test_skeleton.SkeletonTest):
             time.sleep(0.05)
         self.fail(f"question {n} never came")
 
+    def test_any_driver_can_ask(self):
+        """The ask machinery is Driver's (an agent spoken to over its own protocol, not a ProcessDriver, asks too): an
+        answer goes back once; no answer in time: the fallback; each settled with ask_done."""
+        from orbit.drivers import base
+        got, events = [], []
+
+        class Plain(base.Driver):
+            harness = "plain"
+        d = Plain(session_id="x", cwd="/tmp", model="", mode="default", emit=events.append, resume=False)
+        aid = d.ask({"title": "Allow?", "options": [{"id": "y", "label": "Yes"}, {"id": "n", "label": "No"}], "default": "n"},
+                    got.append, lambda: got.append("fallback"), timeout=5)
+        self.assertTrue(d.answer_ask(aid, {"option": "y"}))
+        self.assertFalse(d.answer_ask(aid, {"option": "y"}))
+        d.ask({"title": "Again?", "options": [{"id": "n", "label": "No"}], "default": "n"}, got.append,
+              lambda: got.append("fallback"), timeout=0.2)
+        time.sleep(0.5)
+        self.assertEqual(got, [{"option": "y"}, "fallback"])
+        self.assertEqual([(e.kind, e.data.get("answer"), e.data.get("by")) for e in events if e.kind == "ask_done"],
+                         [("ask_done", "Yes", "user"), ("ask_done", "No", "timeout")])
+
     def test_claude_asks_on_the_card(self):
         """Claude Code runs with --permission-prompt-tool stdio: a tool its mode does not allow, and AskUserQuestion,
         come to Orbit (can_use_tool) and are asked on the card; the answer goes back as the host's (allow, allow for
         this session with its rules made the session's, deny; the questions' answers in its input); none in time: denied."""
-        from orbit.drivers import process
+        from orbit.drivers import base as process  # (the ask machinery: any Driver)
         s = self.new_session("claude-asks")
         self.assertIn("--permission-prompt-tool", self.desk.get(s["id"]).driver.command())
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "permask"})

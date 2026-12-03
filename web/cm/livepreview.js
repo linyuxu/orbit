@@ -140,6 +140,9 @@ class CalloutWidget extends WidgetType {
       (this.fold ? `<span class="cm-lp-cfold">${shut ? "▸" : "▾"}</span>` : "") + `</div>` +
       (shut || !this.body.trim() ? "" : `<div class="cm-lp-cbody md">${body}</div>`);
     box.addEventListener("mousedown", e => {
+      if (this.fold && e.target.closest(".cm-lp-cfold")) {  // the arrow first (a title ending with a link sits next to it)
+        e.preventDefault(); callFolds.set(this.title, shut); view.dispatch({ effects: lpRefresh.of(null) }); return;
+      }
       const b = e.target.closest("[data-cact]");
       if (b) { e.preventDefault(); if (this.opts.callout) this.opts.callout.action(b.dataset.cact, this.title); return; }
       const a = e.target.closest("a[href], [data-wiki]");
@@ -483,7 +486,9 @@ const lpTheme = EditorView.theme({
   ".cm-lp-cstatus": { flex: "none", fontWeight: "400", color: "var(--ink-3)", fontSize: ".9em" },
   ".cm-lp-cact": { flex: "none", height: "24px", padding: "0 9px", border: "1px solid var(--line)", borderRadius: "var(--r-s)", background: "var(--bg)",
     color: "var(--ink-2)", font: "inherit", fontWeight: "400", fontSize: ".86em", cursor: "default" },
-  ".cm-lp-cfold": { flex: "none", color: "var(--ink-3)", cursor: "pointer" },
+  // (a 24 × 25 px target; the negative margin keeps the arrow where it was)
+  ".cm-lp-cfold": { flex: "none", color: "var(--ink-3)", cursor: "pointer", padding: "2px 8px", margin: "-2px -4px -2px 0",
+                    minWidth: "24px", textAlign: "center" },
   ".cm-lp-cbody": { marginTop: "6px", color: "var(--ink)", fontWeight: "400" },
   ".cm-lp-cbody > :first-child": { marginTop: "0" }, ".cm-lp-cbody > :last-child": { marginBottom: "0" },
   ".cm-lp-codeline": { backgroundColor: "var(--code-bg)", fontFamily: "var(--mono)", fontSize: ".86em" },

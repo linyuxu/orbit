@@ -28,7 +28,7 @@ Orbit shows it as a subagent's (the agent bar, the session's `bg_commands`); its
 Approvals: acceptEdits, plan and bypassPermissions run with `approvalPolicy: never` (as exec did), so they are rarely
 asked; default keeps the user's own config, which may ask. What the mode allows is answered at once (commands, network
 and extra permissions in bypassPermissions; file changes in acceptEdits too); anything else, and the agent's questions
-(request_user_input), is asked of the user on the request's card (ProcessDriver.ask), and what gets no answer in time
+(request_user_input), is asked of the user on the request's card (Driver.ask), and what gets no answer in time
 gets the old answer (declined; no answers). MCP elicitations are declined, client-side tool calls fail.
 
 **Exec** (`ORBIT_CODEX_EXEC=1`, or when `codex app-server` fails at once: exits before it answers `initialize`, or

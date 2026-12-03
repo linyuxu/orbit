@@ -459,7 +459,7 @@ class CodexTest(HarnessCases, unittest.TestCase):
         """What the mode allows is answered at once (bypassPermissions: everything here); anything else is asked on
         the request's card and the user's answer goes back (default: allow the command, deny the edit); with no answer
         in time, the old answer by mode (acceptEdits: the command declined, the edit allowed at once)."""
-        from orbit.drivers import process
+        from orbit.drivers import base as process  # (the ask machinery: any Driver)
         s = self.new_session("approve bypass", mode="bypassPermissions")
         self.send(s["id"], "approve")
         c = self.wait_card(s["id"], 1, ("completed",))
