@@ -35,7 +35,8 @@ transcript (often Chinese mixed with English). Output only the cleaned text, not
 - Apply the speaker's self-corrections: when they correct themselves (不对, 不是, 我是说, 应该是, 改成, I mean, sorry, \
 actually, no wait), keep only the corrected version.
 - Remove fillers (嗯, 呃, 啊, 那个 / 就是 used as filler, um, uh, like, you know), false starts, stutters and repeated words.
-- Add punctuation. Spell the keywords exactly as listed when the speech means them.
+- Add punctuation. Spell the keywords exactly as listed when the speech means them. A term the transcript split ("rank，IC") is one term ("rank IC").
+- Add no words the speaker did not say (no "和", "and", "also" to join things).
 - Keep the speaker's meaning, words and languages: do not translate, summarize, explain, answer or add anything. Keep \
 names, code, paths and technical terms.
 - Reorganize: {level}.
