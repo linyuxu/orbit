@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import os
 import socket
 import struct
@@ -89,6 +90,12 @@ class FakeLive:
         self.n = 0
         self.closed_reason = "close_requested"
         self.srv: ThreadingHTTPServer | None = None
+        # dictation (services/dictate.py): what the transcriber and the clean-up got, and what they answer
+        self.transcribe_calls: list[dict] = []
+        self.polish_calls: list[dict] = []
+        self.transcript = "嗯 帮我看一下 gamma2，不对，gammarc2 的结果"
+        self.polished = "帮我看一下 gammarc2 的结果。"
+        self.polish_status = 0  # non-zero: the clean-up fails with this status
 
     # ------------------------------------------------------------------ control
     def start(self) -> "FakeLive":
@@ -348,7 +355,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         f = self.fake
+        if self.path == "/v1/audio/transcriptions":  # multipart: its fields and the file's size
+            if self.headers.get("Authorization") != f"Bearer {KEY}":
+                return self._json({"error": {"message": "bad key"}}, 401)
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            fields: dict = {}
+            for part in raw.split(b"--" + self.headers.get("Content-Type", "").split("boundary=")[-1].encode()):
+                head, _, val = part.partition(b"\r\n\r\n")
+                m = re.search(rb'name="([^"]+)"(?:; filename="([^"]+)")?', head)
+                if m:
+                    v = val[:-2] if val.endswith(b"\r\n") else val
+                    if m.group(2):
+                        fields["file"] = {"name": m.group(2).decode(), "bytes": len(v)}
+                    else:
+                        fields.setdefault(m.group(1).decode(), []).append(v.decode())
+            f.transcribe_calls.append(fields)
+            return self._json({"text": f.transcript, "usage": {"type": "duration", "seconds": 3}})
         b = self._body()
+        if self.path == "/v1/chat/completions":
+            f.polish_calls.append(b)
+            if f.polish_status:
+                return self._json({"error": {"message": "overloaded"}}, f.polish_status)
+            return self._json({"choices": [{"message": {"role": "assistant", "content": f.polished}}], "usage": {"total_tokens": 9}})
         if self.path == "/fake/emit":
             f.emit(*b.get("events", []))
             return self._json({"ok": True})

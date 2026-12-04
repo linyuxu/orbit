@@ -228,7 +228,7 @@ kbd { font-family:var(--font); font-size:calc(11px * var(--ui-k)); padding:1px 5
 #callbtn .hang { display:none; }
 #callbtn .hang { width:16px; height:16px; }
 #callbtn .wb { transform-box:fill-box; transform-origin:center; transition:transform .06s linear; }
-.crow > #callst:not([hidden]), .crow > #callst[hidden] + #callbtn { margin-left:auto; }  /* the right-hand group keeps together */
+.crow > #callst:not([hidden]), .crow > #callst[hidden] + #dictbtn:not([hidden]), .crow > #callst[hidden] + #dictbtn[hidden] + #callbtn { margin-left:auto; }  /* the right-hand group keeps together */
 .crow > #callbtn + #send { margin-left:0; }
 #callbtn.call-connecting .wb { animation:wavepulse 1s ease-in-out infinite; animation-delay:calc(var(--i) * .12s); }
 #callbtn.call-standby, #callbtn.call-ended { color:var(--ink-3); }
@@ -375,3 +375,17 @@ li > .abox { margin-left:-4px; }
 .abox .ast { flex:none; color:var(--ink-3); }
 .abox .afoldbtn { flex:none; color:var(--ink-3); padding:2px 8px; margin:-2px -4px -2px 0; min-width:24px; text-align:center; }
 .abox.shut { padding-bottom:8px; }
+
+/* Dictation (dictate.js): the 🎤 of an input, red while it listens, dimmed while the words are written; the pill above
+   the field says how long and how to finish. */
+#dictbtn, .amic { flex:none; color:var(--ink-3); }
+.amic { width:28px; height:28px; display:grid; place-items:center; border:0; border-radius:50%; background:none; cursor:default; }
+.amic:hover { background:var(--btn-hover); color:var(--ink); }
+[data-dictate].rec { color:var(--err) !important; background:color-mix(in srgb, var(--err) 12%, transparent) !important; border-radius:50%; animation:dictpulse 1.2s ease-in-out infinite; }
+[data-dictate].busy { opacity:.5; animation:dictpulse 1s ease-in-out infinite; }
+@keyframes dictpulse { 50% { box-shadow:0 0 0 4px color-mix(in srgb, var(--err) 14%, transparent); } }
+#dictpill { position:fixed; z-index:60; display:flex; align-items:center; gap:8px; padding:5px 12px; border-radius:14px; background:var(--ink); color:var(--bg);
+  font:calc(12px * var(--ui-k, 1)) var(--font); box-shadow:var(--menu-shadow); cursor:pointer; white-space:nowrap; }
+#dictpill .dot { width:8px; height:8px; border-radius:50%; background:var(--err); }
+#dictpill .spin { width:10px; height:10px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:dictspin .8s linear infinite; }
+@keyframes dictspin { to { transform:rotate(360deg); } }

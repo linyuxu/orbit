@@ -401,6 +401,12 @@ async function settingsVoice(pane, keys) {
   toggleSwitch(setRow(pane, "Say when a task starts", "A short “on it” when it hands your request to the agent. Off: quiet until there is something to say."), {
     on: !!st().live_ack, label: "Say when a task starts", onChange: on => put("live_ack", on) });
   chimeChooser(setRow(pane, "Sound", "A soft sound when the call is connected and listening (speak then), and again when it ends. Click one to hear it.", { stack: true }), st);
+  setHeading(pane, "Dictation");
+  keys.push(segmented(setRow(pane, "Clean-up", "Dictating (the input's 🎤, or ⌥Space held): what goes in the input. Your corrections (“Wednesday, no, Thursday”) are applied and fillers dropped; ⌘Z after gives back the words as said. Transcribed by OpenAI gpt-transcribe ($0.0045 a minute) with your session's terms, cleaned up by gpt-6-luna."), {
+    value: st().live_dictate || "light", onChange: v => put("live_dictate", v),
+    options: [{ value: "raw", label: "As said", title: "The transcript, not cleaned up" },
+              { value: "light", label: "Clean", title: "Corrections applied, fillers out, punctuation; the sentences as said" },
+              { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
   setHeading(pane, "Listening and cost");
   keys.push(dropdown(setRow(pane, "Standby after", "With nothing said either way for this long, it rests: $0.02 a minute instead of $0.05. Speaking wakes it (the first reply after is a little slower)."), {
     value: String(st().live_idle_s ?? 30), onChange: v => put("live_idle_s", +v),

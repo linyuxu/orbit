@@ -2656,6 +2656,106 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertGreaterEqual(got[2], -0.5, (name, z, got))  # (above the status bar)
             page.evaluate("setZoom(1, false); 0")
 
+    def test_dictation_into_the_input(self):
+        """Dictation: the 🎤 tapped listens until tapped again (red, a pill with the time); ⌥Space held listens while it is
+        down; the recording goes to /api/dictate with the session; the cleaned text goes in at the cursor, nothing is
+        sent, and ⌘Z gives back the words as said, then what was there; Esc cancels (nothing sent). Every Ask field has
+        a 🎤 too."""
+        sid = self.new_session("dictation")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();  // (a fresh stream each time, as a microphone gives)
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            sent = []
+            def answer(route, request):
+                sent.append({"url": request.url, "type": request.headers.get("content-type", ""), "bytes": len(request.post_data_buffer or b"")})
+                route.fulfill(status=200, content_type="application/json",
+                              body=json.dumps({"raw": "嗯 帮我看一下 gamma2，不对，gammarc2", "text": "帮我看一下 gammarc2。", "level": "light"}))
+            page.route("**/api/dictate*", answer)
+            page.evaluate(mic)
+            page.evaluate("""() => { const f0 = window.fetch; window.__dict = [];  // (WebKit's route does not show a Blob body: its size, here)
+              window.fetch = (u, o) => { if (String(u).includes('/api/dictate')) __dict.push(o && o.body ? o.body.size : 0); return f0(u, o); }; }""")
+            self.assertFalse(page.evaluate("document.querySelector('#dictbtn').hidden"), name)
+            page.click("#inputhost .cm-content"); page.keyboard.type("Hi ")
+            # tapped: listens until tapped again
+            box = page.locator("#dictbtn").bounding_box()
+            cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(cx, cy); page.mouse.down(); page.mouse.up()
+            page.wait_for_selector("#dictbtn.rec", timeout=5000)
+            page.wait_for_timeout(900)
+            self.assertIn("tap again", page.inner_text("#dictpill"), name)
+            page.screenshot(path=f"/tmp/orbit-dictate-{name}.png")
+            page.mouse.down(); page.mouse.up()
+            page.wait_for_function("() => input.value === 'Hi 帮我看一下 gammarc2。'", timeout=8000)
+            self.assertEqual(len(sent), 1, name)
+            self.assertIn(f"sid={sid}", sent[0]["url"])
+            self.assertTrue(sent[0]["type"].startswith("audio/"), sent[0])
+            self.assertGreater(page.evaluate("__dict[0]"), 0, name)  # (the recording)
+            self.assertEqual(page.locator("#dictbtn.rec, #dictbtn.busy").count(), 0, name)
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 0)  # (nothing sent)
+            self.assertTrue(page.evaluate("document.activeElement === input"), name)  # (the keyboard stays in it)
+            page.keyboard.press("Meta+z")
+            self.assertEqual(page.evaluate("input.value"), "Hi 嗯 帮我看一下 gamma2，不对，gammarc2", name)  # (as said)
+            page.keyboard.press("Meta+z")
+            self.assertEqual(page.evaluate("input.value"), "Hi ", name)
+            # ⌥Space held: listens while it is down
+            page.keyboard.down("Alt"); page.keyboard.down("Space")
+            page.wait_for_selector("#dictbtn.rec", timeout=5000)
+            page.wait_for_timeout(700)
+            self.assertIn("let go", page.inner_text("#dictpill"), name)
+            page.keyboard.up("Space"); page.keyboard.up("Alt")
+            page.wait_for_function("() => input.value === 'Hi 帮我看一下 gammarc2。'", timeout=8000)
+            self.assertEqual(len(sent), 2, name)
+            # Esc cancels: nothing sent
+            page.mouse.move(cx, cy); page.mouse.down(); page.mouse.up()
+            page.wait_for_selector("#dictbtn.rec", timeout=5000)
+            page.wait_for_timeout(600)
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.querySelector('#dictbtn.rec')", timeout=3000)
+            page.wait_for_timeout(300)
+            self.assertEqual(len(sent), 2, name)
+            self.assertEqual(page.evaluate("input.value"), "Hi 帮我看一下 gammarc2。", name)
+            # every field that sends has one (Ask boxes, follow-ups)
+            self.assertIn("data-dictate", page.evaluate("dictBtnHtml()"), name)
+            page.unroute("**/api/dictate*")
+            page.evaluate("input.value = ''; 0")
+
+    def test_dictation_on_the_phone(self):
+        """The phone's input has the 🎤 beside the call button: tapped, it listens (red, the pill), tapped again, the
+        cleaned text goes into the input (not sent)."""
+        sid = self.new_session("phone-dictation")["id"]
+        for name, b in self.browsers.items():  # (no service worker: its fetches would pass the route by)
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_selector("#dictbtn:not([hidden])", timeout=8000)
+                page.route("**/api/dictate*", lambda route, req: route.fulfill(
+                    status=200, content_type="application/json", body=json.dumps({"raw": "嗯 周三，不对，周四开会", "text": "周四开会。", "level": "light"})))
+                page.evaluate("""() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+                  Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+                    value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }""")
+                page.tap("#dictbtn")
+                page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.wait_for_timeout(800)
+                self.assertIn("tap here to cancel", page.inner_text("#dictpill"), name)
+                page.screenshot(path=f"/tmp/orbit-phone-dictate-{name}.png")
+                page.tap("#dictbtn")
+                page.wait_for_function("() => ta.value === '周四开会。'", timeout=8000)
+                # a tap on the pill cancels (the phone has no Esc)
+                page.tap("#dictbtn"); page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(600)
+                page.tap("#dictpill")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec')", timeout=3000)
+                page.wait_for_timeout(300)
+                self.assertEqual(page.evaluate("ta.value"), "周四开会。", name)
+                self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 0, name)  # (nothing sent)
+            finally:
+                ctx.close()
+
     def restart_same_port(self):
         """The test server stopped and started again on its port (the page stays): its desk anew, from the state."""
         import threading

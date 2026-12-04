@@ -41,6 +41,7 @@ try { localStorage.removeItem("orbit.forceDesktop"); } catch (e) {}</script>
 <script defer src="/src/asides.js"></script>
 <script defer src="/src/cardpatch.js"></script>
 <script defer src="/src/voice-core.js"></script>
+<script defer src="/src/dictate.js"></script>
 <script defer src="/m/m-voice.js"></script>
 <script defer src="/m/m-sheets.js"></script>
 <script defer src="/m/m-tabs.js"></script>
@@ -111,6 +112,7 @@ try { localStorage.removeItem("orbit.forceDesktop"); } catch (e) {}</script>
         <input type="file" id="photo" accept="image/*" multiple hidden>
         <div class="cfield" id="composer">
           <div id="inputhost"></div>
+          <button class="cbtn" id="dictbtn" data-dictate="input" aria-label="Dictate" hidden></button>
           <button class="cbtn" id="callbtn" aria-label="Voice call with this session"></button>
           <button class="cbtn round stop" id="stop" hidden aria-label="Stop the request"><span class="disc"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg></span></button>
           <button class="cbtn round send" id="send" disabled aria-label="Send"></button>

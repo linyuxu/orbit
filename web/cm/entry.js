@@ -8,7 +8,7 @@ import {
 } from "@codemirror/view";
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import {
-  defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, selectAll,
+  defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, selectAll, isolateHistory,
   cursorPageDown, cursorPageUp, cursorDocStart, cursorDocEnd, selectPageDown, selectPageUp, selectDocStart, selectDocEnd,
   cursorCharForward, cursorCharBackward, selectCharForward, selectCharBackward, cursorLineDown, cursorLineUp,
   selectLineDown, selectLineUp, cursorLineStart, cursorLineEnd, selectLineStart, selectLineEnd,
@@ -489,3 +489,16 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
   };
 }
 export { EditorView, EditorSelection };
+
+/* Dictation (web/src/dictate.js) into an editor's view: the transcript at the selection, then the cleaned text over it,
+   each its own undo step, so ⌘Z gives back the words as said, and ⌘Z again what was there before. */
+export function dictated(view, raw, text) {
+  const r = view.state.selection.main, before = view.state.sliceDoc(Math.max(0, r.from - 1), r.from);
+  const pad = s => (before && /[A-Za-z0-9.,;:!?)]$/.test(before) && /^[A-Za-z0-9(]/.test(s) ? " " : "") + s;
+  const a = pad(raw), b = pad(text);
+  view.dispatch({ changes: { from: r.from, to: r.to, insert: a }, selection: { anchor: r.from + a.length },
+                  annotations: isolateHistory.of("full"), userEvent: "input.dictate", scrollIntoView: true });
+  if (b !== a)
+    view.dispatch({ changes: { from: r.from, to: r.from + a.length, insert: b }, selection: { anchor: r.from + b.length },
+                    annotations: isolateHistory.of("full"), userEvent: "input.dictate", scrollIntoView: true });
+}

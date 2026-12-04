@@ -151,7 +151,7 @@ function boxHtml(a) {
     (n ? `<span class="afoldbtn" data-atoggle="${esc(a.id)}">${open ? "▾" : "▸"}</span>` : "") + `</div>` +
     (open ? `<div class="athread">${threadHtml(a)}</div>` +
       `<div class="aform"><div class="aed" data-ainput="${esc(a.id)}"></div>` +
-      `<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div>` : "") +
+      `${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div>` : "") +
     `</div>`;
 }
 /* Where a card goes: under the paragraph (list item, heading, quote) the text ends in; a code block's or a table's: under it. */
@@ -437,7 +437,7 @@ function fileField(src, pos, chain) {
   el.className = "abox afield" + (chain ? " afollow" : "");
   el.innerHTML = (chain ? "" : `<div class="ahead"><span class="akind">Question</span><span class="aabout" title="${esc(src.quote)}">About “${esc(shortQ(src.quote, 70))}”</span>` +
       `<button class="ibtn sm" data-afclose title="Cancel (Esc)">${I("x", 12)}</button></div>`) +
-    `<div class="aform"><div class="aed"></div><button class="asend" title="Send (⌘⏎): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
+    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (⌘⏎): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
   const f = FILE_FIELD = { path: src.path, el, src, chain };
   f.ed = CM.createEditor({ parent: el.querySelector(".aed"), doc: "", path: "aside.md",
     composer: { placeholder: chain ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": "Ask about this text" } },
@@ -950,7 +950,7 @@ function asideCard(ctx, focus) {
   pop.innerHTML = `<div class="ahead"><span class="akind">Question</span><span class="aabout"></span><span class="ast"></span>` +
     `<button class="btn sm" data-apnotes hidden>Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
     `<div class="athread"></div>` +
-    `<div class="aform"><div class="aed"></div><button class="asend" title="Send (⌘⏎): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
+    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (⌘⏎): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
   if (ctx.view) pinInPdf(pop, ctx.view, ctx.at);
   else { document.body.appendChild(pop); pop._page = ctx.fr; pop._pk = ctx.k; placeOverPage(pop, ctx.at); pagePost(ctx.fr, { orbit: "page-open", k: ctx.k }); }
   pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",

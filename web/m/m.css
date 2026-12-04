@@ -894,3 +894,18 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 .abox .aabout { color:var(--ink); }
 .abox .ast { flex:none; color:var(--ink-3); }
 .abox .afoldbtn { flex:none; color:var(--ink-3); padding:4px 10px; min-width:32px; text-align:center; }
+
+/* Dictation (dictate.js): the 🎤 of an input, red while it listens, dimmed while the words are written; the pill above
+   the field says how long and how to finish. */
+#dictbtn, .amic { flex:none; color:var(--ink-3); }
+#dictbtn.rec, #dictbtn.busy { width:34px; height:34px; }
+.amic { width:34px; height:34px; display:grid; place-items:center; border:0; border-radius:50%; background:none; cursor:default; }
+.amic:hover { background:var(--btn-hover); color:var(--ink); }
+[data-dictate].rec { color:var(--err) !important; background:color-mix(in srgb, var(--err) 12%, transparent) !important; border-radius:50%; animation:dictpulse 1.2s ease-in-out infinite; }
+[data-dictate].busy { opacity:.5; animation:dictpulse 1s ease-in-out infinite; }
+@keyframes dictpulse { 50% { box-shadow:0 0 0 4px color-mix(in srgb, var(--err) 14%, transparent); } }
+#dictpill { position:fixed; z-index:60; display:flex; align-items:center; gap:8px; padding:5px 12px; border-radius:14px; background:var(--ink); color:var(--bg);
+  font:calc(12px * 1) var(--font); box-shadow:var(--menu-shadow); cursor:pointer; white-space:nowrap; }
+#dictpill .dot { width:8px; height:8px; border-radius:50%; background:var(--err); }
+#dictpill .spin { width:10px; height:10px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:dictspin .8s linear infinite; }
+@keyframes dictspin { to { transform:rotate(360deg); } }

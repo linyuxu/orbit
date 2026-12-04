@@ -49,6 +49,7 @@ DEFAULTS: dict[str, Any] = {
     "live_chime": True,      # the page's sounds: a rising ding when the call is connected (speak now), a falling one at its end
     "live_chime_sound": "single",  # which (the page makes them: web/src/voice-core.js CHIMES)
     "live_detail": "brief",  # results: brief (one to three sentences) | detailed (the key details too)
+    "live_dictate": "light",  # dictation (the input's 🎤, services/dictate.py): raw | light (fixed) | rewrite (reorganized)
     "live_context": True,    # the session's recent requests and answers at the call's start
     "live_prompt": "",       # the user's own instructions, after Orbit's
     "live_budget": 0.0,      # what the user said is left on their OpenAI account (USD; 0: not given); an API key cannot read it
@@ -77,6 +78,8 @@ def check(k: str, v: Any) -> None:
         raise ValueError(f"live_chime_sound is one of {', '.join(CHIME_SOUNDS)}")
     if k == "live_detail" and v not in ("brief", "detailed"):
         raise ValueError("live_detail is brief or detailed")
+    if k == "live_dictate" and v not in ("raw", "light", "rewrite"):
+        raise ValueError("live_dictate is raw, light or rewrite")
     if k == "live_budget" and not 0 <= v <= 100000:
         raise ValueError("live_budget is 0–100000 (USD)")
     if k == "live_prompt" and len(v) > PROMPT_MAX:

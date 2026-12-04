@@ -18,6 +18,7 @@ When this spec and the old code disagree, this spec wins. Every rule here has a 
 | `editor.md` | The one live-preview editor (input, Markdown files, notes): what renders, keys, input completions | written, built |
 | `features/files.md` | The editors (Markdown live preview), notes links on rename, dropped and pasted files | written (editor part) |
 | `features/asks.md` | The agent needs the user: permissions and questions answered on the request's card (Codex, Claude Code, OpenCode) | written, built |
+| `features/dictation.md` | Dictation: speech as text for any input (🎤, ⌥Space), transcribed with the session's terms and cleaned up | written, built |
 | `features/asides.md` | Quote Anywhere and Ask Anywhere: a question asked where the text is, in an answer, a Markdown file or a PDF | written, built (experimental) |
 | `features/{sessions,cards,notes,search,calendar,schedule}.md` | One file per module: purpose, user stories, data, API, keys, edge cases | to write (files: `features/files.md`) |
 | `data.md` | Every persisted file and its schema, data root, recovery | to write |

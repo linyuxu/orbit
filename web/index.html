@@ -89,6 +89,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
                 <button class="chip" id="modechip" title="Permission mode"></button>
                 <span class="runon" id="runon" title="Click: the model or the effort (/model · /effort)"></span>
                 <span class="callst" id="callst" hidden></span>
+                <button class="ibtn sm" id="dictbtn" data-dictate="input" title="Dictate: hold to talk, or tap and tap again (⌥Space); the text goes in here, cleaned up" aria-label="Dictate" hidden></button>
                 <button class="ibtn sm" id="callbtn" title="Voice call with this session (⌘⇧V)" disabled></button>
                 <div class="send-area">
                   <div class="send-shortcut"><span class="runhint" id="runhint"></span><button type="button" id="send-shortcut" aria-label="Change send shortcut" aria-haspopup="menu" title="Change send shortcut">⌄</button></div>
@@ -200,6 +201,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
 <script src="/src/shell.js"></script>
 <script src="/src/commands.js"></script>
 <script src="/src/palette.js"></script>
+<script src="/src/dictate.js"></script>
 <script src="/src/keys.js"></script>
 <script src="/src/layout.js"></script>
 <script src="/src/live.js"></script>

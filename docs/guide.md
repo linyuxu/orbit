@@ -167,6 +167,12 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   clear speech must be to wake it, whether it starts with the session's recent work, the model, and your own
   instructions; a change applies to the next call.
   Each call is logged in `~/.orbit/live/<call>.jsonl` (stages, times, ids; never the key). Design: `builddoc/gpt-live.md`.
+- **⌥Space dictation** (the 🎤 of an input: the main one, an Ask box, a follow-up; on the phone too): hold and talk,
+  or tap, talk and tap again; Esc cancels. The words go in at the cursor, nothing is sent: transcribed with your
+  session's terms (its name, folder, the technical words of its recent requests, so `gammarc2` stays `gammarc2`) and
+  cleaned up, your corrections applied ("Wednesday, no, Thursday" → "Thursday") and fillers dropped; ⌘Z after gives
+  back the words as said. Settings → Voice → Dictation: As said · Clean (default) · Reorganize (a list when you
+  list things). Uses the same OpenAI key as calls: gpt-transcribe, $0.0045 a minute. Design: `builddoc/features/dictation.md`.
 - **⌘K** quick ask: a one-off request to a Fleet helper (a background agent in the current folder; no tab, its
   answer shows in the side tab without taking the keyboard) or to any open session. Up to 3 helpers per folder.
 - **⌘V / drop / attach**: drop any file from Finder on the conversation or the input: it goes into the request as

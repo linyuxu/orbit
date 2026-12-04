@@ -232,6 +232,31 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _dictate(self, q: dict) -> None:
+        """POST /api/dictate?sid=&level=: the body is a recording (Content-Type audio/…); → {raw, text, level, ms}. The
+        keywords are the session's (its name, folder, recent requests): a session of another machine's gives none."""
+        from orbit.services import dictate
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > dictate.MAX_BYTES:
+            return self._json({"error": "a recording, 25 MB at most"}, 400)
+        audio, left = bytearray(), n
+        while left > 0:
+            got = self.rfile.read(min(left, 1024 * 1024))
+            if not got:
+                break
+            audio += got
+            left -= len(got)
+        sid, words = (q.get("sid") or [""])[0], []
+        if sid in self.desk.sessions:
+            s = self.desk.get(sid)
+            recent = [c.get("text") or "" for c in self.desk.cards(sid)[-8:]]
+            words = dictate.keywords(s.name, s.cwd, recent)
+        level = (q.get("level") or [""])[0] or str(self.desk.settings.get("live_dictate") or "light")
+        try:
+            return self._json(dictate.dictate(self.desk.state_dir, bytes(audio), self.headers.get("Content-Type") or "", level, words))
+        except ValueError as e:
+            return self._json({"error": str(e)}, 502 if str(e).startswith("OpenAI") else 400)
+
     def _unpack(self, q: dict, one: bool = False) -> None:
         """POST /api/files/unpack?dir=&name=&copy=: the body (a tar of one file or folder) into that folder; one (put):
         the body is the file itself (dir may be another machine's)."""
@@ -874,6 +899,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._unpack(parse_qs(u.query))
         if p == "/api/files/put":  # one file dropped from Finder on the page, into a folder here or another machine's
             return self._unpack(parse_qs(u.query), one=True)
+        if p == "/api/dictate":  # the input's 🎤: the recording is the body (services/dictate.py)
+            return self._dictate(parse_qs(u.query))
         b = self._body()
         if p in FILE_ROUTES and federation.machine_in(b):
             return self._remote_files(federation.machine_in(b), "POST", p, {}, b)

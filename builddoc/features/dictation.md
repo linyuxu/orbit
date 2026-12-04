@@ -1,0 +1,39 @@
+# Dictation
+
+**Speech as text for an input, the way a dictation app cleans it up, in Orbit only (the Mac app, a browser, the phone).**
+Held or tapped, the 🎤 of an input (or ⌥Space) records; the server transcribes and cleans it up; the text goes in at the
+cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no requests made.
+
+## Where and how
+
+| Where | Start / finish | Cancel |
+|---|---|---|
+| Every input that sends to an agent (`interaction.md` §1 #10): the main input, an Ask box, a follow-up field, a PDF's or a page's card; Mac and phone | the 🎤: held, talk while it is down; tapped, until tapped again | Esc |
+| The editor in front (any CodeMirror editor: an input, a Markdown file) | ⌥Space: held or tapped, the same; ⌘⇧P → Dictate | Esc |
+
+While it listens the 🎤 is red and a pill over the field gives the time and how to finish; while the text is written
+it dims ("Writing…"). Under 0.4 s is no dictation.
+
+## Pipeline (`orbit/services/dictate.py`, `POST /api/dictate?sid=&level=`, the body is the recording)
+
+1. **Record** (`web/src/dictate.js`): MediaRecorder, webm/opus (Chrome) or mp4 (Safari, WebKit), sent as it is.
+2. **Transcribe**: OpenAI `gpt-transcribe` ($0.0045 a minute, by the second rounded up) with `keywords`: the session's
+   name, its folder's, and the words of its last 8 requests with a digit, a dot, a dash, an underscore or a capital
+   (`ml-docker`, `asides.js`, `GitHub`), 40 at most. Keywords, not `prompt`: measured, they fix the terms in Chinese and
+   English alike; a prompt as well made it worse.
+3. **Clean up** (`live_dictate`: `raw` · `light` (default) · `rewrite`): `gpt-6-luna` ($0.10 / $0.50 per 1M tokens),
+   no reasoning: the speaker's self-corrections applied, fillers, false starts and repeats out, punctuation; the
+   keywords spelled as given; the meaning, words and languages kept (no translation, no answer); `rewrite` also makes
+   clear sentences and a list when the speaker lists things. Failed: the transcript as it is (`polish_error`).
+4. **Insert** (`CM.dictated`): the transcript at the selection, then the cleaned text over it, each its own undo step:
+   ⌘Z gives back the words as said. A field closed meanwhile: the text is copied.
+
+Orbit's OpenAI keys (Settings → Voice) are used in order, as for calls; the page never sees them.
+
+## Choices (measured 2026-12-03, this key)
+
+| Question | Measured | Chosen |
+|---|---|---|
+| Transcriber | `gpt-4o-transcribe` (shut down 2027-02-26) got the terms right only with a prompt; `gpt-transcribe` with `keywords` got them right in both languages | `gpt-transcribe` + `keywords` |
+| Clean-up model | on four transcripts with corrections, a list and a question: `gpt-5.4-nano` kept a corrected word; `gpt-5.4-mini` made no list; `gpt-4.1-mini` (retired 2027-01-14) and `gpt-6-luna` right, ~0.8–1.2 s | `gpt-6-luna` |
+| Live text while talking | the corrections can only be applied once the speaker is done | after letting go (a later step could show the transcript as it comes) |

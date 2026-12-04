@@ -538,6 +538,66 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("POST", "/api/live/switch", {"sid": b["id"]})[1]["mode"], "cold")
         self.assertEqual(self.req("POST", "/api/live/switch", {"sid": "nope"})[0], 404)
 
+    def dictate(self, body: bytes, q: str = "", ctype: str = "audio/webm"):
+        import urllib.error
+        import urllib.request
+        rq = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/dictate{q}", data=body, method="POST",
+                                    headers={"Content-Type": ctype})
+        try:
+            with urllib.request.urlopen(rq, timeout=20) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def test_dictation(self):
+        """POST /api/dictate: the recording to gpt-transcribe with the session's terms as keywords (its name, folder, the
+        technical words of its recent requests), then cleaned up by gpt-6-luna at the level asked (or the setting's);
+        raw: no clean-up; a clean-up that fails gives the transcript; no audio: refused."""
+        s = self.new_session("gammarc2")
+        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "看一下 ml-docker 上的 rank-IC，还有 asides.js please"})
+        self.wait_card(s["id"], 1, ("completed",))
+        f = self.fake
+        f.transcribe_calls.clear(); f.polish_calls.clear()
+        code, r = self.dictate(b"\x1aE\xdf\xa3 fake webm", f"?sid={s['id']}", "audio/webm;codecs=opus")
+        self.assertEqual(code, 200, r)
+        self.assertEqual((r["raw"], r["text"], r["level"]), (f.transcript, f.polished, "light"))
+        call = f.transcribe_calls[-1]
+        self.assertEqual(call["model"], ["gpt-transcribe"])
+        self.assertEqual(call["file"]["name"], "speech.webm")
+        self.assertGreater(call["file"]["bytes"], 5)
+        kw = call["keywords[]"]
+        for w in ("gammarc2", "ml-docker", "rank-IC", "asides.js"):
+            self.assertIn(w, kw)
+        self.assertNotIn("please", kw)
+        self.assertNotIn("prompt", call)  # (keywords, not a prompt: measured)
+        pb = f.polish_calls[-1]
+        self.assertEqual(pb["model"], "gpt-6-luna")
+        self.assertIn(f.transcript, pb["messages"][-1]["content"])
+        self.assertIn("keep only the corrected version", pb["messages"][0]["content"])
+        # raw: the transcript, no clean-up
+        n = len(f.polish_calls)
+        code, r = self.dictate(b"audio", "?level=raw", "audio/mp4")
+        self.assertEqual((code, r["text"], len(f.polish_calls)), (200, f.transcript, n))
+        self.assertEqual(f.transcribe_calls[-1]["file"]["name"], "speech.mp4")
+        self.assertNotIn("keywords[]", f.transcribe_calls[-1])  # (no session: no terms)
+        # the setting's level
+        self.req("POST", "/api/settings", {"live_dictate": "rewrite"})
+        try:
+            self.dictate(b"audio")
+            self.assertIn("numbered list", f.polish_calls[-1]["messages"][0]["content"])
+        finally:
+            self.req("POST", "/api/settings", {"live_dictate": "light"})
+        self.assertEqual(self.req("POST", "/api/settings", {"live_dictate": "loud"})[0], 400)
+        # the clean-up fails: the transcript, said so
+        f.polish_status = 503
+        try:
+            code, r = self.dictate(b"audio")
+            self.assertEqual((code, r["text"]), (200, f.transcript))
+            self.assertIn("503", r["polish_error"])
+        finally:
+            f.polish_status = 0
+        self.assertEqual(self.dictate(b"")[0], 400)
+
     def test_hang_up_words(self):
         """Only the call's end, with fillers ("你自己关掉这个电话" went to the agent once, and the call ended only when it got
         to it); a task that closes something else is a task, and so are words that say more than goodbye (a goodbye
