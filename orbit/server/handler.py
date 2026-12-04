@@ -723,7 +723,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             from orbit.desk import stats
             since, until = float(q.get("since") or 0), float(q.get("until") or 0)
             if q.get("local") == "1":
-                return self._json({"requests": stats.local_requests(self.desk, since, until)})
+                return self._json({"requests": stats.local_requests(self.desk, since, until),
+                                   "pushes": stats.pushes(self.desk, since, until)})
             return self._json(stats.requests(self.desk, since, until, q.get("machine") or "all", q.get("session") or "",
                                              q.get("group") or ""))
         m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/stats", p)

@@ -228,7 +228,8 @@ def local_requests(desk, since: float, until: float = 0) -> list[dict]:
 
 def pushes(desk, since: float, until: float = 0) -> list[dict]:
     """The notifications this server sent to the phone (push/log.jsonl: reminders, orbit-agent notify, forwarded
-    from other machines), one per device: when, its title, the session it opens, who sent it, how it went."""
+    from other machines), one per device: when, its title, the session it opens, who sent it, how it went. A server
+    with no phone of its own hands its pushes to the phone's (outcome "forwarded"): counted again there."""
     from orbit.services import push as pushmod
     try:
         log = pushmod.of(desk).log()
@@ -250,7 +251,7 @@ def requests(desk, since: float, until: float = 0, machine: str = "all", sid: st
     from orbit.machines.federation import origin, split
     here = origin()
     rows = [] if machine not in ("all", "here", "", here) else [dict(r, machine=here) for r in local_requests(desk, since, until)]
-    partial, no_words = [], []
+    partial, no_words, far_pushes = [], [], []
     fed = desk.federation
     if fed is not None and machine not in ("here", here):
         names = [m["name"] for m in fed.machines() if machine in ("all", "", m["name"])]
@@ -259,6 +260,7 @@ def requests(desk, since: float, until: float = 0, machine: str = "all", sid: st
         def get(name: str):
             code, d = fed.call(name, "GET", f"/api/requests?{q}&local=1", rewrite=False, timeout=20)
             if code == 200 and isinstance(d, dict) and isinstance(d.get("requests"), list):
+                far_pushes.extend(dict(x, machine=name) for x in d.get("pushes") or [] if isinstance(x, dict))
                 return name, d["requests"], True
             if code != 404:
                 return name, None, True
@@ -294,5 +296,8 @@ def requests(desk, since: float, until: float = 0, machine: str = "all", sid: st
         ids = subtree(desk, gid)
         rows = [r for r in rows if r.get("group") in ids]
     rows.sort(key=lambda r: r["asked_at"])
+    sent = sorted([dict(x, machine=here) for x in pushes(desk, since, until)] + far_pushes, key=lambda x: x.get("at") or 0)
+    if sid:
+        sent = [x for x in sent if (x.get("sid") or "").split("~", 1)[-1] == sid.split("~", 1)[-1]]
     return {"now": time.time(), "since": since, "until": until or None, "machine": here, "sources": SOURCES,
-            "requests": rows, "pushes": pushes(desk, since, until), "partial": partial, "no_words": no_words}
+            "requests": rows, "pushes": sent, "partial": partial, "no_words": no_words}

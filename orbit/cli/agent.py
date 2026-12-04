@@ -560,7 +560,7 @@ def cmd_stats(a: argparse.Namespace) -> None:
         print(f"{day(r['asked_at'])}  {r['session'][:22]:<22} {r['source']:<8} {dur:<9} {who[:16]:<16} {words}")
     n = Counter(r["source"] for r in rs)
     print(f"\n{len(rs)} requests since {day(since)}: " + ", ".join(f"{k} {n[k]}" for k in d.get("sources", []) if n[k])
-          + f"; {len(d.get('pushes', []))} pushes")
+          + f"; {sum(1 for p in d.get('pushes', []) if p.get('outcome') != 'forwarded')} pushes")
     for k, what in (("partial", "did not answer"), ("no_words", "older server: no words")):
         if d.get(k):
             print(f"{what}: {', '.join(d[k])}")
