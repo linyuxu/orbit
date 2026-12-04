@@ -33,6 +33,8 @@ function dictView(btn) {
   return v || (typeof inputEd !== "undefined" && inputEd ? inputEd.view : null);
 }
 function dictPill(text) {
+  const vst = dictMode() && document.querySelector("#dictview .dvst");
+  if (vst) { vst.innerHTML = text || "<span><b>Dictation</b> · tap Talk, tap again to finish · or hold</span>"; return; }  // (under Talk)
   let p = $("#dictpill");
   if (!p) {
     p = document.createElement("div"); p.id = "dictpill"; p.setAttribute("aria-live", "polite"); document.body.appendChild(p);
@@ -46,13 +48,42 @@ function dictPill(text) {
 function dictState(cls) {
   document.querySelectorAll("[data-dictate]").forEach(b => b.classList.remove("rec", "busy"));
   if (cls && DICT.btn) DICT.btn.classList.add(cls);
+  const cancel = $("#dvcancel"); if (cancel) cancel.style.visibility = cls === "rec" ? "" : "hidden";
+}
+/* ---------- the phone's voice input: the input's 🎤 makes the bar a dictation panel (Keyboard · Talk · Cancel, as a
+   call's view), no keyboard; the input stays above it with Send, the words going in after what is there. It stays on
+   (sending, another conversation: one dictates mostly, once in it); Keyboard or a tap in the input leaves it. */
+const dictMode = () => !DICT_DESK && document.getElementById("foot") && document.getElementById("foot").classList.contains("vdict");
+function dictModeSet(on, { listen = false } = {}) {
+  const foot = $("#foot"), view = $("#dictview"); if (!foot || !view) return;
+  foot.classList.toggle("vdict", on); view.hidden = !on;
+  LS.set("dictMode", on);
+  if (on) {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();  // (the keyboard goes)
+    if (!DICT.rec && !DICT.busy) dictPill("");
+    DICT.btn = $("#dvtalk");
+    if (listen) dictStart($("#dvtalk"), false);
+  } else {
+    if (DICT.rec) dictStop(true);
+    if (typeof inputEd !== "undefined") inputEd.focus();
+  }
+}
+if (!DICT_DESK && $("#dictview")) {
+  $("#dvtype").querySelector(".disc").innerHTML = I("keyboard", 24);
+  $("#dvtalk").querySelector(".disc").innerHTML = I("mic", 30);
+  $("#dvcancel").querySelector(".disc").innerHTML = I("x", 22);
+  $("#dvcancel").style.visibility = "hidden";
+  $("#dvtype").addEventListener("click", () => dictModeSet(false));
+  $("#dvcancel").addEventListener("click", () => { if (DICT.rec) dictStop(true); });
+  $("#inputhost").addEventListener("focusin", () => { if (dictMode()) dictModeSet(false); });  // (a tap in the text: typing)
+  if (LS.get("dictMode", false) && dictOk()) dictModeSet(true);
 }
 async function dictStart(btn, held) {
   if (DICT.rec || DICT.busy) return;
   if (!dictOk()) { toast("Dictation: this browser cannot record"); return; }
   const view = dictView(btn); if (!view) return;
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
-  view.focus();
+  if (DICT_DESK) view.focus();  // (the phone: no keyboard comes up)
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (e) { toast("Dictation: no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
@@ -72,7 +103,7 @@ async function dictStart(btn, held) {
   dictState("rec");
   const show = () => {
     const s = Math.round((Date.now() - DICT.t0) / 1000);
-    dictPill(`<span class="dot"></span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${DICT.held ? "let go to finish" : "tap again to finish"} · ${DICT_DESK ? "Esc cancels" : "tap here to cancel"}`);
+    dictPill(`<span class="dot"></span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${DICT.held ? "let go to finish" : "tap again to finish"}${dictMode() ? "" : ` · ${DICT_DESK ? "Esc cancels" : "tap here to cancel"}`}`);
   };
   show(); DICT.tick = setInterval(show, 500);
 }
@@ -94,7 +125,7 @@ async function dictDone(rec) {
   // long recording), waits at 90% for the answer, then fills (Typeless's way; the server says nothing in between).
   const est = Math.min(10000, Math.max(2000, 1800 + (Date.now() - DICT.t0) * 0.1));
   dictPill(`<span class="lbl">Thinking…</span><span class="bar"><i></i></span>`);
-  const bar = document.querySelector("#dictpill .bar i");
+  const bar = document.querySelector(dictMode() ? "#dictview .dvst .bar i" : "#dictpill .bar i");
   requestAnimationFrame(() => requestAnimationFrame(() => { if (bar) { bar.style.transition = `width ${est}ms cubic-bezier(.25,.7,.35,1)`; bar.style.width = "90%"; } }));
   const fill = () => new Promise(ok => { if (!bar || !bar.isConnected) return ok(); bar.style.transition = "width .2s ease-out"; bar.style.width = "100%"; setTimeout(ok, 240); });
   try {
@@ -105,7 +136,11 @@ async function dictDone(rec) {
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
     await fill();
     if (!d.text && !d.raw) { toast("Dictation: no words heard"); return; }
-    if (view && view.dom.isConnected) { CM.dictated(view, d.raw || d.text, d.text || d.raw); view.focus(); }
+    if (view && view.dom.isConnected) {
+      if (dictMode()) view.dispatch({ selection: { anchor: view.state.doc.length } });  // (voice input: after what is there)
+      CM.dictated(view, d.raw || d.text, d.text || d.raw);
+      if (DICT_DESK) view.focus();
+    }
     else { copyText(d.text || d.raw); toast("Dictated text copied (its field was closed)"); }
     if (d.polish_error) toast("Dictation: as said (the cleanup failed)");
   } catch (e) { toast("Dictation: " + e.message); }
@@ -115,6 +150,7 @@ async function dictDone(rec) {
 document.addEventListener("pointerdown", e => {
   const b = e.target.closest && e.target.closest("[data-dictate]"); if (!b || e.button > 0) return;
   e.preventDefault();  // (the field keeps the keyboard)
+  if (!DICT_DESK && b.id === "dictbtn" && $("#dictview")) { if (!DICT.rec) dictModeSet(true, { listen: true }); return; }  // (the phone: voice input)
   if (DICT.rec) { dictStop(); return; }
   dictStart(b, true);
   const up = () => { removeEventListener("pointerup", up, true); removeEventListener("pointercancel", up, true);

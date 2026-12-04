@@ -9,6 +9,7 @@ cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no reques
 | Where | Start / finish | Cancel |
 |---|---|---|
 | Every input that sends to an agent (`interaction.md` §1 #10): the main input, an Ask box, a follow-up field, a PDF's or a page's card; Mac and phone | the 🎤: held, talk while it is down; tapped, until tapped again | Esc |
+| The phone's input: its 🎤 turns the bar into **Dictation mode** (no keyboard: the input is not focused): Keyboard · Talk · Cancel under the input (a call's view's discs), listening at once; the words go in after what is there, Send beside them | Talk: tapped, until tapped again; held, while it is down. The mode stays (sending, another conversation, a reload: `LS dictMode`); Keyboard or a tap in the input leaves it | Cancel |
 | The editor in front (any CodeMirror editor: an input, a Markdown file) | its key (⌥Space by default): held or tapped, the same; ⌘⇧P → Dictate | Esc |
 
 While it listens the 🎤 is red (on a light tint) and a pill over the field gives the time and how to finish (on the

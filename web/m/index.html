@@ -118,6 +118,15 @@ try { localStorage.removeItem("orbit.forceDesktop"); } catch (e) {}</script>
           <button class="cbtn round send" id="send" disabled aria-label="Send"></button>
         </div>
       </div>
+      <!-- voice input (dictate.js): the input's 🎤 turns the bar into this, no keyboard: Keyboard · Talk · Cancel -->
+      <div id="dictview" hidden>
+        <div class="vcctl">
+          <button class="vcb" id="dvtype" aria-label="Keyboard"><span class="disc"></span><span class="lbl">Keyboard</span></button>
+          <button class="vcb dtalk" id="dvtalk" data-dictate="input" aria-label="Talk"><span class="disc"></span><span class="lbl">Talk</span></button>
+          <button class="vcb" id="dvcancel" aria-label="Cancel"><span class="disc"></span><span class="lbl">Cancel</span></button>
+        </div>
+        <div class="dvst" aria-live="polite"></div>
+      </div>
     </footer>
   </section>
 </div>

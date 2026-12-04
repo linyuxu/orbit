@@ -2825,8 +2825,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.evaluate("input.value = ''; 0")
 
     def test_dictation_on_the_phone(self):
-        """The phone's input has the 🎤 beside the call button: tapped, it listens (red, the pill), tapped again, the
-        cleaned text goes into the input (not sent)."""
+        """The phone's input 🎤 turns the bar into voice input (no keyboard: the input is not focused): Keyboard · Talk ·
+        Cancel under the input, listening at once; Talk tapped again, the cleaned text goes into the input (not sent);
+        Cancel drops a recording; the mode stays (a reload too); Keyboard leaves it, the input focused."""
         sid = self.new_session("phone-dictation")["id"]
         for name, b in self.browsers.items():  # (no service worker: its fetches would pass the route by)
             ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
@@ -2834,27 +2835,46 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             try:
                 page.goto(f"http://127.0.0.1:{self.port}/m/")
                 page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate("LS.set('dictMode', false); 0")
                 page.evaluate(f"openSession({json.dumps(sid)}); 0")
                 page.wait_for_selector("#dictbtn:not([hidden])", timeout=8000)
-                page.route("**/api/dictate*", lambda route, req: route.fulfill(
-                    status=200, content_type="application/json", body=json.dumps({"raw": "嗯 周三，不对，周四开会", "text": "周四开会。", "level": "light"})))
-                page.evaluate("""() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+                sent = []
+                page.route("**/api/dictate*", lambda route, req: (sent.append(1), route.fulfill(
+                    status=200, content_type="application/json", body=json.dumps({"raw": "嗯 周三，不对，周四开会", "text": "周四开会。", "level": "light"}))))
+                stub = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
                   Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
-                    value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }""")
+                    value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+                page.evaluate(stub)
+                no_keyboard = "() => !(document.activeElement && document.activeElement.closest && document.activeElement.closest('.cm-editor'))"
                 page.tap("#dictbtn")
-                page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.wait_for_selector("#foot.vdict #dictview:not([hidden]) #dvtalk.rec", timeout=5000)  # (voice input, listening)
+                self.assertTrue(page.evaluate(no_keyboard), name)
+                self.assertFalse(page.locator("#callbtn").is_visible(), name)
                 page.wait_for_timeout(800)
-                self.assertIn("tap here to cancel", page.inner_text("#dictpill"), name)
+                self.assertIn("tap again to finish", page.inner_text("#dictview .dvst"), name)
+                self.assertTrue(page.locator("#dvcancel").is_visible(), name)
                 page.screenshot(path=f"/tmp/orbit-phone-dictate-{name}.png")
-                page.tap("#dictbtn")
+                page.tap("#dvtalk")
                 page.wait_for_function("() => ta.value === '周四开会。'", timeout=8000)
-                # a tap on the pill cancels (the phone has no Esc)
-                page.tap("#dictbtn"); page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(600)
-                page.tap("#dictpill")
-                page.wait_for_function("() => !document.querySelector('#dictbtn.rec')", timeout=3000)
-                page.wait_for_timeout(300)
-                self.assertEqual(page.evaluate("ta.value"), "周四开会。", name)
+                self.assertTrue(page.evaluate(no_keyboard), name)
+                self.assertTrue(page.evaluate("document.getElementById('foot').classList.contains('vdict')"), name)  # (it stays)
                 self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 0, name)  # (nothing sent)
+                page.screenshot(path=f"/tmp/orbit-phone-dictate-done-{name}.png")
+                # Cancel drops a recording
+                page.tap("#dvtalk"); page.wait_for_selector("#dvtalk.rec", timeout=5000); page.wait_for_timeout(600)
+                page.tap("#dvcancel")
+                page.wait_for_function("() => !document.querySelector('#dvtalk.rec, #dvtalk.busy')", timeout=3000)
+                page.wait_for_timeout(300)
+                self.assertEqual((len(sent), page.evaluate("ta.value")), (1, "周四开会。"), name)
+                # it stays over a reload
+                page.reload(); page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_selector("#foot.vdict #dictview:not([hidden])", timeout=5000)
+                self.assertEqual(page.locator("#dvtalk.rec").count(), 0, name)
+                # Keyboard leaves it: the input focused
+                page.tap("#dvtype")
+                page.wait_for_function("() => !document.getElementById('foot').classList.contains('vdict') && document.activeElement && document.activeElement.closest('.cm-editor')", timeout=3000)
+                self.assertTrue(page.locator("#callbtn").is_visible(), name)
             finally:
                 ctx.close()
 

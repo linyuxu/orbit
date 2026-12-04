@@ -912,3 +912,20 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 #dictpill .bar i { display:block; width:0; height:100%; border-radius:2px; background:var(--bg); }
 #dictpill .spin { width:10px; height:10px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:dictspin .8s linear infinite; }
 @keyframes dictspin { to { transform:rotate(360deg); } }
+
+/* Voice input (dictate.js dictModeSet): the input's 🎤 makes the bar a dictation panel as a call's view, no keyboard;
+   the input stays above with Send (its attach, 🎤 and call buttons go). */
+#dictview { display:flex; flex-direction:column; align-items:center; gap:8px; padding:10px 0 4px; }
+#dictview[hidden] { display:none; }
+#dictview .vcctl { display:flex; align-items:flex-start; justify-content:center; gap:28px; }
+#dictview .dtalk .disc { width:76px; height:76px; margin-top:-8px; background:var(--ink); color:var(--bg); box-shadow:none; }
+#dictview .dtalk.rec .disc { background:var(--err); color:#fff; animation:dictpulse 1.2s ease-in-out infinite; }
+#dictview .dtalk.busy .disc { opacity:.55; }
+#dictview .dtalk.rec, #dictview .dtalk.busy { background:none !important; animation:none; }
+#dictview .dvst { min-height:18px; display:flex; align-items:center; gap:8px; font-size:var(--fs-meta); color:var(--ink-3); }
+#dictview .dvst .dot { width:8px; height:8px; border-radius:50%; background:var(--err); }
+#dictview .dvst .bar { width:140px; height:4px; border-radius:2px; background:var(--line); overflow:hidden; }
+#dictview .dvst .bar i { display:block; width:0; height:100%; border-radius:2px; background:var(--ink); }
+#foot.vdict #attach, #foot.vdict #dictbtn, #foot.vdict #callbtn { display:none; }
+#foot.vcall #dictview { display:none; }
+#dictview .dvst b { color:var(--ink-2); font-weight:600; }
