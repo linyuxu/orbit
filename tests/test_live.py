@@ -603,7 +603,9 @@ class LiveTest(test_skeleton.SkeletonTest):
         try:
             self.assertEqual(self.req("GET", "/api/settings")[1]["key_dictate"], "A:Space")
             self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CA:KeyD"})[0], 200)
-            for bad in ("Space", ":KeyD", "SA:KeyD", "M:Escape", "A:Space;rm"):
+            self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CAS:"})[0], 200)  # (modifiers alone: two or more)
+            self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CA:KeyD"})[0], 200)
+            for bad in ("Space", ":KeyD", "SA:KeyD", "M:Escape", "A:Space;rm", "C:", ":"):
                 self.assertEqual(self.req("POST", "/api/settings", {"key_voice": bad})[0], 400, bad)
             code, r = self.req("POST", "/api/settings", {"key_voice": "CA:KeyD"})
             self.assertEqual(code, 400); self.assertIn("keys of their own", r["error"])

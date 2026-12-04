@@ -173,7 +173,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   session's terms (its name, folder, the technical words of its recent requests, so `gammarc2` stays `gammarc2`) and
   cleaned up, your corrections applied ("Wednesday, no, Thursday" → "Thursday") and fillers dropped; ⌘Z after gives
   back the words as said. Settings → Voice → Dictation: As said · Clean (default) · Reorganize (a list when you
-  list things). Its key and the voice call's are yours: Settings → Voice → Keys (click, press the keys; Reset). Uses the
+  list things). Its key and the voice call's are yours: Settings → Voice → Keys (click, press the keys; Reset), a key with
+  ⌘ ⌃ ⌥ ⇧ or two or more of them alone (⌃⌥⇧: hold to talk, tap to start and stop; with another key it stays a shortcut). Uses the
   same OpenAI key as calls: gpt-transcribe, $0.0045 a minute. Design: `builddoc/features/dictation.md`.
 - **⌘K** quick ask: a one-off request to a Fleet helper (a background agent in the current folder; no tab, its
   answer shows in the side tab without taking the keyboard) or to any open session. Up to 3 helpers per folder.

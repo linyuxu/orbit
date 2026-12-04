@@ -155,14 +155,26 @@ function keyRecorder(wrap, name) {
   const show = () => { btn.textContent = keyLabel(customKey(name)); reset.hidden = customKey(name) === KEY_DEFAULTS[name]; };
   const save = combo => api("POST", "/api/settings", { ["key_" + name]: combo })
     .then(st => { S.settings = st; rebindCustomKeys(); show(); }).catch(e => { toast(e.message); show(); });
-  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); btn.classList.remove("on"); };
-  function take(e) {
-    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;  // (a modifier alone: wait for the key)
+  let mods = "";  // (the most modifiers held at once: let go with no key, they are the key: "CAS:")
+  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); removeEventListener("keyup", up, true); btn.classList.remove("on"); };
+  function up(e) {
+    if (!["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    if (modsOf(e)) return;  // (some still down)
+    const m = mods; mods = "";
+    if (m.length < 2) { if (m) { stop(); toast("Two or more of ⌘ ⌃ ⌥ ⇧ alone, or one with a key"); show(); } return; }
+    stop(); check(m + ":");
+  }
+  function take(e) {
+    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) { const m = modsOf(e); if (m.length > mods.length) mods = m; return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    mods = "";
     const combo = comboOf(e);
-    stop();
+    stop(); check(combo);
+  }
+  function check(combo) {
     if (combo === "Escape") { show(); return; }
-    if (!combo.includes(":")) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it (a key alone is typing)"); show(); return; }
+    if (!combo.includes(":")) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it, or two or more of them alone (a key alone is typing)"); show(); return; }
     const other = Object.keys(KEY_DEFAULTS).find(n => n !== name && customKey(n) === combo);
     const mine = Object.values(CUSTOM_KEYS);
     let owner = null; for (const [, rows] of SHORTCUTS) for (const r of rows) if (!mine.includes(r[4]) && (r[2] === combo || (Array.isArray(r[2]) && r[2].includes(combo)))) owner = r;
@@ -171,8 +183,8 @@ function keyRecorder(wrap, name) {
   }
   btn.addEventListener("click", () => {
     if (KEY_RECORDING) { stop(); show(); return; }
-    KEY_RECORDING = true; btn.classList.add("on"); btn.textContent = "Press the keys… (Esc cancels)";
-    addEventListener("keydown", take, true);
+    KEY_RECORDING = true; mods = ""; btn.classList.add("on"); btn.textContent = "Press the keys… (Esc cancels)";
+    addEventListener("keydown", take, true); addEventListener("keyup", up, true);
   });
   reset.addEventListener("click", () => save(KEY_DEFAULTS[name]));
   wrap.append(btn, reset); show();
@@ -439,8 +451,8 @@ async function settingsVoice(pane, keys) {
               { value: "light", label: "Clean", title: "Corrections applied, fillers out, punctuation; the sentences as said" },
               { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
   setHeading(pane, "Keys");
-  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same."), "dictate");
-  keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up."), "voice");
+  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. A key with ⌘ ⌃ ⌥ ⇧, or two or more of them alone (⌃⌥⇧: hold them and let go)."), "dictate");
+  keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them."), "voice");
   setHeading(pane, "Listening and cost");
   keys.push(dropdown(setRow(pane, "Standby after", "With nothing said either way for this long, it rests: $0.02 a minute instead of $0.05. Speaking wakes it (the first reply after is a little slower)."), {
     value: String(st().live_idle_s ?? 30), onChange: v => put("live_idle_s", +v),

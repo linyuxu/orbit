@@ -132,10 +132,48 @@ addEventListener("keydown", e => {
   dictStart(null, true);
 }, true);
 addEventListener("keyup", e => {  // (held: the key let go, or one of its modifiers)
-  if (!DICT.rec || !DICT.held) return;
+  if (!DICT.rec || !DICT.held || chordOf("dictate")) return;
   const [m, k] = customKey("dictate").split(":"), mods = { M: "Meta", C: "Control", A: "Alt", S: "Shift" };
   if (e.code !== k && ![...m].some(c => mods[c] === e.key)) return;
   if (Date.now() - DICT.t0 > HOLD_MS) dictStop(); else DICT.held = false;
+}, true);
+/* A key of modifiers alone ("CAS:": ⌃⌥⇧, two or more, as Typeless's fn): held ~0.25 s, dictation listens until one is
+   let go; tapped, it listens until the next tap; the voice call's: a tap. A key pressed with them makes it a shortcut
+   (⌃⌥⇧K): no dictation, and one the hold began is dropped. */
+const CHORD = { max: "", other: false, timer: 0, t0: 0, upAt: 0, rec: false };
+const MOD_KEYS = { Meta: "M", Control: "C", Alt: "A", Shift: "S" };
+const modsOf = e => (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
+const chordOf = name => { const k = customKey(name); return k.endsWith(":") ? k.slice(0, -1) : ""; };
+addEventListener("keydown", e => {
+  if (KEY_RECORDING) return;
+  if (!(e.key in MOD_KEYS)) {  // (a key with them: a shortcut, not the chord)
+    if (CHORD.max) { CHORD.other = true; clearTimeout(CHORD.timer); if (CHORD.rec && DICT.rec) { CHORD.rec = false; dictStop(true); } }
+    return;
+  }
+  const m = modsOf(e);
+  if (m.length === 1) { CHORD.max = ""; CHORD.other = false; CHORD.upAt = 0; }  // (the first of them: a chord begins)
+  if (m.length > CHORD.max.length) CHORD.max = m;
+  clearTimeout(CHORD.timer);
+  if (!CHORD.other && m === chordOf("dictate") && !DICT.rec && !DICT.busy) {
+    CHORD.t0 = Date.now(); CHORD.upAt = 0;
+    CHORD.timer = setTimeout(() => { if (!CHORD.other && !DICT.rec) { CHORD.rec = true; dictStart(null, true); } }, 250);
+  }
+}, true);
+addEventListener("keyup", e => {
+  if (KEY_RECORDING || !(e.key in MOD_KEYS)) return;
+  if (!CHORD.upAt) CHORD.upAt = Date.now();  // (how long it was held: until the first of them came up)
+  const was = CHORD.max, held = CHORD.upAt - CHORD.t0;
+  clearTimeout(CHORD.timer);
+  if (CHORD.rec) {  // (held: let go, done; held briefly: a tap, it listens on)
+    CHORD.rec = false;
+    if (DICT.rec && held > HOLD_MS + 250) dictStop(); else DICT.held = false;
+  } else if (!CHORD.other && was && modsOf(e) === "") {  // (all let go, nothing else pressed: a tap of the chord)
+    if (was === chordOf("dictate")) { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
+    else if (was === chordOf("voice") && typeof toggleCall === "function") {
+      if (typeof voiceBusy === "function" && voiceBusy()) voiceStop(); else toggleCall();
+    }
+  }
+  if (modsOf(e) === "") { CHORD.max = ""; CHORD.other = false; CHORD.upAt = 0; }
 }, true);
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
 function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }

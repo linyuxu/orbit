@@ -2758,6 +2758,72 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.unroute("**/api/dictate*")
             page.evaluate("input.value = ''; 0")
 
+    def test_dictation_by_modifiers_alone(self):
+        """A key of modifiers alone (⌃⌥⇧, as Typeless's fn): Settings takes it as they are let go (one alone: refused);
+        held, dictation listens until they are let go; tapped, until the next tap; with a key (⌃⌥⇧K) it is a shortcut:
+        nothing, and a recording the hold began is dropped. The voice call's chord: a tap."""
+        sid = self.new_session("dictation-chord")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        chord = lambda page, up_after=0: (page.keyboard.down("Control"), page.keyboard.down("Alt"), page.keyboard.down("Shift"),
+                                          page.wait_for_timeout(up_after) if up_after else None,
+                                          page.keyboard.up("Shift"), page.keyboard.up("Alt"), page.keyboard.up("Control"))
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            sent = []
+            page.route("**/api/dictate*", lambda route, req: (sent.append(1), route.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"raw": "x", "text": "chord.", "level": "light"}))))
+            page.evaluate(mic)
+            try:
+                page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
+                rec = page.locator(".settings-modal .keyrec").first
+                rec.click(); page.keyboard.down("Alt"); page.keyboard.up("Alt")  # (one alone: typing's)
+                page.wait_for_timeout(200)
+                self.assertIn("Two or more", page.inner_text("#toast"), name)
+                rec.click(); chord(page)
+                page.wait_for_function("() => S.settings.key_dictate === 'CAS:'", timeout=5000)
+                self.assertEqual(rec.inner_text(), "⌃⌥⇧", name)
+                page.evaluate("closeModal(); 0")
+                page.click("#inputhost .cm-content")
+                # held: listens until let go
+                page.keyboard.down("Control"); page.keyboard.down("Alt"); page.keyboard.down("Shift")
+                page.wait_for_selector("#dictbtn.rec", timeout=3000); page.wait_for_timeout(700)
+                page.keyboard.up("Shift"); page.keyboard.up("Alt"); page.keyboard.up("Control")
+                page.wait_for_function("() => input.value === 'chord.'", timeout=8000)
+                self.assertEqual(len(sent), 1, name)
+                # tapped: until the next tap
+                chord(page)
+                page.wait_for_selector("#dictbtn.rec", timeout=3000); page.wait_for_timeout(700)
+                self.assertIn("tap again", page.inner_text("#dictpill"), name)
+                chord(page)
+                page.wait_for_function("() => input.value === 'chord. chord.' || input.value === 'chord.chord.'", timeout=8000)
+                self.assertEqual(len(sent), 2, name)
+                # with a key: a shortcut, no dictation
+                page.keyboard.down("Control"); page.keyboard.down("Alt"); page.keyboard.down("Shift"); page.keyboard.press("KeyK")
+                page.keyboard.up("Shift"); page.keyboard.up("Alt"); page.keyboard.up("Control")
+                page.wait_for_timeout(600)
+                self.assertEqual(page.locator("#dictbtn.rec, #dictbtn.busy").count(), 0, name)
+                # a key after the hold began: that recording is dropped
+                page.keyboard.down("Control"); page.keyboard.down("Alt"); page.keyboard.down("Shift")
+                page.wait_for_selector("#dictbtn.rec", timeout=3000); page.wait_for_timeout(500)
+                page.keyboard.press("KeyK")
+                page.keyboard.up("Shift"); page.keyboard.up("Alt"); page.keyboard.up("Control")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=3000)
+                page.wait_for_timeout(400)
+                self.assertEqual(len(sent), 2, name)
+                # the voice call's chord: a tap
+                self.req("POST", "/api/settings", {"key_voice": "CS:"})
+                page.wait_for_function("() => S.settings.key_voice === 'CS:'", timeout=5000)
+                page.evaluate("window.__calls = 0; window.toggleCall = () => { window.__calls++; }; 0")
+                page.keyboard.down("Control"); page.keyboard.down("Shift"); page.keyboard.up("Shift"); page.keyboard.up("Control")
+                page.wait_for_function("() => window.__calls === 1", timeout=3000)
+            finally:
+                self.req("POST", "/api/settings", {"key_dictate": "A:Space", "key_voice": "MS:KeyV"})
+                page.unroute("**/api/dictate*")
+                page.evaluate("input.value = ''; 0")
+
     def test_dictation_on_the_phone(self):
         """The phone's input has the 🎤 beside the call button: tapped, it listens (red, the pill), tapped again, the
         cleaned text goes into the input (not sent)."""

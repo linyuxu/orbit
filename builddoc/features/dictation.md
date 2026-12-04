@@ -17,9 +17,12 @@ phone a tap on the pill cancels). Done, the pill says "Thinking…" over a bar t
 between: one request). Under 0.4 s is no dictation.
 
 **Keys** (Settings → Voice → Keys, `key_dictate` / `key_voice`, every screen of the server): the dictation key and the
-voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier; a click on the setting takes the
-next key pressed (Esc cancels), refuses one another shortcut has (saying whose) or the other's, and Reset gives the
-default back. The ⌘/ sheet, ⌘⇧P and the buttons' titles follow (`commands.js` `rebindCustomKeys`). A site's page beside
+voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier, or two or more modifiers alone
+(`"CAS:"`: ⌃⌥⇧, as Typeless's fn); a click on the setting takes the next key pressed, or the modifiers held as they are
+let go (one alone is refused: typing's; Esc cancels), refuses one another shortcut has (saying whose) or the other's,
+and Reset gives the default back. Modifiers alone (`dictate.js` CHORD): held 0.25 s, dictation listens until one is
+let go; tapped, until the next tap; the voice call's is a tap; a key pressed with them (⌃⌥⇧K) makes it a shortcut, and
+drops a recording the hold began. The ⌘/ sheet, ⌘⇧P and the buttons' titles follow (`commands.js` `rebindCustomKeys`). A site's page beside
 (`framekeys.js`) still hands Orbit only ⌘⇧V.
 
 ## Pipeline (`orbit/services/dictate.py`, `POST /api/dictate?sid=&level=`, the body is the recording)
