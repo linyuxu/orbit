@@ -17,6 +17,10 @@ most frequent sender → receiver pairs of the last EDGE_DAYS days where either 
 
 Built from the cards Orbit reads from each harness's transcript: no counting of its own, so the history is the
 harness's, as far back as it keeps it.
+
+The same records, one object per request with the words, are the export `orbit-agent stats` reads (`requests`,
+GET /api/requests): every session of every machine (another's from its server, `local=1`; an older server's from its
+compact records, without the words), and the pushes this server sent (push/log.jsonl), for a retrospective.
 """
 
 from __future__ import annotations
@@ -183,3 +187,112 @@ def collab(desk, ids: set[str], sessions: list[dict], recs: list[list], cut: flo
                 n[(frm, (s.id, s.name))] += 1
     return [{"from": {"sid": f[0], "name": f[1]}, "to": {"sid": t[0], "name": t[1]}, "n": k}
             for (f, t), k in n.most_common(EDGES_MAX)]
+
+
+# ------------------------------------------------------------------ the export (orbit-agent stats, GET /api/requests)
+TEXT_MAX, EXCERPT = 4000, 200
+
+
+def local_requests(desk, since: float, until: float = 0) -> list[dict]:
+    """This server's requests asked in [since, until) (until 0: now), every session but the Fleet's (as the home page's
+    Stats), closed ones too: one object each, the user's words when they asked (you, voice) and the answer's start."""
+    with desk.lock:
+        ss = [s for s in desk.sessions.values() if not s.fleet]
+    out = []
+    for s in ss:
+        try:
+            desk._ensure_loaded(s)
+        except Exception:  # noqa: BLE001 - a transcript that cannot be read: the others still count
+            continue
+        with desk.lock:
+            cards = [dict(c) for c in s.cards]
+        for c in cards:
+            if c.get("kind") == "note":
+                continue
+            t = c.get("time") or c.get("started")
+            if not t or t < since or (until and t >= until):
+                continue
+            st = str(c.get("state") or "")
+            end = c.get("finished") if st in FINAL else None
+            src = source(c)
+            who = sender(c) if src == "agents" else None
+            answer = " ".join(str(c.get("answer") or "").split())
+            out.append({"sid": s.id, "session": s.name, "harness": s.harness, "group": s.group, "cid": c.get("id"),
+                        "asked_at": round(float(t), 1), "started": round(float(c.get("started") or t), 1),
+                        "finished": round(float(end), 1) if end else None, "state": st, "source": src,
+                        "sender": dict(zip(("sid", "name", "machine"), who)) if who else None,
+                        "text": str(c.get("text") or "")[:TEXT_MAX] if src in ("you", "voice") else None,
+                        "answer": answer[:EXCERPT] or None})
+    return out
+
+
+def pushes(desk, since: float, until: float = 0) -> list[dict]:
+    """The notifications this server sent to the phone (push/log.jsonl: reminders, orbit-agent notify, forwarded
+    from other machines), one per device: when, its title, the session it opens, who sent it, how it went."""
+    from orbit.services import push as pushmod
+    try:
+        log = pushmod.of(desk).log()
+    except Exception:  # noqa: BLE001 - no push here: none sent
+        log = []
+    out = []
+    for r in log:
+        at = r.get("at") or 0
+        if at >= since and (not until or at < until):
+            out.append({k: r.get(k) for k in ("at", "title", "sid", "via", "outcome", "key")})
+    return out
+
+
+def requests(desk, since: float, until: float = 0, machine: str = "all", sid: str = "", gid: str = "") -> dict:
+    """The export: this server's requests and (machine "all" or NAME) every other machine's, as `local_requests`
+    writes them, their sessions and groups named as this server lists them (NAME~ID); filtered to a session (`sid`)
+    or a group with its subgroups (`gid`). A machine that did not answer is in `partial`; one whose server is older
+    gives its compact records (times, state, source; no words) and is in `no_words`."""
+    from orbit.machines.federation import origin, split
+    here = origin()
+    rows = [] if machine not in ("all", "here", "", here) else [dict(r, machine=here) for r in local_requests(desk, since, until)]
+    partial, no_words = [], []
+    fed = desk.federation
+    if fed is not None and machine not in ("here", here):
+        names = [m["name"] for m in fed.machines() if machine in ("all", "", m["name"])]
+        q = f"since={since:.0f}" + (f"&until={until:.0f}" if until else "")
+
+        def get(name: str):
+            code, d = fed.call(name, "GET", f"/api/requests?{q}&local=1", rewrite=False, timeout=20)
+            if code == 200 and isinstance(d, dict) and isinstance(d.get("requests"), list):
+                return name, d["requests"], True
+            if code != 404:
+                return name, None, True
+            got = []  # (an older server: its sessions' compact records)
+            for x in fed.list():
+                sp = split(x["id"])
+                if not sp or sp[0] != name or x.get("fleet"):
+                    continue
+                c2, d2 = fed.call(name, "GET", f"/api/sessions/{sp[1]}/stats?since={since:.0f}", rewrite=False, timeout=10)
+                for r in ((d2 or {}).get("records") or []) if c2 == 200 and isinstance(d2, dict) else []:
+                    if isinstance(r, list) and len(r) >= 5 and (not until or r[0] < until):
+                        got.append({"sid": sp[1], "session": x.get("name", ""), "harness": x.get("harness", ""),
+                                    "group": str(x.get("group", "")).split("~", 1)[-1], "cid": None, "asked_at": r[0], "started": r[1],
+                                    "finished": r[2], "state": r[3], "source": r[4],
+                                    "sender": dict(zip(("sid", "name", "machine"), r[5])) if len(r) > 5 and r[5] else None,
+                                    "text": None, "answer": None})
+            return name, got, False
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for name, rs, words in pool.map(get, names):
+                if rs is None:
+                    partial.append(name)
+                    continue
+                if not words:
+                    no_words.append(name)
+                for r in rs:
+                    if isinstance(r, dict):
+                        rows.append(dict(r, sid=f"{name}~{r.get('sid')}", group=f"{name}~{r.get('group')}" if r.get("group") else "",
+                                         machine=name))
+    if sid:
+        rows = [r for r in rows if r["sid"] == sid or r["sid"].split("~", 1)[-1] == sid]
+    if gid:
+        ids = subtree(desk, gid)
+        rows = [r for r in rows if r.get("group") in ids]
+    rows.sort(key=lambda r: r["asked_at"])
+    return {"now": time.time(), "since": since, "until": until or None, "machine": here, "sources": SOURCES,
+            "requests": rows, "pushes": pushes(desk, since, until), "partial": partial, "no_words": no_words}

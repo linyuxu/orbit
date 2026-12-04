@@ -387,6 +387,57 @@ class AgentApiTest(test_skeleton.SkeletonTest):
         self.assertTrue(next(c for c in d["cards"] if c["id"] == 1).get("hidden"))
 
 
+    def test_stats_exports_every_request(self):
+        """orbit-agent stats (GET /api/requests): every request in a time, one object each (session, harness, times,
+        state, source, sender, the user's words for you/voice, the answer's start), filtered to a session, a group or
+        a time; the same requests the group's home page counts; the pushes sent to the phone."""
+        import time as _t
+        a = self.new_session("stats-a")
+        b = self.new_session("stats-b")
+        self.req("POST", f"/api/sessions/{a['id']}/send", {"text": "how is the run going?"})
+        self.wait_card(a["id"], 1, ("completed",))
+        r = self.agent("send", "stats-a", "please check the logs", session=b["id"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.wait_card(a["id"], 2, ("completed",))
+        d = self.req("GET", f"/api/requests?since=0&session={a['id']}")[1]
+        rows = d["requests"]
+        self.assertEqual([x["cid"] for x in rows], [1, 2])
+        you, ag = rows
+        self.assertEqual((you["source"], you["session"], you["state"], you["text"]), ("you", "stats-a", "completed", "how is the run going?"))
+        self.assertTrue(you["answer"].startswith("answer:"))
+        self.assertLessEqual(len(you["answer"]), 200)
+        self.assertLessEqual(you["asked_at"], you["started"]); self.assertLessEqual(you["started"], you["finished"])
+        self.assertEqual(you["harness"], a["harness"])
+        self.assertEqual((ag["source"], ag["text"]), ("agents", None))  # (another agent's: no words of the user's)
+        self.assertEqual(ag["sender"]["name"], "stats-b")
+        self.assertIn("machine", you)
+        # the group's home page counts the same requests
+        g = self.req("GET", f"/api/groups/{a['group']}/stats?days=7")[1]
+        idx = next(i for i, x in enumerate(g["sessions"]) if x["id"] == a["id"])
+        self.assertEqual(sum(1 for x in g["records"] if x[0] == idx), len(rows))
+        grp = self.req("GET", f"/api/requests?since=0&group={a['group']}")[1]["requests"]
+        self.assertTrue({a["id"], b["id"]} >= {x["sid"] for x in grp} and len([x for x in grp if x["sid"] == a["id"]]) == 2)
+        # a time: until before the first, none
+        self.assertEqual(self.req("GET", f"/api/requests?since=0&until={you['asked_at'] - 1}&session={a['id']}")[1]["requests"], [])
+        # the pushes: what push/log.jsonl says was sent
+        from orbit.services import push as pushmod
+        pushmod.of(self.desk)._log({"at": _t.time(), "key": "k1", "sub": "s1", "outcome": "accepted", "status": 201,
+                                    "title": "Report ready", "sid": a["id"], "via": "orbit-agent"})
+        ps = self.req("GET", "/api/requests?since=0")[1]["pushes"]
+        self.assertEqual([(p["title"], p["outcome"]) for p in ps][-1:], [("Report ready", "accepted")])
+        # the command
+        r = self.agent("stats", "--since", "1d", "--session", "stats-a", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual([x["cid"] for x in out["requests"]], [1, 2])
+        r = self.agent("stats", "--since", _t.strftime("%Y-%m-%d"), "--session", "stats-a")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("2 requests since", r.stdout)
+        self.assertIn("you 1, agents 1", r.stdout)
+        self.assertIn("1 pushes", r.stdout)
+        self.assertNotEqual(self.agent("stats", "--since", "yesterday").returncode, 0)
+
+
 for name in [n for n in dir(test_skeleton.SkeletonTest) if n.startswith("test_")]:
     if name not in AgentApiTest.__dict__:
         setattr(AgentApiTest, name, None)

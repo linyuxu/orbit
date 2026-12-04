@@ -50,6 +50,11 @@
     orbit-agent schedule journal ID|NAME      the job's journal (every run reads it first and appends to it)
     orbit-agent schedule rm|run|pause|resume ID|NAME
     orbit-agent calendar [--days N] [--json] the user's meetings from today (when Calendar is on in Orbit's Settings)
+    orbit-agent stats [--since DATE|7d] [--until DATE] [--session S] [--group G] [--machine all|here|NAME] [--json]
+                                      every request in a time (read-only, for a retrospective): session, harness,
+                                      asked / started / finished (epoch s), state, source (you voice agents schedule
+                                      external auto), sender, the user's words (you, voice), the answer's start; and
+                                      the pushes sent to the phone. Every machine's (an older server's: no words)
 
 Agents started by Orbit have $ORBIT_SESSION set, so what they open, show or note names them. $ORBIT_PORT picks the
 server; without it, the one running on $ORBIT_STATE_DIR (else $ORBIT_HOME, else ~/.orbit), else 8770.
@@ -58,6 +63,7 @@ server; without it, the one running on $ORBIT_STATE_DIR (else $ORBIT_HOME, else 
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import os
 import re
@@ -511,6 +517,55 @@ def cmd_continue(a: argparse.Namespace) -> None:
     print(f"continued {t.label} #{paused[-1]['id']}")
 
 
+# ------------------------------------------------------------------ stats (the export)
+def _when(v: str, end: bool = False) -> float:
+    """A time for --since / --until: YYYY-MM-DD (local midnight; --until's day is included), 7d / 24h / 90m ago, or
+    epoch seconds."""
+    v = (v or "").strip()
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([dhm])", v)
+    if m:
+        return time.time() - float(m.group(1)) * {"d": 86400, "h": 3600, "m": 60}[m.group(2)]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        t = time.mktime(time.strptime(v, "%Y-%m-%d"))
+        return t + 86400 if end else t
+    try:
+        return float(v)
+    except ValueError:
+        sys.exit(f"orbit-agent: {v!r}: a date (2026-12-01), an age (7d, 24h) or epoch seconds")
+
+
+def cmd_stats(a: argparse.Namespace) -> None:
+    since, until = _when(a.since), (_when(a.until, end=True) if a.until else 0)
+    q = {"since": f"{since:.0f}", "machine": a.machine}
+    if until:
+        q["until"] = f"{until:.0f}"
+    if a.session:
+        t = resolve(a.session, closed=True)
+        q["session"] = t.s["id"]
+    if a.group:
+        gs = call("GET", "/api/sessions").get("groups", [])
+        g = next((x for x in gs if x["id"] == a.group), None) or next((x for x in gs if x.get("name") == a.group), None)
+        if not g:
+            sys.exit(f"orbit-agent: no group {a.group!r} (orbit-agent groups)")
+        q["group"] = g["id"]
+    d = call("GET", "/api/requests?" + urllib.parse.urlencode(q), timeout=120)
+    if a.json:
+        print(json.dumps(d, indent=1, ensure_ascii=False))
+        return
+    rs, day = d.get("requests", []), lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
+    for r in rs:
+        dur = f"{(r['finished'] - r['started']) / 60:.1f}m" if r.get("finished") else r.get("state", "")
+        who = r.get("sender") and r["sender"].get("name") or ""
+        words = " ".join((r.get("text") or r.get("answer") or "").split())[:80]
+        print(f"{day(r['asked_at'])}  {r['session'][:22]:<22} {r['source']:<8} {dur:<9} {who[:16]:<16} {words}")
+    n = Counter(r["source"] for r in rs)
+    print(f"\n{len(rs)} requests since {day(since)}: " + ", ".join(f"{k} {n[k]}" for k in d.get("sources", []) if n[k])
+          + f"; {len(d.get('pushes', []))} pushes")
+    for k, what in (("partial", "did not answer"), ("no_words", "older server: no words")):
+        if d.get(k):
+            print(f"{what}: {', '.join(d[k])}")
+
+
 # ------------------------------------------------------------------ schedules
 def _when_line(x: dict) -> str:
     nxt = time.strftime("%a %m-%d %H:%M", time.localtime(x["next"])) if x.get("next") else "—"
@@ -946,6 +1001,15 @@ def main(argv: list[str] | None = None) -> None:
     ca.add_argument("--days", type=int, default=1, help="how many days from today (default 1)")
     ca.add_argument("--json", action="store_true")
     ca.set_defaults(func=cmd_calendar)
+
+    sx = sub.add_parser("stats", help="every request in a time, with the user's words and the pushes (read-only export)")
+    sx.add_argument("--since", default="7d", help="a date (2026-12-01), an age (7d, 24h) or epoch s (default 7d)")
+    sx.add_argument("--until", default="", help="a date (included), an age or epoch s (default now)")
+    sx.add_argument("--session", default="", help="only this session (name, id, NAME/session)")
+    sx.add_argument("--group", default="", help="only this group and its subgroups (name or id)")
+    sx.add_argument("--machine", default="all", help="all (default), here, or a machine's name")
+    sx.add_argument("--json", action="store_true")
+    sx.set_defaults(func=cmd_stats)
 
     a = ap.parse_args(argv)
     a.func(a)

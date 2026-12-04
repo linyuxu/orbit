@@ -719,6 +719,13 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(self.desk.bg_output(m.group(1), q.get("step", "")))
             except KeyError:
                 return self._json({"error": "no such session or command"}, 404)
+        if p == "/api/requests":  # the export (orbit-agent stats): every request, every machine; local=1 this server's
+            from orbit.desk import stats
+            since, until = float(q.get("since") or 0), float(q.get("until") or 0)
+            if q.get("local") == "1":
+                return self._json({"requests": stats.local_requests(self.desk, since, until)})
+            return self._json(stats.requests(self.desk, since, until, q.get("machine") or "all", q.get("session") or "",
+                                             q.get("group") or ""))
         m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/stats", p)
         if m:  # a group's home page: its sessions' requests (the Stats, Activity and Agent time widgets)
             from orbit.desk import stats
