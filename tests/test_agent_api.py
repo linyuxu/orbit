@@ -416,7 +416,8 @@ class AgentApiTest(test_skeleton.SkeletonTest):
         idx = next(i for i, x in enumerate(g["sessions"]) if x["id"] == a["id"])
         self.assertEqual(sum(1 for x in g["records"] if x[0] == idx), len(rows))
         grp = self.req("GET", f"/api/requests?since=0&group={a['group']}")[1]["requests"]
-        self.assertTrue({a["id"], b["id"]} >= {x["sid"] for x in grp} and len([x for x in grp if x["sid"] == a["id"]]) == 2)
+        self.assertEqual(len([x for x in grp if x["sid"] == a["id"]]), 2)  # (other tests' sessions share the group)
+        self.assertEqual({x["group"] for x in grp}, {a["group"]})
         # a time: until before the first, none
         self.assertEqual(self.req("GET", f"/api/requests?since=0&until={you['asked_at'] - 1}&session={a['id']}")[1]["requests"], [])
         # the pushes: what push/log.jsonl says was sent

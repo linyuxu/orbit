@@ -2763,6 +2763,86 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.unroute("**/api/dictate*")
             page.evaluate("input.value = ''; 0")
 
+    def close_file_tabs(self, prefix: str):
+        """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put
+        back by the other's), so the next test's Groups panel is as it was."""
+        for _, page in self.each():
+            self.open(page)
+            page.evaluate(f"""(() => {{ for (const [g, ts] of Object.entries(S.ftabs || {{}}))
+              for (const t of [...ts]) if (t.path.split('/').pop().startsWith({json.dumps(prefix)})) closeGroupTab({{ gid: g, path: t.path }}); }})()""")
+            page.evaluate("clearTimeout(LAYOUT.tm); layoutPush()")  # (the server's copy now, not after the page has gone)
+            page.wait_for_timeout(300)
+
+    def test_a_click_below_rendered_blocks_lands_on_its_line(self):
+        """Under callouts, tables and a question's field (block widgets), a click on a line selects that line: their
+        space around is padding CodeMirror measures, not margins it does not (12 callouts put a click a few lines off,
+        2026-12-04)."""
+        body = "".join(f"Para {i}.\n\n> [!question]- Q {i} · [#{i}](orbit://session/x#{i})\n> Because {i}.\n\n" for i in range(10))
+        body += "| a | b |\n|---|---|\n| 1 | 2 |\n\n" + "".join(f"Tail line {i}.\n\n" for i in range(30))
+        for name, page in self.each():
+            p = Path(self.work) / f"drift-{name}.md"; p.write_text("# Drift\n\n" + body)
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
+            ed = f"EDITORS.get({json.dumps(str(p))}).ed.view"
+            check = f"""(() => {{ const v = {ed}, out = [];
+              for (const el of v.contentDOM.querySelectorAll('.cm-line')) {{
+                const t = el.textContent; if (!/^(Para|Tail line) \\d+\\.$/.test(t)) continue;
+                const b = el.getBoundingClientRect(); if (b.top < 0 || b.bottom > innerHeight) continue;
+                const pos = v.posAtCoords({{ x: b.left + 5, y: b.top + b.height / 2 }});
+                out.push([t, pos == null ? null : v.state.doc.lineAt(pos).text]); }}
+              return out; }})()"""
+            for where in (0.25, 0.6, 0.95):  # (down the file: more blocks above)
+                page.evaluate(f"(() => {{ const v = {ed}; v.dispatch({{ effects: CM.EditorView.scrollIntoView(Math.floor(v.state.doc.length * {where}), {{ y: 'center' }}) }}); }})()")
+                page.wait_for_timeout(250)
+                r = page.evaluate(check)
+                self.assertTrue(r, (name, where))
+                self.assertEqual([x for x in r if x[0] != x[1]], [], (name, where))
+        self.close_file_tabs("drift-")
+
+    def test_a_click_in_a_rendered_block_keeps_its_place(self):
+        """A click in a rendered table brings its source back with the cursor in the cell clicked (its row, its column,
+        about where in its text), and the row stays where it was on the screen (the source is not as tall: it jumped);
+        a callout's source starts where its box was."""
+        filler = "".join(f"Line {i} of the text before.\n\n" for i in range(40))
+        table = "| Name | Value | Note |\n|---|---|---|\n| alpha | 1 | first |\n| beta | 22 | second row here |\n| gamma | 333 | third |\n"
+        callout = "> [!note] A callout\n> Its body, on a line.\n> And another line.\n"
+        for name, page in self.each():
+            p = Path(self.work) / f"blocks-{name}.md"
+            p.write_text("# Blocks\n\n" + filler + table + "\n" + "".join(f"Middle {i}.\n\n" for i in range(10)) + callout + "\n" + filler)
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
+            ed = f"EDITORS.get({json.dumps(str(p))}).ed"
+            go = lambda what: page.evaluate(f"""(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf({json.dumps(what)});
+              v.dispatch({{ effects: CM.EditorView.scrollIntoView(i, {{ y: "center" }}) }}); }})()""")  # (drawn only when in view)
+            go("| Name |")
+            page.wait_for_selector("#fbody .cm-lp-table td", timeout=8000); page.wait_for_timeout(300)
+            cell = page.locator("#fbody .cm-lp-table td", has_text="second row here")
+            box = cell.bounding_box()
+            row_top = page.evaluate("[...document.querySelectorAll('#fbody .cm-lp-table td')].find(t => t.textContent === 'second row here').closest('tr').getBoundingClientRect().top")
+            page.mouse.click(box["x"] + 30, box["y"] + box["height"] / 2)  # (in "second", a few letters in)
+            page.wait_for_function("() => !document.querySelector('#fbody .cm-lp-table')", timeout=3000)
+            page.wait_for_timeout(150)
+            got = page.evaluate(f"""(() => {{ const v = {ed}.view, h = v.state.selection.main.head, l = v.state.doc.lineAt(h);
+              return {{ line: l.text, col: h - l.from, top: v.coordsAtPos(h).top }}; }})()""")
+            self.assertEqual(got["line"], "| beta | 22 | second row here |", name)
+            start = got["line"].index("second")
+            self.assertTrue(start <= got["col"] <= start + len("second row here"), (name, got))
+            self.assertLess(abs(got["top"] - row_top), 8, (name, got["top"], row_top))  # (the row stayed in place)
+            # a callout: its source starts where its box was
+            page.evaluate(f"(() => {{ const v = {ed}.view; v.dispatch({{ selection: {{ anchor: 0 }} }}); }})()")
+            go("> [!note]")
+            page.wait_for_selector("#fbody .cm-lp-callout", timeout=3000); page.wait_for_timeout(300)
+            cb = page.locator("#fbody .cm-lp-callout .cm-lp-cbody").bounding_box()
+            top = page.evaluate("document.querySelector('#fbody .cm-lp-callout').getBoundingClientRect().top")
+            page.mouse.click(cb["x"] + 20, cb["y"] + 5)
+            page.wait_for_function("() => !document.querySelector('#fbody .cm-lp-callout')", timeout=3000)
+            page.wait_for_timeout(150)
+            ctop = page.evaluate(f"(() => {{ const v = {ed}.view; return v.coordsAtPos(v.state.selection.main.head).top; }})()")
+            self.assertLess(abs(ctop - top), 10, (name, ctop, top))
+        self.close_file_tabs("blocks-")
+
     def test_dictation_by_modifiers_alone(self):
         """A key of modifiers alone (⌃⌥⇧, as Typeless's fn): Settings takes it as they are let go (one alone: refused);
         held, dictation listens until they are let go; tapped, until the next tap; with a key (⌃⌥⇧K) it is a shortcut:

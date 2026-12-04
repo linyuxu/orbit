@@ -75,6 +75,50 @@ class HrWidget extends WidgetType {
   toDOM() { const s = document.createElement("span"); s.className = "cm-lp-hr"; return s; }
 }
 
+/* A click on a rendered block (a table, a callout, a formula) brings its source back, which is not as tall: the line
+   clicked would jump away under the pointer. The cursor goes where the click was, and the editor's scroller moves so
+   that line is where the clicked thing was on the screen (y0: its top then). */
+function scrollerOf(view) {
+  for (let el = view.scrollDOM; el && el !== document.body; el = el.parentElement) {
+    const o = getComputedStyle(el).overflowY;
+    if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight + 1) return el;
+  }
+  return document.scrollingElement;
+}
+function revealAt(view, pos, y0) {
+  view.dispatch({ selection: { anchor: pos } });
+  view.focus();
+  const keep = () => {
+    const c = view.coordsAtPos(pos), sc = scrollerOf(view);
+    if (c && sc && Math.abs(c.top - y0) > 1) sc.scrollTop += c.top - y0;
+  };
+  keep(); requestAnimationFrame(() => { keep(); requestAnimationFrame(keep); });  // (again once heights are measured)
+}
+/* Where in a table row's source the click on its cell `col` was: the start of that cell's text, plus how far into
+   its rendered text the click was (clamped to the cell). */
+function cellOffset(line, col, into) {
+  let i = 0;
+  while (i < line.length && /\s/.test(line[i])) i++;
+  if (line[i] === "|") i++;
+  for (let c = 0; c < col && i < line.length; i++) {
+    if (line[i] === "\\" && line[i + 1] === "|") { i++; continue; }
+    if (line[i] === "|") c++;
+  }
+  while (i < line.length && line[i] === " ") i++;
+  let end = i;
+  while (end < line.length && !(line[end] === "|" && line[end - 1] !== "\\")) end++;
+  while (end > i && line[end - 1] === " ") end--;
+  return Math.min(i + Math.max(0, into), end);
+}
+/* How many characters into an element's text a point is (the caret there). */
+function textOffsetAt(el, x, y) {
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y)
+    : document.caretPositionFromPoint ? (p => { if (!p) return null; const q = document.createRange(); q.setStart(p.offsetNode, p.offset); return q; })(document.caretPositionFromPoint(x, y)) : null;
+  if (!r || !el.contains(r.startContainer)) return 0;
+  const pre = document.createRange(); pre.setStart(el, 0); pre.setEnd(r.startContainer, r.startOffset);
+  return pre.toString().length;
+}
+
 /** Split a table row into cells: outer pipes dropped, `\|` stays inside a cell (and becomes `|`). */
 function cells(line) {
   let s = line.trim();
@@ -106,12 +150,19 @@ class TableWidget extends WidgetType {
     box.addEventListener("mousedown", e => {
       const a = e.target.closest("a[href], [data-wiki]");
       if (a) { e.preventDefault(); this.opts.open(a.dataset.wiki ? { wiki: a.dataset.wiki } : { url: a.getAttribute("href") }); return; }
-      e.preventDefault();  // anywhere else: the source comes back, the cursor at the table's start
-      const pos = view.posAtDOM(box);
-      view.dispatch({ selection: { anchor: pos } });
-      view.focus();
+      e.preventDefault();  // anywhere else: the source comes back, the cursor in the cell clicked, that row kept in place
+      const from = view.posAtDOM(box), td = e.target.closest("td, th"), tr = td && td.closest("tr");
+      if (!td || !tr) { revealAt(view, from, box.getBoundingClientRect().top); return; }
+      const all = this.text.split("\n"), real = all.map((l, k) => k).filter(k => all[k].trim());
+      const rowIdx = tr.parentElement.tagName === "THEAD" ? 0 : [...tr.parentElement.children].indexOf(tr) + 2;
+      const k = real[Math.min(rowIdx, real.length - 1)];
+      const lineStart = all.slice(0, k).reduce((n, l) => n + l.length + 1, 0);
+      const off = cellOffset(all[k], [...tr.children].indexOf(td), textOffsetAt(td, e.clientX, e.clientY));
+      revealAt(view, Math.min(from + lineStart + off, view.state.doc.length), tr.getBoundingClientRect().top);
     });
-    return box;
+    const wrap = document.createElement("div");  // (its space around as padding: a block widget's margins are not measured)
+    wrap.className = "cm-lp-blk cm-lp-twrap"; wrap.appendChild(box);
+    return wrap;
   }
   ignoreEvent() { return true; }
 }
@@ -141,6 +192,8 @@ class CalloutWidget extends WidgetType {
       (st && st.actions ? st.actions.map(a => `<button class="cm-lp-cact" data-cact="${a.id}">${a.label}</button>`).join("") : "") +
       (this.fold ? `<span class="cm-lp-cfold">${shut ? "▸" : "▾"}</span>` : "") + `</div>` +
       (shut || !(this.body.trim() || (st && st.body)) ? "" : `<div class="cm-lp-cbody md">${body}</div>`);
+    const wrap = document.createElement("div");  // (its space around as padding: a block widget's margins are not measured)
+    wrap.className = "cm-lp-blk cm-lp-cwrap"; wrap.appendChild(box);
     box.addEventListener("mousedown", e => {
       if (this.fold && e.target.closest(".cm-lp-cfold")) {  // the arrow first (a title ending with a link sits next to it)
         e.preventDefault(); callFolds.set(this.title, shut); view.dispatch({ effects: lpRefresh.of(null) }); return;
@@ -152,11 +205,10 @@ class CalloutWidget extends WidgetType {
       if (this.fold && e.target.closest(".cm-lp-chead")) {  // a folded one's head: opens / folds it (the source stays)
         e.preventDefault(); callFolds.set(this.title, shut); view.dispatch({ effects: lpRefresh.of(null) }); return;
       }
-      e.preventDefault();  // anywhere else: the source comes back, the cursor at its start
-      view.dispatch({ selection: { anchor: view.posAtDOM(box) } });
-      view.focus();
+      e.preventDefault();  // anywhere else: the source comes back, the cursor at its start, kept where the box was
+      revealAt(view, view.posAtDOM(box), box.getBoundingClientRect().top);
     });
-    return box;
+    return wrap;
   }
   ignoreEvent() { return true; }
 }
@@ -170,7 +222,10 @@ export const lpField = StateEffect.define();
 class HostWidget extends WidgetType {
   constructor(el) { super(); this.el = el; }
   eq(o) { return o.el === this.el; }
-  toDOM() { return this.el; }
+  toDOM() {  // (in a wrapper made once: its space around as padding, as a callout's; a block widget's margins are not measured)
+    if (!this.el._lpWrap) { const w = document.createElement("div"); w.className = "cm-lp-blk cm-lp-hwrap"; w.appendChild(this.el); this.el._lpWrap = w; }
+    return this.el._lpWrap;
+  }
   destroy() {}
   ignoreEvent() { return true; }
 }
@@ -469,8 +524,7 @@ export function livePreview(opts) {
       if (!w) return false;
       e.preventDefault();
       const off = w.classList.contains("cm-lp-mathblock") ? 2 : w.classList.contains("cm-lp-math") ? 1 : 0;  // inside the $ / $$
-      view.dispatch({ selection: { anchor: Math.min(view.posAtDOM(w) + off, view.state.doc.length) } });
-      view.focus();
+      revealAt(view, Math.min(view.posAtDOM(w) + off, view.state.doc.length), w.getBoundingClientRect().top);
       return true;
     },
   }))];
@@ -498,7 +552,10 @@ const lpTheme = EditorView.theme({
   ".cm-lp-quote": { backgroundImage: "linear-gradient(var(--line), var(--line))", backgroundSize: "3px 100%", backgroundRepeat: "no-repeat",
     backgroundPosition: "32px 0", paddingLeft: "46px !important", color: "var(--ink-2)" },
   ".cm-widgetBuffer": { border: "0 !important" },
-  ".cm-lp-callout": { margin: "6px 32px", padding: "8px 12px", border: "1px solid var(--line)", borderLeft: "3px solid var(--link)", borderRadius: "var(--r-m)",
+  // A block widget's outer element has no vertical margin: CodeMirror measures its border box, so a margin would put
+  // every line below it off by that much (a click landing a line or two away under several callouts, 2026-12-04).
+  ".cm-lp-cwrap": { padding: "6px 32px" }, ".cm-lp-twrap": { padding: "6px 0" }, ".cm-lp-hwrap": { padding: "6px 32px" },
+  ".cm-lp-callout": { margin: "0", padding: "8px 12px", border: "1px solid var(--line)", borderLeft: "3px solid var(--link)", borderRadius: "var(--r-m)",
     background: "var(--surface)", fontFamily: "var(--font)", fontSize: ".92em", lineHeight: "1.55", cursor: "text", contain: "inline-size" },
   ".cm-lp-c-question": { borderLeftColor: "var(--run)" },
   ".cm-lp-c-answer, .cm-lp-c-tip": { borderLeftColor: "var(--ok)" },
@@ -517,7 +574,7 @@ const lpTheme = EditorView.theme({
   ".cm-lp-cbody > :first-child": { marginTop: "0" }, ".cm-lp-cbody > :last-child": { marginBottom: "0" },
   ".cm-lp-codeline": { backgroundColor: "var(--code-bg)", fontFamily: "var(--mono)", fontSize: ".86em" },
   ".cm-lp-hr": { display: "inline-block", width: "100%", borderTop: "1px solid var(--line)", verticalAlign: "middle" },
-  ".cm-lp-table": { overflow: "auto", maxHeight: "70vh", margin: "6px 0", contain: "inline-size", border: "1px solid var(--line)", borderRadius: "var(--r-s)",
+  ".cm-lp-table": { overflow: "auto", maxHeight: "70vh", margin: "0", contain: "inline-size", border: "1px solid var(--line)", borderRadius: "var(--r-s)",
     fontFamily: "var(--font)", fontSize: ".86em", lineHeight: "1.5", cursor: "text" },
   ".cm-lp-table table": { borderCollapse: "separate", borderSpacing: "0", minWidth: "100%" },
   // cells wrap (a narrow pane): headers stay on one line; a long word still scrolls the box rather than breaking

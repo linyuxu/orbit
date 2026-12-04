@@ -346,8 +346,11 @@ li > .abox { margin-left:-4px; }
 
 /* Ask in a Markdown file: the card in the editor (asides.js fileField), as wide as a callout; under one, its field only,
    joined to it. Over a PDF or a page: the card over the text (noteCard). */
-.cm-content .afield { margin:6px 32px; font-family:var(--font); line-height:1.5; cursor:auto; white-space:normal; }
-.cm-content .afield.afollow { margin-top:-4px; padding:6px 12px 8px; border-top-left-radius:0; border-top-right-radius:0; }
+.cm-content .afield { margin:0; font-family:var(--font); line-height:1.5; cursor:auto; white-space:normal; }
+/* (under its callout: joined to it; the wrapper's padding holds the space, the field drawn up into the callout's, as a
+   block widget's margins are not measured by CodeMirror) */
+.cm-content .cm-lp-hwrap:has(.afollow) { padding-top:0; }
+.cm-content .afield.afollow { transform:translateY(-6px); padding:6px 12px 8px; border-top-left-radius:0; border-top-right-radius:0; }
 .cm-content .afield.afollow .aform { margin-top:0; }
 .afpop { position:fixed; z-index:45; margin:0; box-shadow:var(--menu-shadow); }
 
