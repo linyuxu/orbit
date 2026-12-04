@@ -99,10 +99,10 @@ function onKey(e) {
     const a = pendingAsk(), o = a && (a.options || [])[+combo.slice(5) - 1];
     if (o) { consume(); answerAsk(S.current, a.id, { option: o.id }); return; }
   }
-  // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, ⌘⇧V hangs up.
-  if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || combo === "MS:KeyV")) {
+  // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, its key (⌘⇧V) hangs up.
+  if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || combo === customKey("voice"))) {
     consume();
-    if (combo === "MS:KeyV") voiceStop();  // (this page's call or another device's: never a second one)
+    if (combo === customKey("voice")) voiceStop();  // (this page's call or another device's: never a second one)
     else if (voiceLive()) voiceMute();
     else toast("Mute works on the device that holds the call");
     return;

@@ -9,10 +9,18 @@ cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no reques
 | Where | Start / finish | Cancel |
 |---|---|---|
 | Every input that sends to an agent (`interaction.md` §1 #10): the main input, an Ask box, a follow-up field, a PDF's or a page's card; Mac and phone | the 🎤: held, talk while it is down; tapped, until tapped again | Esc |
-| The editor in front (any CodeMirror editor: an input, a Markdown file) | ⌥Space: held or tapped, the same; ⌘⇧P → Dictate | Esc |
+| The editor in front (any CodeMirror editor: an input, a Markdown file) | its key (⌥Space by default): held or tapped, the same; ⌘⇧P → Dictate | Esc |
 
-While it listens the 🎤 is red and a pill over the field gives the time and how to finish; while the text is written
-it dims ("Writing…"). Under 0.4 s is no dictation.
+While it listens the 🎤 is red (on a light tint) and a pill over the field gives the time and how to finish (on the
+phone a tap on the pill cancels). Done, the pill says "Thinking…" over a bar that runs for the time it should take
+(1.8 s + a tenth of the recording, 2–10 s), waits at 90% for the answer, then fills (the server says nothing in
+between: one request). Under 0.4 s is no dictation.
+
+**Keys** (Settings → Voice → Keys, `key_dictate` / `key_voice`, every screen of the server): the dictation key and the
+voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier; a click on the setting takes the
+next key pressed (Esc cancels), refuses one another shortcut has (saying whose) or the other's, and Reset gives the
+default back. The ⌘/ sheet, ⌘⇧P and the buttons' titles follow (`commands.js` `rebindCustomKeys`). A site's page beside
+(`framekeys.js`) still hands Orbit only ⌘⇧V.
 
 ## Pipeline (`orbit/services/dictate.py`, `POST /api/dictate?sid=&level=`, the body is the recording)
 

@@ -1,10 +1,24 @@
 "use strict";
 /* ===================================================================== dictation (services/dictate.py)
    Speech as text for an input, on the Mac (the app, a browser) and the phone alike: the 🎤 of an input (the main one,
-   an Ask box, a follow-up: every field that sends to an agent, interaction.md #10) or ⌥Space in the editor in front.
+   an Ask box, a follow-up: every field that sends to an agent, interaction.md #10) or its key (⌥Space unless set
+   otherwise) in the editor in front.
    Held: talk while it is down. Tapped: it listens until tapped again. Esc cancels. The server transcribes it (its
    keywords: the session's terms) and cleans it up (self-corrections applied, fillers out; Settings → Voice →
    Dictation); the text goes in at the cursor and nothing is sent. ⌘Z gives back the words as said (CM.dictated). */
+/* The keys of dictation and voice calls are the user's (Settings → Voice → Keys: key_dictate, key_voice), written as
+   keys.js comboOf writes them ("A:Space", "MS:KeyV"). */
+const KEY_DEFAULTS = { dictate: "A:Space", voice: "MS:KeyV" };
+const customKey = name => (typeof S !== "undefined" && S.settings && S.settings["key_" + name]) || KEY_DEFAULTS[name];
+const KEY_NAMES = { Space: "Space", Enter: "⏎", Backspace: "⌫", Tab: "⇥", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[",
+  BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", ArrowUp: "↑", ArrowDown: "↓",
+  ArrowLeft: "←", ArrowRight: "→" };
+function keyLabel(combo) {  // "MS:KeyV" → "⌘⇧V" (macOS's order: ⌃⌥⇧⌘)
+  const [m, k] = combo.includes(":") ? combo.split(":") : ["", combo];
+  const mods = [["C", "⌃"], ["A", "⌥"], ["S", "⇧"], ["M", "⌘"]].filter(([c]) => m.includes(c)).map(([, s]) => s).join("");
+  return mods + (KEY_NAMES[k] || k.replace(/^Key|^Digit/, ""));
+}
+let KEY_RECORDING = false;  // (Settings is taking a key: no dictation by it)
 const DICT = { rec: null, stream: null, chunks: [], view: null, btn: null, t0: 0, held: false, cancel: false, busy: false, tick: 0 };
 const HOLD_MS = 350;
 const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page: Esc; the phone's: a tap on the pill)  // down longer than this: held (let go: done); shorter: a tap (listens until the next)
@@ -75,13 +89,21 @@ async function dictDone(rec) {
   DICT.stream = null;
   const blob = new Blob(DICT.chunks, { type: rec.mimeType || "audio/webm" }), view = DICT.view;
   if (DICT.cancel || !blob.size || Date.now() - DICT.t0 < 400) { dictState(""); dictPill(""); if (DICT.cancel) toast("Dictation cancelled"); return; }
-  DICT.busy = true; dictState("busy"); dictPill(`<span class="spin"></span>Writing…`);
+  DICT.busy = true; dictState("busy");
+  // Thinking: a bar that runs over the time it should take (the transcript, then the clean-up: about 2 s, more for a
+  // long recording), waits at 90% for the answer, then fills (Typeless's way; the server says nothing in between).
+  const est = Math.min(10000, Math.max(2000, 1800 + (Date.now() - DICT.t0) * 0.1));
+  dictPill(`<span class="lbl">Thinking…</span><span class="bar"><i></i></span>`);
+  const bar = document.querySelector("#dictpill .bar i");
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (bar) { bar.style.transition = `width ${est}ms cubic-bezier(.25,.7,.35,1)`; bar.style.width = "90%"; } }));
+  const fill = () => new Promise(ok => { if (!bar || !bar.isConnected) return ok(); bar.style.transition = "width .2s ease-out"; bar.style.width = "100%"; setTimeout(ok, 240); });
   try {
     const sid = (typeof S !== "undefined" && S.current) || "";
     const headers = { "Content-Type": (blob.type || "audio/webm").split(";")[0], ...(typeof TOKEN !== "undefined" && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) };
     const r = await fetch(`/api/dictate?sid=${encodeURIComponent(sid)}`, { method: "POST", credentials: "same-origin", headers, body: blob });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    await fill();
     if (!d.text && !d.raw) { toast("Dictation: no words heard"); return; }
     if (view && view.dom.isConnected) { CM.dictated(view, d.raw || d.text, d.text || d.raw); view.focus(); }
     else { copyText(d.text || d.raw); toast("Dictated text copied (its field was closed)"); }
@@ -103,18 +125,20 @@ document.addEventListener("click", e => { if (e.target.closest && e.target.close
 /* ⌥Space: the same, in the editor in front (held: talk; tapped: until ⌥Space again). Esc cancels. */
 addEventListener("keydown", e => {
   if (e.key === "Escape" && (DICT.rec || DICT.busy)) { if (DICT.rec) dictStop(true); e.preventDefault(); e.stopImmediatePropagation(); return; }
-  if (e.code !== "Space" || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (KEY_RECORDING || typeof comboOf !== "function" || comboOf(e) !== customKey("dictate")) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.repeat) return;
   if (DICT.rec) { dictStop(); return; }
   dictStart(null, true);
 }, true);
-addEventListener("keyup", e => {
-  if (!DICT.rec || !DICT.held || (e.code !== "Space" && e.key !== "Alt")) return;
+addEventListener("keyup", e => {  // (held: the key let go, or one of its modifiers)
+  if (!DICT.rec || !DICT.held) return;
+  const [m, k] = customKey("dictate").split(":"), mods = { M: "Meta", C: "Control", A: "Alt", S: "Shift" };
+  if (e.code !== k && ![...m].some(c => mods[c] === e.key)) return;
   if (Date.now() - DICT.t0 > HOLD_MS) dictStop(); else DICT.held = false;
 }, true);
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
 function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }
 /* A 🎤 for a field: its button (asides.js puts one in each Ask box and follow-up field). */
-const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (⌥Space)" aria-label="Dictate">${I("mic", 14)}</button>` : "";
+const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (${keyLabel(customKey("dictate"))})" aria-label="Dictate">${I("mic", 14)}</button>` : "";
 { const b = $("#dictbtn"); if (b) { b.innerHTML = I("mic", document.getElementById("quotebtn") ? 16 : 22); b.hidden = !dictOk(); } }

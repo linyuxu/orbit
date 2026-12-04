@@ -336,6 +336,18 @@ for (const [, rows] of SHORTCUTS) for (const [, , combo, fn] of rows) {
   if (!combo) continue;
   if (Array.isArray(combo)) combo.forEach((c, k) => BINDINGS.set(c, fn[k])); else BINDINGS.set(combo, fn);
 }
+/* The keys the user sets (Settings → Voice → Keys): their rows here, the bindings and the buttons' titles follow. */
+const CUSTOM_KEYS = { voice: "Voice call", dictate: "Dictate" };  // setting → its row's command name
+function rebindCustomKeys() {
+  for (const [name, title] of Object.entries(CUSTOM_KEYS))
+    for (const [, rows] of SHORTCUTS) for (const r of rows) if (r[4] === title) {
+      if (BINDINGS.get(r[2]) === r[3]) BINDINGS.delete(r[2]);
+      r[2] = customKey(name); r[0] = keyLabel(r[2]); BINDINGS.set(r[2], r[3]);
+    }
+  const d = $("#dictbtn"), c = $("#callbtn");
+  if (d) d.title = `Dictate: hold to talk, or tap and tap again (${keyLabel(customKey("dictate"))}); the text goes in here, cleaned up`;
+  if (c) c.title = `Voice call with this session (${keyLabel(customKey("voice"))})`;
+}
 const WORKS_WITHOUT_COMBO = new Set(["⏎", "Esc", "↑↓ PgUp PgDn ⌃V ⌥V", "Home End ⌥⇧, ⌥⇧.", "⌃X 1", "⌃Space · ⌃G", "⌃W · ⌥W · ⌃Y", "⌃S · ⌃R",
   "⌃V · ⌥V", "⌃L", "⌥⇧, · ⌥⇧.", "Tab · ⇧Tab", "⌃/ · ⌘Z ⌘⇧Z", "⌃X H", "⌥-click · ⌘-click"]);
 function shortcutSheet() {

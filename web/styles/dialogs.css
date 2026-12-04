@@ -118,3 +118,7 @@
 .dialog .advtog { display:flex; align-items:center; gap:6px; margin:2px 0 10px; padding:0; border:0; background:none; color:var(--ink-2); font-size:calc(12px * var(--ui-k)); cursor:default; }
 .dialog .advtog:hover { color:var(--ink); }
 .dialog .field .segc { display:flex; width:max-content; }
+/* A key the user sets (settings.js keyRecorder): the keys as macOS writes them; taking one, highlighted. */
+.btn.keyrec { min-width:96px; font-family:var(--font); letter-spacing:.04em; }
+.btn.keyrec.on { border-color:var(--focus); color:var(--ink); background:var(--hover); letter-spacing:0; }
+.btn.keyreset { margin-left:6px; }

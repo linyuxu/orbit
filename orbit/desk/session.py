@@ -31,9 +31,13 @@ SETTINGS: dict[str, Any] = {
     "serve_remote": False,  # other machines may reach this server (its Tailscale / LAN address, with the token)
     "experimental": False,  # Settings → Experimental shown; hidden, every experimental feature is off
     "exp_ask": False,      # Experimental: Ask Anywhere (web/src/asides.js), on every screen of this server
+    "key_dictate": "A:Space",  # the key that dictates (web/src/dictate.js), as keys.js comboOf writes it: ⌥Space
+    "key_voice": "MS:KeyV",    # the key that starts / ends a voice call: ⌘⇧V
     **LIVE_DEFAULTS,  # GPT Live voice (Settings → Voice): live_model, live_voice, … (orbit/services/live/config.py)
 }
 OPEN_IN = ("default", "jetbrains", "vscode", "side")
+KEY_COMBO = re.compile(r"(?:M?C?A?S?):(?:Key[A-Z]|Digit\d|F\d{1,2}|Space|Enter|Backspace|Tab|Backquote|Minus|Equal|"
+                       r"BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Arrow(?:Up|Down|Left|Right))")
 
 
 def orbit_line(s: "Session") -> str:

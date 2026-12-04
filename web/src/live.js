@@ -76,6 +76,7 @@ function connect() {
     } else if (m.t === "settings") {
       const was = !!S.settings.calendar, notesWere = S.settings.meeting_notes;
       S.settings = m.settings;
+      rebindCustomKeys();
       if (notesWere !== S.settings.meeting_notes && typeof XN !== "undefined" && !XN.editing) { XN.cache.clear(); XN.open = null; if (xKind() === "calendar") renderX(); }
       if (was !== !!S.settings.calendar) { S.calCache.clear(); S.calToday = null; loadCalToday(); if (xOn()) loadX(); }
     } else if (m.t === "aside_write") {  // an answer written into a file (asidefile.py): an editor holding it, the same

@@ -387,5 +387,8 @@ li > .abox { margin-left:-4px; }
 #dictpill { position:fixed; z-index:60; display:flex; align-items:center; gap:8px; padding:5px 12px; border-radius:14px; background:var(--ink); color:var(--bg);
   font:calc(12px * var(--ui-k, 1)) var(--font); box-shadow:var(--menu-shadow); cursor:pointer; white-space:nowrap; }
 #dictpill .dot { width:8px; height:8px; border-radius:50%; background:var(--err); }
+#dictpill .lbl { flex:none; }
+#dictpill .bar { width:120px; height:4px; border-radius:2px; background:color-mix(in srgb, var(--bg) 25%, transparent); overflow:hidden; }
+#dictpill .bar i { display:block; width:0; height:100%; border-radius:2px; background:var(--bg); }
 #dictpill .spin { width:10px; height:10px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:dictspin .8s linear infinite; }
 @keyframes dictspin { to { transform:rotate(360deg); } }

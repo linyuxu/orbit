@@ -147,6 +147,37 @@ function sizeControl(wrap, { value, dflt, onChange, lo = 8, hi = 40 }) {
   wrap.appendChild(box);
 }
 /* A row: label and what it does on the left, the control on the right (stack: the control below, full width). */
+/* A key the user sets (dictation, voice calls): its button shows it; a click takes the next key pressed (with ⌘, ⌃, ⌥ or
+   ⇧; Esc cancels); one another shortcut has is refused, saying whose. Reset: the default. */
+function keyRecorder(wrap, name) {
+  const btn = document.createElement("button"), reset = document.createElement("button");
+  btn.type = reset.type = "button"; btn.className = "btn keyrec"; reset.className = "btn sm keyreset"; reset.textContent = "Reset";
+  const show = () => { btn.textContent = keyLabel(customKey(name)); reset.hidden = customKey(name) === KEY_DEFAULTS[name]; };
+  const save = combo => api("POST", "/api/settings", { ["key_" + name]: combo })
+    .then(st => { S.settings = st; rebindCustomKeys(); show(); }).catch(e => { toast(e.message); show(); });
+  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); btn.classList.remove("on"); };
+  function take(e) {
+    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;  // (a modifier alone: wait for the key)
+    e.preventDefault(); e.stopImmediatePropagation();
+    const combo = comboOf(e);
+    stop();
+    if (combo === "Escape") { show(); return; }
+    if (!combo.includes(":")) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it (a key alone is typing)"); show(); return; }
+    const other = Object.keys(KEY_DEFAULTS).find(n => n !== name && customKey(n) === combo);
+    const mine = Object.values(CUSTOM_KEYS);
+    let owner = null; for (const [, rows] of SHORTCUTS) for (const r of rows) if (!mine.includes(r[4]) && (r[2] === combo || (Array.isArray(r[2]) && r[2].includes(combo)))) owner = r;
+    if (other || owner) { toast(`${keyLabel(combo)} is ${other ? (other === "voice" ? "the voice call's" : "dictation's") : `taken: ${owner[1].split(/[:(]/)[0].trim()}`}`); show(); return; }
+    save(combo);
+  }
+  btn.addEventListener("click", () => {
+    if (KEY_RECORDING) { stop(); show(); return; }
+    KEY_RECORDING = true; btn.classList.add("on"); btn.textContent = "Press the keys… (Esc cancels)";
+    addEventListener("keydown", take, true);
+  });
+  reset.addEventListener("click", () => save(KEY_DEFAULTS[name]));
+  wrap.append(btn, reset); show();
+  return btn;
+}
 function setRow(pane, label, desc = "", { stack = false } = {}) {
   const row = document.createElement("div"); row.className = "set-row" + (stack ? " stack" : "");
   row.innerHTML = `<div class="set-text"><div class="set-label">${esc(label)}</div>${desc ? `<div class="set-desc">${desc}</div>` : ""}</div><div class="set-ctl"></div>`;
@@ -402,11 +433,14 @@ async function settingsVoice(pane, keys) {
     on: !!st().live_ack, label: "Say when a task starts", onChange: on => put("live_ack", on) });
   chimeChooser(setRow(pane, "Sound", "A soft sound when the call is connected and listening (speak then), and again when it ends. Click one to hear it.", { stack: true }), st);
   setHeading(pane, "Dictation");
-  keys.push(segmented(setRow(pane, "Clean-up", "Dictating (the input's 🎤, or ⌥Space held): what goes in the input. Your corrections (“Wednesday, no, Thursday”) are applied and fillers dropped; ⌘Z after gives back the words as said. Transcribed by OpenAI gpt-transcribe ($0.0045 a minute) with your session's terms, cleaned up by gpt-6-luna."), {
+  keys.push(segmented(setRow(pane, "Clean-up", "Dictating (an input's microphone, or its key below): what goes in the input. Your corrections (“Wednesday, no, Thursday”) are applied and fillers dropped; ⌘Z after gives back the words as said. Transcribed by OpenAI gpt-transcribe ($0.0045 a minute) with your session's terms, cleaned up by gpt-6-luna."), {
     value: st().live_dictate || "light", onChange: v => put("live_dictate", v),
     options: [{ value: "raw", label: "As said", title: "The transcript, not cleaned up" },
               { value: "light", label: "Clean", title: "Corrections applied, fillers out, punctuation; the sentences as said" },
               { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
+  setHeading(pane, "Keys");
+  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same."), "dictate");
+  keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up."), "voice");
   setHeading(pane, "Listening and cost");
   keys.push(dropdown(setRow(pane, "Standby after", "With nothing said either way for this long, it rests: $0.02 a minute instead of $0.05. Speaking wakes it (the first reply after is a little slower)."), {
     value: String(st().live_idle_s ?? 30), onChange: v => put("live_idle_s", +v),

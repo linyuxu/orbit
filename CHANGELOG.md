@@ -8,7 +8,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   one, Ask boxes, follow-ups), on the Mac and the phone, or ⌥Space held in the editor in front. `POST /api/dictate`
   transcribes the recording with OpenAI gpt-transcribe and the session's terms as keywords, then gpt-6-luna applies
   the speaker's corrections and drops fillers (Settings → Voice → Dictation: raw · light · rewrite, `live_dictate`);
-  the text goes in at the cursor as two undo steps (⌘Z: as said). Nothing is sent.
+  the text goes in at the cursor as two undo steps (⌘Z: as said). Nothing is sent. While it is written a bar runs
+  ("Thinking…"). The dictation key and the voice call's are settings (`key_dictate`, `key_voice`: Settings → Voice →
+  Keys, a click takes the next key pressed; one another shortcut has is refused).
 
 - **Each machine is a section of the Groups panel**, with its own groups as they are there and kept in step both
   ways: another machine's groups come as `NAME~GID` (federation.py), a group made, renamed, nested, restyled or deleted

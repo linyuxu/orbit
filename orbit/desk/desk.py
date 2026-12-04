@@ -28,7 +28,7 @@ from orbit.desk.requests import Requests
 from orbit.desk.layout import Layout
 from orbit.desk.places import Places
 from orbit.desk.sides import Sides
-from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, MODES, OPEN_IN, SETTINGS, Session
+from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, SETTINGS, Session
 from orbit.drivers.base import session_link
 from orbit.drivers.process import ProcessDriver
 from orbit.services.calendar import Calendar
@@ -424,9 +424,15 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                 b[k] = v = v.strip()
                 if len(v) > 300 or "\n" in v:
                     raise ValueError(f"{k}: one line")
+            if k in ("key_dictate", "key_voice") and (not KEY_COMBO.fullmatch(v) or v.startswith(":")):
+                raise ValueError(f"{k}: a key with ⌘, ⌃, ⌥ or ⇧, as keys.js writes it (\"A:Space\", \"MS:KeyV\")")
             if k == "meeting_notes":
                 from orbit.desk.meetings import check_note_pattern
                 b[k] = check_note_pattern(v)
+        if {"key_dictate", "key_voice"} & set(b):
+            ks = {**self.settings, **b}
+            if ks["key_dictate"] == ks["key_voice"]:
+                raise ValueError("dictation and voice calls need keys of their own")
         if "live_budget" in b:
             b["live_budget_at"] = time.time()  # (the balance as of now: calls from here on count down from it)
         with self.lock:

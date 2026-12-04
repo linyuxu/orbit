@@ -553,8 +553,8 @@ class LiveTest(test_skeleton.SkeletonTest):
         """POST /api/dictate: the recording to gpt-transcribe with the session's terms as keywords (its name, folder, the
         technical words of its recent requests), then cleaned up by gpt-6-luna at the level asked (or the setting's);
         raw: no clean-up; a clean-up that fails gives the transcript; no audio: refused."""
-        s = self.new_session("gammarc2")
-        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "看一下 ml-docker 上的 rank-IC，还有 asides.js please"})
+        s = self.new_session("dictkw7")  # (a name of its own: the switch tests say "gamma rc 2" on the same server)
+        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "看一下 ml-docker 上 gammarc2 的 rank-IC，还有 asides.js please"})
         self.wait_card(s["id"], 1, ("completed",))
         f = self.fake
         f.transcribe_calls.clear(); f.polish_calls.clear()
@@ -566,7 +566,7 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertEqual(call["file"]["name"], "speech.webm")
         self.assertGreater(call["file"]["bytes"], 5)
         kw = call["keywords[]"]
-        for w in ("gammarc2", "ml-docker", "rank-IC", "asides.js"):
+        for w in ("dictkw7", "gammarc2", "ml-docker", "rank-IC", "asides.js"):
             self.assertIn(w, kw)
         self.assertNotIn("please", kw)
         self.assertNotIn("prompt", call)  # (keywords, not a prompt: measured)
@@ -597,6 +597,18 @@ class LiveTest(test_skeleton.SkeletonTest):
         finally:
             f.polish_status = 0
         self.assertEqual(self.dictate(b"")[0], 400)
+
+    def test_dictation_and_call_keys_are_settings(self):
+        """key_dictate / key_voice: as keys.js writes a combo, with a modifier; the two never the same."""
+        try:
+            self.assertEqual(self.req("GET", "/api/settings")[1]["key_dictate"], "A:Space")
+            self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CA:KeyD"})[0], 200)
+            for bad in ("Space", ":KeyD", "SA:KeyD", "M:Escape", "A:Space;rm"):
+                self.assertEqual(self.req("POST", "/api/settings", {"key_voice": bad})[0], 400, bad)
+            code, r = self.req("POST", "/api/settings", {"key_voice": "CA:KeyD"})
+            self.assertEqual(code, 400); self.assertIn("keys of their own", r["error"])
+        finally:
+            self.req("POST", "/api/settings", {"key_dictate": "A:Space", "key_voice": "MS:KeyV"})
 
     def test_hang_up_words(self):
         """Only the call's end, with fillers ("你自己关掉这个电话" went to the agent once, and the call ended only when it got
