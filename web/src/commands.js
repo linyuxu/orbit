@@ -284,7 +284,7 @@ const SHORTCUTS = [
     ["⌘L", "Quote the selection (a file's, an answer's, beside: as ❝ Quote does); with none, scroll to the latest answer", "M:KeyL", quoteOrLatest, "Quote the selection, or scroll to the latest answer"],
     ["⌘⇧V", "Voice call with the current session (GPT Live): talk, and it does the work; in a call, from anywhere: hang up (its settings and the OpenAI key: Settings → Voice)", "MS:KeyV", () => toggleCall(), "Voice call"],
     ["⌘⇧A", "In a voice call, from anywhere: mute / unmute the microphone", "MS:KeyA", () => voiceMute(), "Mute / unmute (voice call)"],
-    ["⌥Space", "Dictate into the input in front: hold to talk, or tap, talk and tap again; Esc cancels. The text goes in cleaned up (your corrections applied); ⌘Z after: as said. The 🎤 of an input does the same (Settings → Voice → Dictation)", "A:Space", () => dictToggle(), "Dictate"],
+    ["Right ⌥", "Dictate into the input in front: hold to talk, or tap, talk and tap again; Esc cancels. The text goes in cleaned up (your corrections applied); ⌘Z after: as said. The 🎤 of an input does the same (Settings → Voice → Dictation)", "AltRight", () => dictToggle(), "Dictate"],
   ]],
   ["Panels", [
     ["⌘1", "Left panel (three-state toggle)", "M:Digit1", toggleLeft],

@@ -601,16 +601,17 @@ class LiveTest(test_skeleton.SkeletonTest):
     def test_dictation_and_call_keys_are_settings(self):
         """key_dictate / key_voice: as keys.js writes a combo, with a modifier; the two never the same."""
         try:
-            self.assertEqual(self.req("GET", "/api/settings")[1]["key_dictate"], "A:Space")
+            self.assertEqual(self.req("GET", "/api/settings")[1]["key_dictate"], "AltRight")  # (right ⌥ alone: the default)
+            self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "MetaRight"})[0], 200)
             self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CA:KeyD"})[0], 200)
             self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CAS:"})[0], 200)  # (modifiers alone: two or more)
             self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": "CA:KeyD"})[0], 200)
-            for bad in ("Space", ":KeyD", "SA:KeyD", "M:Escape", "A:Space;rm", "C:", ":"):
+            for bad in ("Space", ":KeyD", "SA:KeyD", "M:Escape", "A:Space;rm", "C:", ":", "AltLeft", "Alt"):
                 self.assertEqual(self.req("POST", "/api/settings", {"key_voice": bad})[0], 400, bad)
             code, r = self.req("POST", "/api/settings", {"key_voice": "CA:KeyD"})
             self.assertEqual(code, 400); self.assertIn("keys of their own", r["error"])
         finally:
-            self.req("POST", "/api/settings", {"key_dictate": "A:Space", "key_voice": "MS:KeyV"})
+            self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
 
     def test_hang_up_words(self):
         """Only the call's end, with fillers ("你自己关掉这个电话" went to the agent once, and the call ended only when it got

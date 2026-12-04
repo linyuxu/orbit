@@ -1,19 +1,21 @@
 "use strict";
 /* ===================================================================== dictation (services/dictate.py)
    Speech as text for an input, on the Mac (the app, a browser) and the phone alike: the 🎤 of an input (the main one,
-   an Ask box, a follow-up: every field that sends to an agent, interaction.md #10) or its key (⌥Space unless set
+   an Ask box, a follow-up: every field that sends to an agent, interaction.md #10) or its key (right ⌥ unless set
    otherwise) in the editor in front.
    Held: talk while it is down. Tapped: it listens until tapped again. Esc cancels. The server transcribes it (its
    keywords: the session's terms) and cleans it up (self-corrections applied, fillers out; Settings → Voice →
    Dictation); the text goes in at the cursor and nothing is sent. ⌘Z gives back the words as said (CM.dictated). */
 /* The keys of dictation and voice calls are the user's (Settings → Voice → Keys: key_dictate, key_voice), written as
    keys.js comboOf writes them ("A:Space", "MS:KeyV"). */
-const KEY_DEFAULTS = { dictate: "A:Space", voice: "MS:KeyV" };
+const KEY_DEFAULTS = { dictate: "AltRight", voice: "MS:KeyV" };
 const customKey = name => (typeof S !== "undefined" && S.settings && S.settings["key_" + name]) || KEY_DEFAULTS[name];
 const KEY_NAMES = { Space: "Space", Enter: "⏎", Backspace: "⌫", Tab: "⇥", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[",
   BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", ArrowUp: "↑", ArrowDown: "↓",
   ArrowLeft: "←", ArrowRight: "→" };
-function keyLabel(combo) {  // "MS:KeyV" → "⌘⇧V" (macOS's order: ⌃⌥⇧⌘)
+function keyLabel(combo) {  // "MS:KeyV" → "⌘⇧V" (macOS's order: ⌃⌥⇧⌘); "AltRight" → "Right ⌥"
+  const side = /^(Alt|Meta|Control|Shift)Right$/.exec(combo);
+  if (side) return "Right " + { Alt: "⌥", Meta: "⌘", Control: "⌃", Shift: "⇧" }[side[1]];
   const [m, k] = combo.includes(":") ? combo.split(":") : ["", combo];
   const mods = [["C", "⌃"], ["A", "⌥"], ["S", "⇧"], ["M", "⌘"]].filter(([c]) => m.includes(c)).map(([, s]) => s).join("");
   return mods + (KEY_NAMES[k] || k.replace(/^Key|^Digit/, ""));
@@ -158,7 +160,8 @@ document.addEventListener("pointerdown", e => {
   addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true);
 }, true);
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-dictate]")) e.preventDefault(); }, true);
-/* ⌥Space: the same, in the editor in front (held: talk; tapped: until ⌥Space again). Esc cancels. */
+/* Its key when it is a key with modifiers (⌥Space): the same, in the editor in front (held: talk; tapped: until it is
+   pressed again). Esc cancels. */
 addEventListener("keydown", e => {
   if (e.key === "Escape" && (DICT.rec || DICT.busy)) { if (DICT.rec) dictStop(true); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (KEY_RECORDING || typeof comboOf !== "function" || comboOf(e) !== customKey("dictate")) return;
@@ -173,24 +176,36 @@ addEventListener("keyup", e => {  // (held: the key let go, or one of its modifi
   if (e.code !== k && ![...m].some(c => mods[c] === e.key)) return;
   if (Date.now() - DICT.t0 > HOLD_MS) dictStop(); else DICT.held = false;
 }, true);
-/* A key of modifiers alone ("CAS:": ⌃⌥⇧, two or more, as Typeless's fn): held ~0.25 s, dictation listens until one is
-   let go; tapped, it listens until the next tap; the voice call's: a tap. A key pressed with them makes it a shortcut
-   (⌃⌥⇧K): no dictation, and one the hold began is dropped. */
-const CHORD = { max: "", other: false, timer: 0, t0: 0, upAt: 0, rec: false };
+/* A key of modifiers alone, as Typeless's fn: a right-hand one by itself ("AltRight": right ⌥, the default), or two or
+   more ("CAS:": ⌃⌥⇧). Held ~0.25 s, dictation listens until it is let go; tapped, it listens until the next tap; the
+   voice call's: a tap. A key pressed with it makes it typing or a shortcut (right ⌥ E, ⌃⌥⇧K): no dictation, and one the
+   hold began is dropped. */
+const CHORD = { hit: "", down: false, other: false, timer: 0, t0: 0, upAt: 0, rec: false };
 const MOD_KEYS = { Meta: "M", Control: "C", Alt: "A", Shift: "S" };
+const SIDE_KEY = /^(Alt|Meta|Control|Shift)Right$/;
 const modsOf = e => (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
-const chordOf = name => { const k = customKey(name); return k.endsWith(":") ? k.slice(0, -1) : ""; };
+const isChordKey = k => k.endsWith(":") || SIDE_KEY.test(k);
+const chordOf = name => isChordKey(customKey(name));
+/* On a modifier's keydown: which chord key it completes (with nothing else held), if any. */
+function chordHit(e) {
+  const m = modsOf(e);
+  for (const name of ["dictate", "voice"]) {
+    const k = customKey(name);
+    if (k.endsWith(":") ? m === k.slice(0, -1) : SIDE_KEY.test(k) && e.code === k && m === MOD_KEYS[e.key]) return name;
+  }
+  return "";
+}
 addEventListener("keydown", e => {
   if (KEY_RECORDING) return;
-  if (!(e.key in MOD_KEYS)) {  // (a key with them: a shortcut, not the chord)
-    if (CHORD.max) { CHORD.other = true; clearTimeout(CHORD.timer); if (CHORD.rec && DICT.rec) { CHORD.rec = false; dictStop(true); } }
+  if (!(e.key in MOD_KEYS)) {  // (a key with it: typing or a shortcut, not the chord)
+    if (CHORD.down) { CHORD.other = true; clearTimeout(CHORD.timer); if (CHORD.rec && DICT.rec) { CHORD.rec = false; dictStop(true); } }
     return;
   }
-  const m = modsOf(e);
-  if (m.length === 1) { CHORD.max = ""; CHORD.other = false; CHORD.upAt = 0; }  // (the first of them: a chord begins)
-  if (m.length > CHORD.max.length) CHORD.max = m;
+  if (modsOf(e).length === 1) { CHORD.other = false; CHORD.upAt = 0; }  // (the first of them: a chord begins)
+  CHORD.down = true;
   clearTimeout(CHORD.timer);
-  if (!CHORD.other && m === chordOf("dictate") && !DICT.rec && !DICT.busy) {
+  CHORD.hit = chordHit(e);  // (another modifier after it: no longer that chord)
+  if (CHORD.hit === "dictate" && !CHORD.other && !DICT.rec && !DICT.busy) {
     CHORD.t0 = Date.now(); CHORD.upAt = 0;
     CHORD.timer = setTimeout(() => { if (!CHORD.other && !DICT.rec) { CHORD.rec = true; dictStart(null, true); } }, 250);
   }
@@ -198,18 +213,18 @@ addEventListener("keydown", e => {
 addEventListener("keyup", e => {
   if (KEY_RECORDING || !(e.key in MOD_KEYS)) return;
   if (!CHORD.upAt) CHORD.upAt = Date.now();  // (how long it was held: until the first of them came up)
-  const was = CHORD.max, held = CHORD.upAt - CHORD.t0;
+  const hit = CHORD.hit, held = CHORD.upAt - CHORD.t0;
   clearTimeout(CHORD.timer);
   if (CHORD.rec) {  // (held: let go, done; held briefly: a tap, it listens on)
     CHORD.rec = false;
     if (DICT.rec && held > HOLD_MS + 250) dictStop(); else DICT.held = false;
-  } else if (!CHORD.other && was && modsOf(e) === "") {  // (all let go, nothing else pressed: a tap of the chord)
-    if (was === chordOf("dictate")) { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
-    else if (was === chordOf("voice") && typeof toggleCall === "function") {
+  } else if (!CHORD.other && hit && modsOf(e) === "") {  // (all let go, nothing else pressed: a tap of the chord)
+    if (hit === "dictate") { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
+    else if (hit === "voice" && typeof toggleCall === "function") {
       if (typeof voiceBusy === "function" && voiceBusy()) voiceStop(); else toggleCall();
     }
   }
-  if (modsOf(e) === "") { CHORD.max = ""; CHORD.other = false; CHORD.upAt = 0; }
+  if (modsOf(e) === "") { CHORD.hit = ""; CHORD.down = false; CHORD.other = false; CHORD.upAt = 0; }
 }, true);
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
 function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }

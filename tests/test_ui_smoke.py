@@ -2706,14 +2706,19 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate("input.value"), "Hi 嗯 帮我看一下 gamma2，不对，gammarc2", name)  # (as said)
             page.keyboard.press("Meta+z")
             self.assertEqual(page.evaluate("input.value"), "Hi ", name)
-            # ⌥Space held: listens while it is down
-            page.keyboard.down("Alt"); page.keyboard.down("Space")
+            # right ⌥ held (the default key): listens while it is down
+            page.keyboard.down("AltRight")
             page.wait_for_selector("#dictbtn.rec", timeout=5000)
             page.wait_for_timeout(700)
             self.assertIn("let go", page.inner_text("#dictpill"), name)
-            page.keyboard.up("Space"); page.keyboard.up("Alt")
+            page.keyboard.up("AltRight")
             page.wait_for_function("() => input.value === 'Hi 帮我看一下 gammarc2。'", timeout=8000)
             self.assertEqual(len(sent), 2, name)
+            # right ⌥ with a letter is typing (⌥E): no dictation
+            page.keyboard.down("AltRight"); page.keyboard.press("KeyE"); page.keyboard.up("AltRight")
+            page.wait_for_timeout(500)
+            self.assertEqual(page.locator("#dictbtn.rec, #dictbtn.busy").count(), 0, name)
+            page.evaluate("input.value = 'Hi 帮我看一下 gammarc2。'; 0")
             # Esc cancels: nothing sent
             page.mouse.move(cx, cy); page.mouse.down(); page.mouse.up()
             page.wait_for_selector("#dictbtn.rec", timeout=5000)
@@ -2728,11 +2733,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             # the keys are the user's: Settings → Voice → Keys takes the next key pressed; one taken is refused
             page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
             rec = page.locator(".settings-modal .keyrec").first
-            self.assertEqual(rec.inner_text(), "⌥Space", name)
+            self.assertEqual(rec.inner_text(), "Right ⌥", name)
             rec.click(); page.keyboard.press("Meta+k")  # (⌘K is Quick ask's)
             page.wait_for_timeout(200)
             self.assertIn("taken", page.inner_text("#toast"), name)
-            self.assertEqual(rec.inner_text(), "⌥Space", name)
+            self.assertEqual(rec.inner_text(), "Right ⌥", name)
             rec.click(); page.keyboard.press("Control+Alt+KeyD")
             page.wait_for_function("() => S.settings.key_dictate === 'CA:KeyD'", timeout=5000)
             self.assertEqual(rec.inner_text(), "⌃⌥D", name)
@@ -2745,16 +2750,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.evaluate("BINDINGS.has('MS:KeyV')"), name)
             self.assertIn("⌃⌥D", page.evaluate("SHORTCUTS.flatMap(g => g[1]).find(r => r[4] === 'Dictate')[0]"), name)
             page.click("#inputhost .cm-content")
-            page.keyboard.down("Alt"); page.keyboard.down("Space"); page.wait_for_timeout(500)
-            self.assertEqual(page.locator("#dictbtn.rec").count(), 0, name)  # (⌥Space no longer)
-            page.keyboard.up("Space"); page.keyboard.up("Alt")
+            page.keyboard.down("AltRight"); page.wait_for_timeout(500)
+            self.assertEqual(page.locator("#dictbtn.rec").count(), 0, name)  # (right ⌥ no longer)
+            page.keyboard.up("AltRight")
             page.keyboard.down("Control"); page.keyboard.down("Alt"); page.keyboard.down("KeyD")
             page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(600)
             page.keyboard.up("KeyD"); page.keyboard.up("Alt"); page.keyboard.up("Control")
             page.wait_for_function(f"() => {len(sent) + 1} && !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
             self.assertEqual(len(sent), 3, name)
-            self.req("POST", "/api/settings", {"key_dictate": "A:Space", "key_voice": "MS:KeyV"})
-            page.wait_for_function("() => S.settings.key_dictate === 'A:Space' && BINDINGS.has('MS:KeyV')", timeout=5000)
+            self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
+            page.wait_for_function("() => S.settings.key_dictate === 'AltRight' && BINDINGS.has('MS:KeyV')", timeout=5000)
             page.unroute("**/api/dictate*")
             page.evaluate("input.value = ''; 0")
 
@@ -2779,9 +2784,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             try:
                 page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
                 rec = page.locator(".settings-modal .keyrec").first
-                rec.click(); page.keyboard.down("Alt"); page.keyboard.up("Alt")  # (one alone: typing's)
+                rec.click(); page.keyboard.down("AltLeft"); page.keyboard.up("AltLeft")  # (a left-hand one alone: typing's)
                 page.wait_for_timeout(200)
-                self.assertIn("Two or more", page.inner_text("#toast"), name)
+                self.assertIn("right-hand", page.inner_text("#toast"), name)
+                rec.click(); page.keyboard.down("MetaRight"); page.keyboard.up("MetaRight")  # (a right-hand one alone: taken)
+                page.wait_for_function("() => S.settings.key_dictate === 'MetaRight'", timeout=5000)
+                self.assertEqual(rec.inner_text(), "Right ⌘", name)
                 rec.click(); chord(page)
                 page.wait_for_function("() => S.settings.key_dictate === 'CAS:'", timeout=5000)
                 self.assertEqual(rec.inner_text(), "⌃⌥⇧", name)
@@ -2820,7 +2828,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.keyboard.down("Control"); page.keyboard.down("Shift"); page.keyboard.up("Shift"); page.keyboard.up("Control")
                 page.wait_for_function("() => window.__calls === 1", timeout=3000)
             finally:
-                self.req("POST", "/api/settings", {"key_dictate": "A:Space", "key_voice": "MS:KeyV"})
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
                 page.unroute("**/api/dictate*")
                 page.evaluate("input.value = ''; 0")
 

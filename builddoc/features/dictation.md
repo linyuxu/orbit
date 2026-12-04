@@ -1,7 +1,7 @@
 # Dictation
 
 **Speech as text for an input, the way a dictation app cleans it up, in Orbit only (the Mac app, a browser, the phone).**
-Held or tapped, the 🎤 of an input (or ⌥Space) records; the server transcribes and cleans it up; the text goes in at the
+Held or tapped, the 🎤 of an input (or its key: right ⌥) records; the server transcribes and cleans it up; the text goes in at the
 cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no requests made.
 
 ## Where and how
@@ -10,7 +10,7 @@ cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no reques
 |---|---|---|
 | Every input that sends to an agent (`interaction.md` §1 #10): the main input, an Ask box, a follow-up field, a PDF's or a page's card; Mac and phone | the 🎤: held, talk while it is down; tapped, until tapped again | Esc |
 | The phone's input: its 🎤 turns the bar into **Dictation mode** (no keyboard: the input is not focused): Keyboard · Talk · Cancel under the input (a call's view's discs), listening at once; the words go in after what is there, Send beside them | Talk: tapped, until tapped again; held, while it is down. The mode stays (sending, another conversation, a reload: `LS dictMode`); Keyboard or a tap in the input leaves it | Cancel |
-| The editor in front (any CodeMirror editor: an input, a Markdown file) | its key (⌥Space by default): held or tapped, the same; ⌘⇧P → Dictate | Esc |
+| The editor in front (any CodeMirror editor: an input, a Markdown file) | its key (right ⌥ by default): held or tapped, the same; ⌘⇧P → Dictate | Esc |
 
 While it listens the 🎤 is red (on a light tint) and a pill over the field gives the time and how to finish (on the
 phone a tap on the pill cancels). Done, the pill says "Thinking…" over a bar that runs for the time it should take
@@ -18,8 +18,9 @@ phone a tap on the pill cancels). Done, the pill says "Thinking…" over a bar t
 between: one request). Under 0.4 s is no dictation.
 
 **Keys** (Settings → Voice → Keys, `key_dictate` / `key_voice`, every screen of the server): the dictation key and the
-voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier, or two or more modifiers alone
-(`"CAS:"`: ⌃⌥⇧, as Typeless's fn); a click on the setting takes the next key pressed, or the modifiers held as they are
+voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier; a right-hand modifier alone
+(`"AltRight"`: right ⌥, dictation's default; the left ones are typing's), or two or more modifiers alone (`"CAS:"`:
+⌃⌥⇧), as Typeless's fn; a click on the setting takes the next key pressed, or the modifiers held as they are
 let go (one alone is refused: typing's; Esc cancels), refuses one another shortcut has (saying whose) or the other's,
 and Reset gives the default back. Modifiers alone (`dictate.js` CHORD): held 0.25 s, dictation listens until one is
 let go; tapped, until the next tap; the voice call's is a tap; a key pressed with them (⌃⌥⇧K) makes it a shortcut, and

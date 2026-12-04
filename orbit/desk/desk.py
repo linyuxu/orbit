@@ -426,7 +426,8 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                     raise ValueError(f"{k}: one line")
             if k in ("key_dictate", "key_voice") and (not KEY_COMBO.fullmatch(v) or v.startswith(":")
                                                       or (v.endswith(":") and len(v) < 3)):
-                raise ValueError(f"{k}: a key with ⌘, ⌃, ⌥ or ⇧ (\"A:Space\", \"MS:KeyV\"), or two or more of them alone (\"CAS:\")")
+                raise ValueError(f"{k}: a key with ⌘, ⌃, ⌥ or ⇧ (\"A:Space\", \"MS:KeyV\"), a right-hand one alone (\"AltRight\"), "
+                                 f"or two or more of them alone (\"CAS:\")")
             if k == "meeting_notes":
                 from orbit.desk.meetings import check_note_pattern
                 b[k] = check_note_pattern(v)

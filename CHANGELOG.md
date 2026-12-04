@@ -5,7 +5,7 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 ## 0.2.0 (unreleased)
 
 - **Dictation** (`services/dictate.py`, `web/src/dictate.js`): the 🎤 of every input that sends to an agent (the main
-  one, Ask boxes, follow-ups), on the Mac and the phone, or ⌥Space held in the editor in front. `POST /api/dictate`
+  one, Ask boxes, follow-ups), on the Mac and the phone, or its key held in the editor in front (right ⌥ alone by default; ⌥Space, ⌃⌥⇧ … in Settings). `POST /api/dictate`
   transcribes the recording with OpenAI gpt-transcribe and the session's terms as keywords, then gpt-6-luna applies
   the speaker's corrections and drops fillers (Settings → Voice → Dictation: raw · light · rewrite, `live_dictate`);
   the text goes in at the cursor as two undo steps (⌘Z: as said). Nothing is sent. While it is written a bar runs

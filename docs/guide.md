@@ -167,7 +167,7 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   clear speech must be to wake it, whether it starts with the session's recent work, the model, and your own
   instructions; a change applies to the next call.
   Each call is logged in `~/.orbit/live/<call>.jsonl` (stages, times, ids; never the key). Design: `builddoc/gpt-live.md`.
-- **⌥Space dictation** (the microphone of an input: the main one, an Ask box, a follow-up; on the phone too): hold and
+- **Right ⌥ dictation** (the microphone of an input: the main one, an Ask box, a follow-up; on the phone too): hold and
   talk, or tap, talk and tap again; Esc cancels. On the phone the input's microphone opens Dictation mode, as a voice
   call's view: no keyboard, a big Talk button (tap to start and stop, or hold) with Keyboard and Cancel beside it, the
   words in the input above with Send; it stays on until you tap Keyboard or the text. A bar runs ("Thinking…") while the words
@@ -176,7 +176,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   cleaned up, your corrections applied ("Wednesday, no, Thursday" → "Thursday") and fillers dropped; ⌘Z after gives
   back the words as said. Settings → Voice → Dictation: As said · Clean (default) · Reorganize (a list when you
   list things). Its key and the voice call's are yours: Settings → Voice → Keys (click, press the keys; Reset), a key with
-  ⌘ ⌃ ⌥ ⇧ or two or more of them alone (⌃⌥⇧: hold to talk, tap to start and stop; with another key it stays a shortcut). Uses the
+  ⌘ ⌃ ⌥ ⇧, a right-hand one alone (right ⌥, the default) or two or more of them alone (⌃⌥⇧): hold to talk, tap to
+  start and stop; with another key it stays typing or a shortcut. Uses the
   same OpenAI key as calls: gpt-transcribe, $0.0045 a minute. Design: `builddoc/features/dictation.md`.
 - **⌘K** quick ask: a one-off request to a Fleet helper (a background agent in the current folder; no tab, its
   answer shows in the side tab without taking the keyboard) or to any open session. Up to 3 helpers per folder.
