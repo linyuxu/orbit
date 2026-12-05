@@ -135,7 +135,7 @@ def _only(w: str, verbs: tuple, fill: tuple) -> bool:
 # "Hang up": the user's words are only that (a verb of ending the call, and words naming it): the call ends, after a
 # short goodbye. GPT Live cannot end a call itself; told to, it delegates the words and Orbit does it. Anything more
 # ("close the file", "关掉这个服务") is a task.
-HANG_UP_VERBS = ("挂断", "挂掉", "挂了", "挂电话", "结束通话", "结束语音", "结束对话", "退出语音", "关闭实时语音", "关掉实时语音",
+HANG_UP_VERBS = ("挂断", "挂掉", "挂了", "挂电话", "挂", "结束通话", "结束语音", "结束对话", "退出语音", "关闭实时语音", "关掉实时语音",
                  "关闭语音", "关掉语音", "停止语音", "关闭通话", "关掉通话", "关闭", "关掉", "关了", "再见", "拜拜",
                  "hangup", "endthecall", "endcall", "endthevoice", "stopthecall", "stopvoice", "turnoffvoice",
                  "turnoffthevoice", "closethecall", "goodbye", "bye")
@@ -156,8 +156,16 @@ def hangs_up(words: str) -> bool:
     that say more are a request, its agent judging the intent (its voice hint: a goodbye in it, the rest done first,
     then `orbit-agent hangup`): a goodbye picked out of a longer turn hung up on the user's own words about hanging
     up once ("…就挂断吧，这个要理解嘛…", 2026-12-02), and that request was lost."""
-    w = _norm(switch.clean(words))
-    return _only(w, HANG_UP_VERBS, HANG_UP_FILL) or _only(w, BYE, BYE_FILL + HANG_UP_FILL)
+    def only(w: str) -> bool:
+        w = _norm(w)
+        return bool(w) and (_only(w, HANG_UP_VERBS, HANG_UP_FILL) or _only(w, BYE, BYE_FILL + HANG_UP_FILL))
+    clean = switch.clean(words)
+    if only(clean):
+        return True
+    # the turn's last clause alone: "等一下，我们先做一些测试，你先挂断电话" ends the call (missed 2026-12-05: the voice said
+    # "那你先挂吧" and waited); words about hanging up go on after it ("…就挂断吧，这个要理解嘛") and stay a request
+    clauses = [c for c in re.split(r"[,，。.!?！？;；、…]+", clean) if _norm(c)]
+    return len(clauses) > 1 and only(clauses[-1])
 
 
 def takes_back(words: str) -> bool:
@@ -412,8 +420,10 @@ Delegate to the backend when:
 - The answer needs the session's files, tools or history.
 - A correction changes the work already requested.
 - The user wants to stop, add to, withdraw or cancel a request.
-- The user wants to end the call ("挂断", "关闭实时语音", "关掉", "hang up", "end the call"): you cannot end it \
-yourself; delegate their words and Orbit hangs up after your goodbye.
+- The user wants to end the call ("挂断", "你先挂", "挂了吧", "关闭实时语音", "关掉", "hang up", "end the call", or \
+"拜拜" / "再见" / "先这样" said as their last words): they are asking you to end it, never offering to hang up \
+themselves: do not answer "你先挂" or wait for them. You cannot end it yourself; delegate their words and Orbit hangs up \
+after your goodbye.
 - Session instructions (given below or later in this call) say to.
 - The user wants to talk to another session, switch to it or transfer the call ("切到 X", "转接到 X", "switch to X"): \
 you cannot switch yourself; delegate their words. Orbit asks them to confirm and hears the answer itself: do not \
