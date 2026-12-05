@@ -458,11 +458,15 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     /// The page, when it runs, takes the call over (`adopt`).
     func startHere() async throws {
         let d = UserDefaults.standard
-        guard let sid = d.string(forKey: "orbit.lastSid"), let base = d.string(forKey: "orbit.base"), !base.isEmpty else {
-            throw CallError(name: "NoSession", message: "Start a call in Orbit once: the Action button calls that session")
+        var base = d.string(forKey: "orbit.base") ?? "", token = d.string(forKey: "orbit.token") ?? ""
+        if base.isEmpty, let link = d.string(forKey: WebViewController.linkKey), let c = URLComponents(string: link),
+           let scheme = c.scheme, let host = c.host {  // (no call yet: the server and token of the pairing link)
+            base = "\(scheme)://\(host)" + (c.port.map { ":\($0)" } ?? "")
+            token = c.queryItems?.first(where: { $0.name == "token" })?.value ?? ""
         }
-        let name = d.string(forKey: "orbit.lastName") ?? "Orbit"
-        let token = d.string(forKey: "orbit.token") ?? ""
+        guard !base.isEmpty else { throw CallError(name: "NotPaired", message: "Open Orbit and paste its iPhone link first") }
+        var sid = d.string(forKey: "orbit.lastSid") ?? "", name = d.string(forKey: "orbit.lastName") ?? "Orbit"
+        if sid.isEmpty { (sid, name) = try await pickSession(base: base, token: token) }
         let speaker = d.object(forKey: "orbit.speaker") as? Bool ?? true
         let sdp: String = try await withCheckedThrowingContinuation { c in
             DispatchQueue.main.async {
@@ -500,6 +504,27 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             }
             throw error
         }
+    }
+
+    /// No call yet: the Assistant (a session named so, or in a folder named so; the most recent of them), else the
+    /// session last at work, else any (Fleet helpers aside).
+    private func pickSession(base: String, token: String) async throws -> (String, String) {
+        guard let u = URL(string: base + "/api/sessions") else { throw CallError(name: "NativeError", message: "no server") }
+        var rq = URLRequest(url: u, timeoutInterval: 15)
+        if !token.isEmpty { rq.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let (data, _) = try await URLSession.shared.data(for: rq)
+        let all = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["sessions"] as? [[String: Any]] ?? []
+        let xs = all.filter { ($0["fleet"] as? Bool) != true && ($0["closed"] as? Bool) != true && $0["id"] is String }
+        func last(_ x: [String: Any]) -> Double { ((x["last"] as? [String: Any])?["time"] as? Double) ?? (x["created"] as? Double) ?? 0 }
+        func isAssistant(_ x: [String: Any]) -> Bool {
+            let name = (x["name"] as? String ?? "").lowercased()
+            let folder = ((x["cwd"] as? String ?? "") as NSString).lastPathComponent.lowercased()
+            return name == "assistant" || folder == "assistant"
+        }
+        let pick = xs.filter(isAssistant).max { last($0) < last($1) } ?? xs.max { last($0) < last($1) } ?? xs.randomElement()
+        guard let p = pick, let id = p["id"] as? String else { throw CallError(name: "NoSession", message: "no session to call") }
+        log("picked a session", ["sid": id, "assistant": isAssistant(p)])
+        return (id, p["name"] as? String ?? "Orbit")
     }
 
     /// The page takes over a call it did not start (it shows it, mutes it, hangs it up as its own).
