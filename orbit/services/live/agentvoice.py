@@ -114,7 +114,10 @@ def check_context(text: str) -> None:
 def instruct_events(n: int, text: str) -> list[dict]:
     """session.instructions.append events replacing the session instructions mid-call (empty: none apply now)."""
     if not text.strip():
-        parts = ["The session instructions given earlier in this call no longer apply; follow only Orbit's rules."]
+        # (said only that, the voice kept the last session's accent and persona after a switch: 2026-12-05, A2's 宁德口音)
+        parts = ["The session instructions given earlier in this call no longer apply: drop everything they asked for "
+                 "now, including any accent, dialect, persona, character or way of addressing the user, and speak "
+                 "plainly in your normal voice and the user's language. Follow only Orbit's rules."]
     else:
         parts = chunks(text, CHUNK - tokens(REPLACE_HEAD) - 10)
         parts = [REPLACE_HEAD + "\n" + parts[0]] + [f"(Session instructions, continued {k + 2}/{len(parts)})\n" + x

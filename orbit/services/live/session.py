@@ -43,6 +43,7 @@ GRACE_S = 0.4  # after a delegation, late transcript fragments still join its re
 # latest).
 TURN_WAIT_S = 8.0
 HANG_UP_WAIT_S = 6.0  # the voice's goodbye, at most this long, before Orbit hangs up when the user asked
+SWITCH_HEARD_WAIT_S = 2.5  # a switch in the user's turn waits this long for the voice's delegation, then Orbit runs it
 SPEAKING_HOLD_S = 1.2  # "speaking" this long after the last fragment of the voice's speech
 SNAP_AFTER_SAY_S = 4.0  # a state snapshot waits this long after the voice was asked to speak
 MIRROR_BEAT_S = 5.0  # a call held for another machine's session tells it it runs at least this often (the mirror)
@@ -459,7 +460,7 @@ themselves: do not answer "你先挂" or wait for them. You cannot end it yourse
 after your goodbye.
 - Session instructions (given below or later in this call) say to.
 - The user wants to talk to another session, switch to it or transfer the call ("切到 X", "转接到 X", "switch to X"): \
-you cannot switch yourself; delegate their words. Orbit asks them to confirm and hears the answer itself: do not \
+you cannot switch yourself, but Orbit can: delegate their words (never tell the user it cannot be done). Orbit asks them to confirm and hears the answer itself: do not \
 delegate their yes or no, and never ask them to confirm or say it switched until Orbit tells you to; when Orbit \
 sent their words as a request instead, nothing switched.
 What Orbit can do with requests (answer questions about it yourself): they run one at a time in this session; to do \
@@ -1483,6 +1484,10 @@ class Call:
             self.bye_seq = max(f["seq"] for f in said)
             words = "".join(f["text"] for f in ordered(said))
             if not hangs_up(words):
+                sw = switch.switch_words(words)
+                if sw:  # ("切到 X" the voice did not hand over: Orbit switches from the user's own words)
+                    self._later(SWITCH_HEARD_WAIT_S, lambda t=time.time() - 10, sw=sw, w=words: self._switch_heard(t, sw, w))
+                    return
                 if HANG_HINT.search(switch.clean(words)):  # (a word of ending the call: the model judges the intent)
                     voice = "".join(f["text"] for f in ordered([f for f in self.frags if f["who"] == "voice"])[-12:])
                     threading.Thread(target=self._judge_bye, args=(words, voice), daemon=True).start()
@@ -1490,6 +1495,17 @@ class Call:
             self.hanging = True
         self.log("hang_up_heard", words=words)
         self._later(0, self._hang_up_after_bye)
+
+    def _switch_heard(self, said_at: float, sw: tuple, words: str) -> None:
+        """A switch in the user's turn that no delegation brought (the voice answered it itself, "I cannot switch"):
+        Orbit runs it as if delegated (asks, or switches at once). One asked or done since said_at (10 s before the
+        turn's end) was the delegation's: nothing more."""
+        with self.lock:
+            if self.closing or self.ended or getattr(self, "switch_asked_at", 0) >= said_at or self.pending_switch \
+                    or self.switch_done_at >= said_at:
+                return
+        self.log("switch_heard", words=words[-200:], mode=sw[0], said=sw[1])
+        self._switch_asked(None, {}, sw[0], sw[1], words)
 
     def _judge_bye(self, words: str, voice: str) -> None:
         t0 = time.time()
@@ -1896,6 +1912,7 @@ class Call:
             return False
         with self.lock:
             d.update(done=True, how="switch", text=said)
+            self.switch_asked_at = time.time()
         self.log("switch_asked", delegation=did, mode=mode, said=said,
                  found=[[round(sc, 2), c["sid"]] for sc, c in found[:3]])
         if not found:

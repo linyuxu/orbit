@@ -441,6 +441,21 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertTrue(res[0]["content"].startswith('This result is from "Alpha"'), res[0]["content"])
         self.assertEqual(self.desk.live.call.switches, 1)
 
+    def test_a_switch_the_voice_did_not_hand_over(self):
+        """"切到 zetarc9" that GPT Live answered itself ("我切不了", no delegation): Orbit reads the user's turn and
+        switches (a name meant beyond doubt: at once); the voice's next instructions drop the old session's persona."""
+        a, b, r = self.switch_call("Kappa", "zetarc9")  # (names of its own: the other switch tests' would be near)
+        self.fake.emit(t_in("切到 zetarc9", 500, 1300, "s1"), t_out("我没法自己切换。", 1500, 2200, "so1"))
+        asked = lambda: [e for e in self.commentary() if "confirm" in e["content"]]
+        wait(lambda: self.live_state()["sid"] == b["id"] or asked(), 12)
+        if asked():  # (other tests' sessions near the name: the voice asks once)
+            self.fake.emit(t_in("对", 6000, 6300, "s2"))
+        self.assertTrue(wait(lambda: self.live_state()["sid"] == b["id"], 12), self.live_state())
+        log = Path(self.state, "live", r["call"] + ".jsonl").read_text()
+        self.assertIn('"switch_heard"', log)
+        ins = [e["content"] for e in self.fake.got("session.instructions.append")]
+        self.assertTrue(any("accent" in x and "persona" in x for x in ins), ins)
+
     def test_switch_asked_no_and_unknown(self):
         a, b, r = self.switch_call("Beta", "trainer")
         self.new_session("trainer-v2")  # (a name near it: the voice asks)
