@@ -36,6 +36,21 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Assistant</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>assistant</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>助理</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>zhu li</string>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

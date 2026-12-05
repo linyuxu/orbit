@@ -18,6 +18,7 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
             call.endHere()
             return .result()
         }
+        call.activityFirst()  // (before any await)
         do {
             try await call.startHere()
         } catch let e as CallError where e.name == "NeedsForeground" {
@@ -33,9 +34,7 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
 struct OrbitShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: StartCallIntent(),
-                    phrases: ["\(.applicationName) call", "Start \(.applicationName) call", "Start an \(.applicationName) call",
-                              "Start a call with \(.applicationName)", "Call \(.applicationName)", "Talk to \(.applicationName)",
-                              "\(.applicationName) voice", "Open \(.applicationName) call"],
+                    phrases: ["Talk to \(.applicationName)", "Call \(.applicationName)"],  // ("Assistant", "助理": other names of the app, Info.plist)
                     shortTitle: "Orbit call", systemImageName: "waveform")
     }
 }

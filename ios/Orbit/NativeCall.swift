@@ -24,6 +24,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     /// The one call object: the page's (WebViewController sets `emit`) and the Action button's / Siri's (CallIntents).
     static let shared = NativeCall()
     var emit: ([String: Any]) -> Void = { _ in }
+    private var pending: [[String: Any]] = []  // (logs from before the page ran: a call the Action button started cold)
+    var pageReady = false {
+        didSet { if pageReady { let p = pending; pending = []; p.forEach { emit($0) } } }
+    }
     private let factory: RTCPeerConnectionFactory
     private let provider: CXProvider
     private let controller = CXCallController()
@@ -89,11 +93,20 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     // MARK: the lock screen (a Live Activity)
+    /// The intent's first step (iOS lets an AudioRecordingIntent start its Live Activity at the start of perform: later,
+    /// after an await, it was refused "Target is not foreground" and the fallback asked for the passcode).
+    func activityFirst() {
+        guard activity == nil, !live else { return }
+        let name = UserDefaults.standard.string(forKey: "orbit.lastName") ?? "Orbit"
+        activityStart(name)
+    }
+
     private func activityStart(_ name: String) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { log("live activities off (Settings → Orbit)"); return }
         do {
             activity = try Activity.request(attributes: CallAttributes(name: name, started: Date()),
                                             content: .init(state: activityState(), staleDate: nil), pushType: nil)
+            log("live activity on", ["app": UIApplication.shared.applicationState.rawValue])
         } catch { log("live activity refused", ["error": error.localizedDescription]) }
     }
 
@@ -119,7 +132,9 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     private func log(_ what: String, _ more: [String: Any] = [:]) {
-        emit(["t": "log", "what": what].merging(more) { a, _ in a })
+        var ev: [String: Any] = ["t": "log", "what": what].merging(more) { a, _ in a }
+        ev["at"] = Date().timeIntervalSince1970
+        if pageReady { emit(ev) } else { pending.append(ev); if pending.count > 50 { pending.removeFirst() } }
     }
 
     /// The audio session by hand (no CallKit): active from the first offer to the end.
@@ -132,7 +147,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.isAudioEnabled = true
         audioUp = true
         settleRoute()
-        log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
+        log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ","),
+                         "input": s.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ","),
+                         "inputAvailable": s.isInputAvailable, "app": UIApplication.shared.applicationState.rawValue,
+                         "mic": AVAudioApplication.shared.recordPermission.rawValue])
     }
 
     private func audioOff() {

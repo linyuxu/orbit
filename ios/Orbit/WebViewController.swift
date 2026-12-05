@@ -88,7 +88,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         case "mute": call.mute(m["on"] as? Bool ?? false)
         case "speaker": call.setSpeaker(m["on"] as? Bool ?? true)
         case "phase": call.setPhase(m["phase"] as? String ?? "")
-        case "ready": call.offerAdopt()
+        case "ready": call.pageReady = true; call.offerAdopt()
         case "close": call.closePeer()
         case "end": call.end()
         default: break
@@ -167,5 +167,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         present(a, animated: true)
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { call.pageReady = false; webView.reload() }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { call.pageReady = false }
 }

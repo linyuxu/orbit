@@ -405,7 +405,8 @@ window.__orbitNative = ev => {  // (the app → this page)
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
   else if (ev.t === "adopt") nativeAdopt(ev);
   else if (ev.t === "route") { APPCALL.route = ev.out || ""; if (typeof ev.speaker === "boolean") APPCALL.speaker = ev.speaker; VOICE_UI.render(); }
-  else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "" }).catch(() => {});  // (page.log: what the app's media did)
+  else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "",
+                                                    ...(ev.at ? { at: new Date(ev.at * 1000).toTimeString().slice(0, 8) } : {}) }).catch(() => {});  // (page.log: what the app's media did)
   else if (ev.t === "ended") {  // (hung up on the lock screen, or the far side closed: the app has told the server)
     if (APPCALL.mic) APPCALL.mic._live = false;
     if (voiceLive()) { setVoicePhase("ended"); endMedia(); VOICE_UI.render(); }

@@ -1,42 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "${applicationName} call": {
+    "Talk to ${applicationName}": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "${applicationName} 通话"
-          }
-        }
-      }
-    },
-    "Start ${applicationName} call": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开始 ${applicationName} 通话"
-          }
-        }
-      }
-    },
-    "Start an ${applicationName} call": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 ${applicationName} 通话"
-          }
-        }
-      }
-    },
-    "Start a call with ${applicationName}": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "和 ${applicationName} 通话"
+            "value": "跟${applicationName}说话"
           }
         }
       }
@@ -46,37 +16,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打给 ${applicationName}"
-          }
-        }
-      }
-    },
-    "Talk to ${applicationName}": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "和 ${applicationName} 说话"
-          }
-        }
-      }
-    },
-    "${applicationName} voice": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "${applicationName} 语音"
-          }
-        }
-      }
-    },
-    "Open ${applicationName} call": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 ${applicationName} 语音"
+            "value": "叫我${applicationName}"
           }
         }
       }

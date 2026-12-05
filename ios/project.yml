@@ -59,6 +59,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSSupportsLiveActivities: true
+        INAlternativeAppNames:  # (Siri: "Talk to Assistant", "跟助理说话" are the app's phrases with these names)
+          - INAlternativeAppName: Assistant
+            INAlternativeAppNamePronunciationHint: assistant
+          - INAlternativeAppName: 助理
+            INAlternativeAppNamePronunciationHint: zhu li
   OrbitWidgets:
     type: app-extension
     platform: iOS
