@@ -13,9 +13,10 @@ targets:
   Orbit:
     type: application
     platform: iOS
-    sources: [Orbit]
+    sources: [Orbit, Shared]
     dependencies:
       - package: WebRTC
+      - target: OrbitWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.orbit.ios.$(DEVELOPMENT_TEAM)
@@ -53,3 +54,26 @@ targets:
         NSLocalNetworkUsageDescription: Orbit connects to your Orbit server on this network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        NSSupportsLiveActivities: true
+  OrbitWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [OrbitWidgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.orbit.ios.$(DEVELOPMENT_TEAM).widgets
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: OrbitWidgets/Info.plist
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: OrbitWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Orbit
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

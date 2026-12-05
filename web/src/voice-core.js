@@ -52,6 +52,7 @@ document.addEventListener("pointerdown", () => { if (!AWAKE.lock && callAwake())
 function setVoicePhase(p) {
   const was = VOICE.phase;
   VOICE.phase = p;
+  if (p !== was && VOICE_WORD[p] && p !== "ended" && nativeCall()) nativeSay("phase", { phase: VOICE_WORD[p] });  // (the lock screen's)
   syncAwake();
   if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed) chime("end", VOICE.chime, { log: true });
   if (p === "ended" && was !== "ended" && typeof loadUsage === "function") setTimeout(loadUsage, 4000);  // (the status bar's OpenAI cost)

@@ -1,11 +1,13 @@
 # The Orbit app for iOS
 
-**The phone's page (`/m/`) in a native shell whose one native part is the voice call: native WebRTC in a CallKit
-call, like a phone call: it goes on with the screen locked or another app in front, the lock screen shows it with its
-End button, and the voice comes from the speaker (the call view's Speaker button picks the receiver).** In Safari or
-the home-screen app iOS stops a page's microphone in the background. iOS ends a phone call when the side button locks
-the phone with the sound at the ear: the first version, on the receiver, ended at every lock; on the speaker the side
-button only locks. `orbit.nocallkit` (UserDefaults) runs a call without CallKit.
+**The phone's page (`/m/`) in a native shell whose one native part is the voice call: native WebRTC with the app's
+audio session, so a call goes on with the screen locked or another app in front; on the lock screen and in the
+Dynamic Island a Live Activity shows it with End and Speaker buttons; the voice comes from the speaker unless the
+receiver is picked.** In Safari or the home-screen app iOS stops a page's microphone in the background.
+
+Not CallKit: iOS ends a CallKit call when the side button locks the phone, on the speaker as at the ear (page.log
+2026-12-04 23:58:29), and an app that refuses that end loses the microphone (23:55:42). `orbit.callkit`
+(UserDefaults) brings CallKit back.
 
 ## How it works
 
@@ -17,9 +19,10 @@ button only locks. `orbit.nocallkit` (UserDefaults) runs a call without CallKit.
    instead of `RTCPeerConnection` and `getUserMedia`. The steps are the same: the offer (the app's), `POST
    /api/live/start`, the answer and the call id (to the app), mute, the hang-up, a transfer (the peer connection is
    replaced; the CallKit call and the audio go on).
-3. `ios/Orbit/NativeCall.swift`: the media. The first offer starts an outgoing CallKit call, which activates the
-   audio session (`.playAndRecord`, `.voiceChat`); `RTCAudioSession` uses manual audio. The route: the speaker
-   (`overrideOutputAudioPort`, applied again while WebRTC's audio starts and reconfigures the session; not
+3. `ios/Orbit/NativeCall.swift`: the media. The first offer starts the Live Activity (`ios/Shared/CallActivity.swift`,
+   drawn by the `OrbitWidgets` extension; its End and Speaker buttons are LiveActivityIntents run in the app) and
+   activates the audio session (`.playAndRecord`, `.voiceChat`); the page sends the phase for it; `RTCAudioSession` uses manual audio. The route: the speaker
+   (`overrideOutputAudioPort`, put back in the first 6 s while WebRTC's audio unit starts, which puts the voice at the ear; not
    `.defaultToSpeaker`, which leaves iOS's own speaker button, the lock screen's, nothing to switch to), or the receiver (`localStorage orbit.callSpeaker` "0"); headphones and Bluetooth are left alone; iOS's own
    call screen's speaker button is followed. Its events go to page.log (`kind: "app call"`). Events to the page: `state` (the connection), `dc` (the data channel's
    captions), `muted` (from the lock screen), `ended`. Ended from the lock screen, or the data channel closed by the

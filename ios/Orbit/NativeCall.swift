@@ -1,3 +1,4 @@
+import ActivityKit
 import AVFoundation
 import CallKit
 import Foundation
@@ -12,10 +13,10 @@ struct CallError: LocalizedError {
 
 /// The voice call's media, the app's own: native WebRTC (the microphone, the voice, the data channel "oai-events")
 /// with the audio session active, so it goes on with the screen locked or another app in front (UIBackgroundModes
-/// audio), as a CallKit call: the lock screen shows it with its End button, like a phone call. The voice comes from the
-/// speaker unless the user picks the receiver (the page's Speaker button): iOS ends a phone call when the side button
-/// locks the phone with the sound at the ear, and the first version, on the receiver, did just that (2026-12-04); on
-/// the speaker the side button only locks. `orbit.nocallkit` (UserDefaults) runs it without CallKit. The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
+/// audio). Not a CallKit call: iOS ends a CallKit call when the side button locks the phone, at the ear and on the
+/// speaker alike (page.log 2026-12-04 23:58:29), and refusing that end takes the microphone away. The lock screen's
+/// control is a Live Activity instead (Shared/CallActivity.swift: End, Speaker, the time). The voice comes from the
+/// speaker unless the user picks the receiver. `orbit.callkit` (UserDefaults) makes it a CallKit call again. The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
 /// back); this does the media and tells the page what happens ({t: state | dc | muted | ended}). Ended from the lock
 /// screen or by the far side, it tells the server itself (POST /api/live/stop with the call), for the page may be
 /// suspended then.
@@ -36,7 +37,9 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var muted = false
     private var ending = false
     private var audioUp = false      // the audio session, by hand (no CallKit)
-    private let useCallKit = !UserDefaults.standard.bool(forKey: "orbit.nocallkit")
+    private let useCallKit = UserDefaults.standard.bool(forKey: "orbit.callkit")
+    private var activity: Activity<CallAttributes>?
+    private var phase = "Connecting…"
     private var speaker = true
     private var resignedAt = Date.distantPast   // (the app left the front: when, and whether it was in front till then)
     private var wasActive = false
@@ -61,6 +64,13 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(forName: .orbitCallEnd, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.pc != nil || self.audioUp else { self?.activityEnd(); return }
+            self.endedOutside(tellServer: true, why: "the lock screen's End")
+        }
+        nc.addObserver(forName: .orbitCallSpeaker, object: nil, queue: .main) { [weak self] n in
+            self?.setSpeaker(n.userInfo?["on"] as? Bool ?? true)
+        }
         nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.resignedAt = Date(); self?.wasActive = true
         }
@@ -77,6 +87,36 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         }
     }
 
+    // MARK: the lock screen (a Live Activity)
+    private func activityStart(_ name: String) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { log("live activities off (Settings → Orbit)"); return }
+        do {
+            activity = try Activity.request(attributes: CallAttributes(name: name, started: Date()),
+                                            content: .init(state: activityState(), staleDate: nil), pushType: nil)
+        } catch { log("live activity refused", ["error": error.localizedDescription]) }
+    }
+
+    private func activityState() -> CallAttributes.ContentState { .init(speaker: speaker, muted: muted, phase: phase) }
+
+    private func activityUpdate() {
+        guard let a = activity else { return }
+        let st = activityState()
+        Task { await a.update(.init(state: st, staleDate: nil)) }
+    }
+
+    private func activityEnd() {
+        guard let a = activity else { return }
+        activity = nil
+        Task { await a.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    /// The page's phase ("Listening", "Speaking", …) for the lock screen.
+    func setPhase(_ p: String) {
+        guard !p.isEmpty, p != phase else { return }
+        phase = p
+        activityUpdate()
+    }
+
     private func log(_ what: String, _ more: [String: Any] = [:]) {
         emit(["t": "log", "what": what].merging(more) { a, _ in a })
     }
@@ -90,8 +130,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.audioSessionDidActivate(s)
         rtcAudio.isAudioEnabled = true
         audioUp = true
-        settleBy = Date().addingTimeInterval(4)
-        applyRoute()
+        settleRoute()
         log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
 
@@ -128,6 +167,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
                 if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute(); return }
             } else if reason == .override || reason == .categoryChange {  // (iOS's speaker button, the lock screen's: that is the choice now)
                 if out == .builtInSpeaker { self.speaker = true } else if out == .builtInReceiver { self.speaker = false }
+                self.activityUpdate()
             }
             self.sayRoute()
         }
@@ -138,6 +178,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func offer(base: String, token: String, name: String, speaker: Bool, done: @escaping (Result<String, Error>) -> Void) {
         self.base = base; self.token = token; ending = false; self.speaker = speaker
         closePeer()
+        if activity == nil && !audioUp && uuid == nil { activityStart(name) }
         if useCallKit { if uuid == nil { startCallKit(name) } } else { audioOn() }
         let cfg = RTCConfiguration()
         cfg.sdpSemantics = .unifiedPlan
@@ -185,6 +226,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func mute(_ on: Bool) {
         muted = on
         track?.isEnabled = !on
+        activityUpdate()
         if let uuid, callKitUp { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { _ in } }
     }
 
@@ -221,9 +263,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     private func finished() {
-        uuid = nil; callKitUp = false; callId = ""; muted = false
+        uuid = nil; callKitUp = false; callId = ""; muted = false; phase = "Connecting…"
         rtcAudio.isAudioEnabled = false
         audioOff()
+        activityEnd()
     }
 
     private func stopOnServer() {
@@ -270,6 +313,23 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         try? rtcAudio.setCategory(.playAndRecord, mode: .voiceChat, options: c.categoryOptions)
     }
 
+    /// The route chosen, now and while WebRTC's audio unit starts (it puts the voice at the ear, voiceChat's default):
+    /// in the first 6 s a route off the choice is put back, and it is checked at 0.3, 1, 2, 4 s.
+    private func settleRoute() {
+        settleBy = Date().addingTimeInterval(6)
+        applyRoute()
+        for d in [0.3, 1.0, 2.0, 4.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard let self, self.pc != nil || self.audioUp, Date() < self.settleBy else { return }
+                let out = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
+                if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) {
+                    self.log("route put back", ["was": out?.rawValue ?? "", "at": d])
+                    self.applyRoute()
+                }
+            }
+        }
+    }
+
     /// The speaker or the receiver; headphones and Bluetooth stay as they are (an override would take the sound off them).
     private func applyRoute() {
         let s = AVAudioSession.sharedInstance()
@@ -301,6 +361,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         speaker = on
         configureAudio()
         applyRoute()
+        activityUpdate()
         log("speaker", ["on": on])
     }
 
@@ -327,6 +388,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         if muted != action.isMuted {
             muted = action.isMuted
             track?.isEnabled = !muted
+            activityUpdate()
             emit(["t": "muted", "on": muted])
         }
         action.fulfill()
@@ -335,15 +397,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         rtcAudio.audioSessionDidActivate(audioSession)
         rtcAudio.isAudioEnabled = true
-        settleBy = Date().addingTimeInterval(4)
-        applyRoute()
-        for d in [0.5, 1.5, 3.0] {  // (WebRTC's audio unit starts after this and may put the voice back at the ear)
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
-                guard let self, self.pc != nil, Date() < self.settleBy else { return }
-                let out = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
-                if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute() }
-            }
-        }
+        settleRoute()
         log("audio on", ["callkit": true, "route": audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
 

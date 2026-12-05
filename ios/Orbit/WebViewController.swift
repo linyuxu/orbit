@@ -83,6 +83,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             }
         case "mute": call.mute(m["on"] as? Bool ?? false)
         case "speaker": call.setSpeaker(m["on"] as? Bool ?? true)
+        case "phase": call.setPhase(m["phase"] as? String ?? "")
         case "close": call.closePeer()
         case "end": call.end()
         default: break

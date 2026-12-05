@@ -44,6 +44,8 @@
 	<string>Orbit hears you in a voice call with an agent and when you dictate.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Orbit attaches a photo you pick to a request.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
