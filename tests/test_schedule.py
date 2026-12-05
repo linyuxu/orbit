@@ -109,6 +109,35 @@ class ScheduleTest(test_skeleton.SkeletonTest):
         self.assertTrue(self.desk.get(sid).name.startswith("digest · "))
         self.wait_card(sid, 1, ("completed",))
 
+    def test_folder_run_with_its_settings_closes_when_done(self):
+        """A routine check each run in a new session with a cheap model, closed once it completed (no pile in the
+        Groups), still in the history and stats; the settings are checked when it is added, not at 7am."""
+        r = self.agent("schedule", "add", "daily 07:00", "check the mail", "--name", "mail", "--folder", self.work,
+                       "--model", "sonnet", "--mode", "bypassPermissions", "--effort", "low", "--close")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("new session in", r.stdout)
+        self.assertIn("(sonnet low bypassPermissions), closed when done", r.stdout)
+        x = self.sched().items[0]
+        self.sched().run(x["id"])
+        sid = self.sched().items[0]["last"]["sid"]
+        s = self.desk.get(sid)
+        self.assertEqual((s.model, s.mode, s.effort), ("sonnet", "bypassPermissions", "low"))
+        self.wait_card(sid, 1, ("completed",))
+        for _ in range(100):
+            if self.desk.get(sid).closed:
+                break
+            time.sleep(0.05)
+        self.assertTrue(self.desk.get(sid).closed)
+        self.assertNotIn(sid, [z["id"] for z in self.req("GET", "/api/sessions")[1]["sessions"]])
+        reqs = self.req("GET", "/api/requests?local=1")[1]["requests"]
+        self.assertIn(sid, [q["sid"] for q in reqs])  # (stats: closed ones too)
+        self.assertNotIn("waiting", self.sched().items[0])
+        bad = self.agent("schedule", "add", "daily 07:00", "x", "--folder", self.work, "--effort", "galactic")
+        self.assertIn("unknown effort", bad.stderr)
+        s2 = self.new_session("held")
+        bad = self.agent("schedule", "add", "daily 07:00", "x", "--session", s2["id"], "--close")
+        self.assertIn("for a folder's run", bad.stderr)
+
     def test_validation_and_update(self):
         s = self.new_session()
         self.assertEqual(self.req("POST", "/api/schedules", {"when": "daily 9", "text": "x", "sid": s["id"]})[0], 400)

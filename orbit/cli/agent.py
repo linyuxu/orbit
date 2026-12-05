@@ -40,6 +40,7 @@
                                       9:00, cron …): sent by the server, no agent wakes; a tap opens this session
     orbit-agent schedule [list]              the schedules
     orbit-agent schedule add WHEN TEXT [--name N] [--session S | --folder DIR | --fleet] [--max N] [--until HH:MM]
+        with --folder: [--harness H] [--model M] [--mode MODE] [--effort E] [--group G] [--close]
                                       send TEXT at WHEN (every 2h, daily 09:00, mon,wed 18:00, in 30m, cron 0 9 * * 1-5)
                                       to this session, another session, a new session in DIR each run, or a Fleet
                                       helper; at most N runs a day (default 24), none after HH:MM
@@ -584,7 +585,13 @@ def cmd_schedule(a: argparse.Namespace) -> None:
         else:
             print("\n".join(_when_line(x) for x in xs))
         return
-    guards = {k: v for k, v in (("max", a.max), ("until", a.until)) if v}
+    guards = {k: v for k, v in (("max", a.max), ("until", a.until), ("harness", a.harness), ("model", a.model),
+                                ("mode", a.mode), ("effort", a.effort), ("close", a.close)) if v}
+    if a.group:
+        g = find_group(call("GET", "/api/sessions").get("groups", []), a.group)
+        if not g:
+            sys.exit(f"orbit-agent: no group {a.group!r} (orbit-agent groups)")
+        guards["group"] = g["id"]
     if act == "add":
         if len(a.rest) < 2:
             sys.exit("orbit-agent: usage: orbit-agent schedule add WHEN TEXT (quote WHEN if it has spaces: \"daily 09:00\")")
@@ -994,6 +1001,14 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("--include-existing", action="store_true", help="watch: the first run's events wake it too")
     sc.add_argument("--max", type=int, default=0, help="agent runs a day at most (default 24)")
     sc.add_argument("--until", default="", help="no run after this time of day (HH:MM)")
+    sc.add_argument("--harness", default="", help="--folder: the run's agent (claude, codex, agy, opencode; default claude)")
+    sc.add_argument("--model", default="", help="--folder: the run's model (e.g. sonnet; default: the harness's)")
+    sc.add_argument("--mode", default="", choices=["", "default", "acceptEdits", "plan", "bypassPermissions"],
+                    help="--folder: the run's permission mode (unattended runs: bypassPermissions)")
+    sc.add_argument("--effort", default="", help="--folder: the run's effort (e.g. low)")
+    sc.add_argument("--group", default="", help="--folder: the group its sessions go in")
+    sc.add_argument("--close", action="store_true", help="--folder: close the run's session once its request completed "
+                    "(out of the Groups; still in the history and stats)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=cmd_schedule)
 

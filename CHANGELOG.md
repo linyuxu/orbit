@@ -4,6 +4,10 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- A schedule's folder runs take the session's settings and can close themselves: `orbit-agent schedule add WHEN TEXT
+  --folder DIR --model sonnet --effort low --mode bypassPermissions [--harness H] [--group G] --close` (a new session
+  each run, closed once its request completed: out of the Groups, in the history and stats; a failed run stays open).
+  The status bar's Codex usage is the account's (`codex app-server`), not this machine's last turn.
 - **Dictation** (`services/dictate.py`, `web/src/dictate.js`): the 🎤 of every input that sends to an agent (the main
   one, Ask boxes, follow-ups), on the Mac and the phone, or its key held in the editor in front (right ⌥ alone by default; ⌥Space, ⌃⌥⇧ … in Settings). `POST /api/dictate`
   transcribes the recording with OpenAI gpt-transcribe and the session's terms as keywords, then gpt-6-luna applies

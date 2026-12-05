@@ -50,6 +50,9 @@ you scheduled; do not ask them to remind you, and do not sleep or poll in a turn
   (what you did, what the next run should know). You will not remember the last run otherwise.
 - **Guards**: `--max N` runs a day (default 24), `--until 18:00` (none later that day). Targets: this session (the
   default), `--session S`, `--folder DIR` (a new session each run), or `--fleet` (an idle helper).
+- **Routine runs in a folder**: `--folder DIR --model sonnet --effort low --mode bypassPermissions --close`: each
+  run is a fresh session (no context growing run after run; the journal carries what matters), on a cheap model, closed
+  once its request completed (out of the Groups, still in the history and stats; a failed run stays open).
 
 ## Writing a request to another agent
 

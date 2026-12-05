@@ -22,6 +22,11 @@ stopped, or its answer's first line has fail_if: "…未完成" and why) that op
 this machine's).
 `expires` (a time): no run after it (the schedule turns off).
 
+A folder's run (`cwd`) starts its session with the schedule's `harness`, `model`, `mode` and `effort` (each empty: the
+harness's default; a cheap model for a routine check). `close`: once its request has completed, the run's session is
+closed (out of the Groups, still in the history and in stats); a run that failed or was stopped stays open to be seen.
+Followed as done_notify is (after a restart too).
+
 A watch schedule (`check`) runs a shell command on its interval with no agent and no cost; the command prints one
 event per line (JSON with an "id", or plain text); only events not seen before wake the agent, with the task and the
 new events. The first run only learns what is there (unless include_existing).
@@ -57,7 +62,7 @@ WATCH_MIN = 10  # seconds between a watch's checks, at least
 CHECK_TIMEOUT = 120
 EVENTS_SENT = 50  # new events a wake-up lists at most
 ARCHIVED_KEPT = 100  # removed jobs kept (with their journals) for the Archived section
-FOLLOW_MAX = 6 * 3600  # a run followed for its end (done_notify) this long at most
+FOLLOW_MAX = 6 * 3600  # a run followed for its end (done_notify, close) this long at most
 
 
 # ------------------------------------------------------------------ when
@@ -375,7 +380,9 @@ class Scheduler:
             return "Fleet" + (f" in {os.path.basename(it['cwd'].rstrip('/'))}" if it.get("cwd") else "")
         if it.get("sid"):
             return self._session_name(it["sid"]) or "(session gone)"
-        return "new session in " + os.path.basename(it.get("cwd", "").rstrip("/"))
+        how = " ".join(x for x in (it.get("harness"), it.get("model"), it.get("effort"), it.get("mode")) if x)
+        return ("new session in " + os.path.basename(it.get("cwd", "").rstrip("/")) + (f" ({how})" if how else "")
+                + (", closed when done" if it.get("close") else ""))
 
     def journal(self, it: dict) -> Path:
         return self.path.parent / "jobs" / f"{it['id']}.md"
@@ -460,9 +467,31 @@ class Scheduler:
             out["expires"] = _when_abs(b.get("expires")) if b.get("expires") else None
         if "group" in b:
             out["group"] = str(b.get("group") or "")
+        out.update(self._run_settings(b, it, out))
         if "enabled" in b:
             out["enabled"] = bool(b["enabled"])
         return out
+
+    def _run_settings(self, b: dict, it: dict | None, out: dict) -> dict:
+        """harness / model / mode / effort / close: how a folder's run starts its session (checked here, not at 7am)."""
+        from orbit.desk import DRIVERS, MODES
+        keys = ("harness", "model", "mode", "effort", "close")
+        if not any(k in b for k in keys):
+            return {}
+        cur = {k: (it or {}).get(k, "" if k != "close" else False) for k in keys}
+        new = {**cur, **{k: (bool(b[k]) if k == "close" else str(b[k] or "").strip()) for k in keys if k in b}}
+        to_folder = not out.get("fleet", (it or {}).get("fleet")) and not out.get("sid", (it or {}).get("sid")) \
+            and not out.get("notify", (it or {}).get("notify"))
+        if not to_folder and (new["harness"] or new["model"] or new["mode"] or new["effort"] or new["close"]):
+            raise ValueError("harness, model, mode, effort and close are for a folder's run (--folder): a new session each run")
+        h = new["harness"] or "claude"
+        if h not in DRIVERS:
+            raise ValueError(f"unknown harness: {h}")
+        if new["mode"] and (new["mode"] not in MODES or new["mode"] not in DRIVERS[h].modes):
+            raise ValueError(f"{DRIVERS[h].label} has no {new['mode']} mode (it has {', '.join(DRIVERS[h].modes)})")
+        if new["effort"] and new["effort"] not in DRIVERS[h].efforts:
+            raise ValueError(f"unknown effort for {h}: {new['effort']} (it has {', '.join(DRIVERS[h].efforts)})")
+        return {k: new[k] for k in keys if k in b}
 
     def create(self, b: dict) -> dict:
         fields = self._check(b)
@@ -627,9 +656,16 @@ class Scheduler:
         first = next((ln.strip() for ln in (card or {}).get("answer", "").splitlines() if ln.strip()), "")
         if ok and marker and marker in first:  # (the agent says it could not do it: its first line)
             ok, reason = False, first[:200]
-        self._done_push(it, w["key"], ok, reason)
+        if it.get("done_notify"):
+            self._done_push(it, w["key"], ok, reason)
+        if w.get("close") and ok:  # (done: out of the Groups; still in the history and stats)
+            try:
+                self.desk.close(sid)
+            except KeyError:
+                pass
         with self.lock:
-            it.pop("waiting", None)
+            if (it.get("waiting") or {}).get("cid") == cid and it["waiting"].get("sid") == sid:  # (not a later run's)
+                it.pop("waiting", None)
             it.setdefault("last", {})["done"] = {"at": time.time(), "ok": ok, **({"why": reason} if reason else {})}
         self._changed()
 
@@ -726,12 +762,16 @@ class Scheduler:
                     card = self.desk.send(sid, text)
                 else:
                     stamp = datetime.fromtimestamp(now).strftime("%m-%d %H:%M")
-                    sid = self.desk.create(cwd=it["cwd"], name=f'{it["name"]} · {stamp}', group=it.get("group", ""))["id"]
+                    sid = self.desk.create(cwd=it["cwd"], name=f'{it["name"]} · {stamp}', group=it.get("group", ""),
+                                           harness=it.get("harness") or "claude", model=it.get("model") or "",
+                                           mode=it.get("mode") or "default", effort=it.get("effort") or "")["id"]
                     card = self.desk.send(sid, text)
                 last.update(sid=sid, cid=card["id"])
-                if it.get("done_notify"):
+                close = bool(it.get("close")) and not it.get("sid") and not it.get("fleet")
+                if it.get("done_notify") or close:
                     with self.lock:
-                        it["waiting"] = {"sid": sid, "cid": card["id"], "key": self._run_key(it, manual, now), "since": now}
+                        it["waiting"] = {"sid": sid, "cid": card["id"], "key": self._run_key(it, manual, now), "since": now,
+                                         **({"close": True} if close else {})}
                 with self.lock:
                     self._today_runs(it, now)
                     it["today"] = it.get("today", 0) + 1
