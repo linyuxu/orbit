@@ -2930,6 +2930,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"switchTo({json.dumps(a)}); 0"); page.wait_for_timeout(300)
             self.assertTrue(page.evaluate("$('#callst').hidden"), name)
             page.evaluate("voiceEvent({ t: 'live', kind: 'state', call: 'c-away', state: { phase: 'ended' } }); 0")
+            # Settings → Voice → Open the session it switches to: a switch over there brings it to the front here
+            page.evaluate(f"""() => {{ S.settings.live_switch_focus = true;
+              voiceEvent({{ t: 'live', kind: 'state', call: 'c-f', state: {{ sid: {json.dumps(a)}, phase: 'listening' }} }});
+              voiceEvent({{ t: 'live', kind: 'state', call: 'c-f', state: {{ sid: {json.dumps(b)}, phase: 'listening' }} }}); }}""")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("S.current"), b, name)
+            page.evaluate(f"voiceEvent({{ t: 'live', kind: 'state', call: 'c-f', state: {{ phase: 'ended', transfer: {{ sid: {json.dumps(a)} }} }} }}); 0")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("S.current"), a, name)  # (transferred: there too)
+            page.evaluate("S.settings.live_switch_focus = false; 0")
         for sid in (a, b):
             self.req("POST", f"/api/sessions/{sid}/close")
 

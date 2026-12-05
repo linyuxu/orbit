@@ -444,6 +444,8 @@ async function settingsVoice(pane, keys) {
               { value: "detailed", label: "Detailed", title: "A few sentences with the key details" }] }));
   toggleSwitch(setRow(pane, "Say when a task starts", "A short “on it” when it hands your request to the agent. Off: quiet until there is something to say."), {
     on: !!st().live_ack, label: "Say when a task starts", onChange: on => put("live_ack", on) });
+  toggleSwitch(setRow(pane, "Open the session it switches to", "When the call switches or transfers to another session (“切到 X”), that session comes to the front, here and on the phone. Off: the call goes on with it; the screen stays where it is."), {
+    on: !!st().live_switch_focus, label: "Open the session it switches to", onChange: on => put("live_switch_focus", on) });
   chimeChooser(setRow(pane, "Sound", "A soft sound when the call is connected and listening (speak then), and again when it ends. Click one to hear it.", { stack: true }), st);
   setHeading(pane, "Dictation");
   keys.push(segmented(setRow(pane, "Clean-up", "Dictating (an input's microphone, or its key below): what goes in the input. Your corrections (“Wednesday, no, Thursday”) are applied and fillers dropped; ⌘Z after gives back the words as said. Transcribed by OpenAI gpt-transcribe ($0.0045 a minute) with your session's terms, cleaned up by gpt-6-luna."), {

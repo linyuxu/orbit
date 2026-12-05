@@ -95,9 +95,18 @@ function voiceEvent(m) {
   } else if (m.kind === "error") VOICE_UI.toast("Voice: " + m.message);
   else if (m.kind === "state") voiceState(m.state || {});
 }
+/* Settings → Voice → Open the session it switches to: a switch or a transfer brings that session to the front. */
+function voiceFollow(sid) {
+  if (!sid || typeof S === "undefined" || !S.settings || !S.settings.live_switch_focus || !S.sessions.has(sid)) return;
+  if (typeof switchTo === "function") switchTo(sid);  // (the desktop)
+  else if (typeof openSession === "function" && S.current !== sid) openSession(sid);  // (the phone)
+}
 /* A call this page does not hold (the phone's, another window's): only one at a time, so this page's voice buttons
    wait, and ⌘⇧V (or the pill) hangs it up. */
 function voiceAwayState(call, st) {
+  const was = VOICE.away;
+  if (st.phase === "ended" && st.transfer && st.transfer.sid) voiceFollow(st.transfer.sid);  // (transferred over there)
+  else if (was && was.call === call && st.sid && was.sid !== st.sid && st.phase !== "ended") voiceFollow(st.sid);  // (switched)
   if (st.phase === "ended" || !st.phase) { if (VOICE.away && VOICE.away.call === call) VOICE.away = null; }
   else VOICE.away = { call, sid: st.sid, phase: st.phase };
   VOICE_UI.render();
@@ -110,6 +119,7 @@ function voiceState(st) {
     VOICE.sid = st.sid;
     const s = typeof S !== "undefined" && S.sessions && S.sessions.get(st.sid);
     VOICE_UI.toast(`Voice: now with ${s ? s.name : "another session"}`);
+    voiceFollow(st.sid);
   }
   // A transfer: the call ended to go on in a new one with that session; this page held it, so it starts the next at
   // once, keeping its microphone and audio (no new tap).
@@ -524,6 +534,7 @@ async function transferCall(tr) {
   try { if (VOICE.pc) VOICE.pc.close(); } catch {}
   VOICE.dc = VOICE.pc = null; VOICE.call = null; voiceAudio.srcObject = null;
   VOICE_UI.toast(`Voice: transferring to ${tr.name || "another session"}…`);
+  voiceFollow(tr.sid);
   try { await startCall(tr.sid, { reuse: true, carry: tr.carry }); } finally { VOICE.transferring = false; }
   if (!VOICE.call) { endMedia(); setVoicePhase("ended"); VOICE_UI.render(); }  // (the new call did not start)
 }

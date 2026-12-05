@@ -45,7 +45,8 @@ DEFAULTS: dict[str, Any] = {
     "live_idle_s": 30,       # standby after this many seconds without speech either way; 0: never (always active)
     "live_wake": 0.5,        # how clear speech must be to wake it from standby (vad_threshold)
     "live_turn_pause": 1.5,  # seconds without words that end what the user says: a request waits for it (GPT Live hands over sooner)
-    "live_ack": True,        # say a short "on it" when a task starts (off: silent until there is something to say)
+    "live_ack": True,
+    "live_switch_focus": False,  # a switch or transfer ("切到 X") brings X's conversation to the front on every screen        # say a short "on it" when a task starts (off: silent until there is something to say)
     "live_chime": True,      # the page's sounds: a rising ding when the call is connected (speak now), a falling one at its end
     "live_chime_sound": "single",  # which (the page makes them: web/src/voice-core.js CHIMES)
     "live_detail": "brief",  # results: brief (one to three sentences) | detailed (the key details too)
