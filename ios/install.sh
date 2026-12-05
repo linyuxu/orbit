@@ -48,7 +48,10 @@ trap 'rc=$?; if [ $rc -ne 0 ] && [ "$MODE" = "--refresh" ] && [ "$age" -ge $((6 
   orbit-agent notify --key "ios-resign-$(date +%F)" "Orbit app: not re-signed" \
     "It stops opening within a day. Have the iPhone unlocked on the Mac'"'"'s Wi-Fi, or run ios/install.sh." || true; fi' EXIT
 
-TEAM="${ORBIT_IOS_TEAM:-}"
+TEAM="${ORBIT_IOS_TEAM:-$(cat "$HOME/.orbit/ios-team" 2>/dev/null || true)}"
+if [ -z "$TEAM" ] && [ -f Orbit.xcodeproj/project.pbxproj ]; then  # (picked once in Xcode: Signing & Capabilities → Team)
+  TEAM=$(sed -n 's/.*DEVELOPMENT_TEAM = \([A-Z0-9]\{10\}\);.*/\1/p' Orbit.xcodeproj/project.pbxproj | head -1 || true)
+fi
 if [ -z "$TEAM" ]; then  # the team of this Mac's Apple Development certificate (Xcode makes it with the account)
   TEAM=$(security find-certificate -a -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null \
          | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -1 || true)
@@ -56,7 +59,8 @@ fi
 if [ -z "$TEAM" ]; then
   TEAM=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null | sed -n 's/.*teamID = \([A-Z0-9]\{10\}\);.*/\1/p' | head -1 || true)
 fi
-[ -n "$TEAM" ] || { say "no Apple team: Xcode → Settings → Accounts, add your Apple ID (or ORBIT_IOS_TEAM=…)"; exit 1; }
+[ -n "$TEAM" ] || { say "no Apple team: Xcode → Settings → Accounts, add your Apple ID; then open ios/Orbit.xcodeproj, target Orbit → Signing & Capabilities → Team: your Personal Team (or ORBIT_IOS_TEAM=…)"; exit 1; }
+mkdir -p "$HOME/.orbit" && echo "$TEAM" > "$HOME/.orbit/ios-team"
 
 J=$(mktemp)
 xcrun devicectl list devices --json-output "$J" >/dev/null 2>&1 || true
