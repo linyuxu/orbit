@@ -58,6 +58,7 @@ def text_pdf(path, pages):
 
 @unittest.skipIf(sync_playwright is None, "Playwright is not installed (uv run --with playwright …)")
 class UiSmokeTest(test_skeleton.SkeletonTest):
+    maxDiff = None
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -2833,6 +2834,60 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             chimes = [x for x in logs if x.get("kind") == "chime"]
             self.assertEqual([(x["what"], x["how"]) for x in chimes], [("start", "audio")], name)
             page.unroute("**/api/log")
+
+    def test_a_call_in_the_ios_app_is_the_apps(self):
+        """In the Orbit app for iOS (window.OrbitNative.call) the call's media is the app's (native WebRTC under CallKit,
+        so it goes on in the background): the page asks the app for the offer, posts it to /api/live/start, hands the
+        answer and the call back; mute and the hang-up go to the app; the app's events (connected, the data channel,
+        an end on the lock screen) reach the call. No getUserMedia, no RTCPeerConnection."""
+        sid = self.new_session("native call")["id"]
+        for name, page in self.each():
+            self.open(page)
+            started, stopped = [], []
+            page.route("**/api/live/start", lambda route, req: (started.append(json.loads(req.post_data)), route.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"call": "call-n1", "sdp": "v=0 answer", "chime": False}))))
+            page.route("**/api/live/stop", lambda route, req: (stopped.append(json.loads(req.post_data)), route.fulfill(status=200, body="{}")))
+            page.evaluate("""() => { window.__msgs = [];
+              window.OrbitNative = { call: true, version: 1, app: 'ios' };
+              window.webkit = { messageHandlers: { orbit: { postMessage(m) { __msgs.push(m);
+                if (m.op === 'offer') setTimeout(() => __orbitNative({ t: 'reply', id: m.id, ok: true, sdp: 'v=0 offer' }), 10);
+                if (m.op === 'answer') setTimeout(() => __orbitNative({ t: 'reply', id: m.id, ok: true }), 10); } } } };
+              Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: async () => { throw new Error('page mic'); } });
+              window.RTCPeerConnection = function () { throw new Error('page WebRTC'); }; }""")
+            page.evaluate(f"startCall({json.dumps(sid)}); 0")
+            page.wait_for_function("VOICE.call === 'call-n1' && !VOICE.starting", timeout=5000)
+            ops = page.evaluate("__msgs.map(m => m.op)")
+            self.assertEqual(ops, ["offer", "answer"], name)
+            off, ans = page.evaluate("[__msgs[0], __msgs[1]]")
+            self.assertEqual((off["base"], off["name"]), (page.evaluate("location.origin"), "native call"), name)
+            self.assertEqual((ans["sdp"], ans["call"]), ("v=0 answer", "call-n1"), name)
+            self.assertEqual((started[-1]["sid"], started[-1]["sdp"]), (sid, "v=0 offer"), name)
+            page.evaluate("""__orbitNative({ t: 'state', state: 'connected' });
+              __orbitNative({ t: 'dc', data: JSON.stringify({ type: 'session.output_transcript.delta', event_id: 'e1', delta: 'Hello there', start_ms: 1 }) }); 0""")
+            self.assertEqual(page.evaluate("VOICE.pc.connectionState"), "connected", name)
+            self.assertIn("Hello there", page.evaluate("JSON.stringify([...VOICE.caps.values()])"), name)
+            page.evaluate("voiceMute(true); 0")
+            self.assertEqual(page.evaluate("__msgs.at(-1)"), {"op": "mute", "on": True}, name)
+            page.evaluate("__orbitNative({ t: 'muted', on: false }); 0")  # (unmuted on the lock screen)
+            self.assertFalse(page.evaluate("VOICE.muted"), name)
+            page.evaluate("hangUp(); 0")
+            page.wait_for_function("VOICE.phase === 'ended' || VOICE.phase === 'idle'", timeout=3000)
+            page.wait_for_timeout(200)
+            self.assertIn({"op": "end"}, page.evaluate("__msgs"), name)
+            self.assertEqual(stopped[-1], {"call": "call-n1"}, name)
+            # ended on the lock screen: the app told the server; the page ends without telling it again
+            page.wait_for_function("VOICE.phase === 'idle'", timeout=4000)
+            page.evaluate(f"startCall({json.dumps(sid)}); 0")
+            page.wait_for_function("VOICE.call === 'call-n1' && !VOICE.starting", timeout=5000)
+            n_stop, n_msgs = len(stopped), page.evaluate("__msgs.length")
+            page.evaluate("__orbitNative({ t: 'ended' }); 0")
+            self.assertEqual(page.evaluate("VOICE.phase"), "ended", name)
+            page.wait_for_timeout(200)
+            self.assertEqual(len(stopped), n_stop, name)
+            self.assertNotIn({"op": "end"}, page.evaluate(f"__msgs.slice({n_msgs})"), name)
+            page.unroute("**/api/live/start"); page.unroute("**/api/live/stop")
+            page.evaluate("delete window.OrbitNative; delete window.webkit; 0")
+        self.req("POST", f"/api/sessions/{sid}/close")  # (its row would push a later test's drag rows down the Groups panel)
 
     def close_file_tabs(self, prefix: str):
         """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put

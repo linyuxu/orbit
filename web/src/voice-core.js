@@ -368,6 +368,66 @@ function chimeIfReady() {
   VOICE.chimed = true;
   chime("start", VOICE.chime, { log: true });
 }
+/* ===================================================================== the iPhone app's own call
+   In the Orbit app for iOS (ios/: this page in a WKWebView, window.OrbitNative.call) the call's audio is the app's:
+   native WebRTC, held by CallKit, so it goes on with the screen locked or another app in front, which a page's
+   WebRTC does not (iOS stops its microphone and suspends it). The call's steps stay here (the offer, POST
+   /api/live/start, the answer, mute, the hang-up, a transfer); NativePC and nativeMic stand in for RTCPeerConnection
+   and the microphone's stream, and the app does the media. The app hangs up by itself when the call is ended from
+   the lock screen (POST /api/live/stop with the call it was given) or the far side closes; this page hears it
+   ({t:"ended"}) when it runs again. */
+const APPCALL = { seq: 0, waits: new Map(), pc: null, mic: null };
+const nativeCall = () => !!(window.OrbitNative && window.OrbitNative.call && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbit);
+function nativeReq(op, args = {}) {
+  const id = ++APPCALL.seq;
+  return new Promise((res, rej) => {
+    APPCALL.waits.set(id, { res, rej });
+    window.webkit.messageHandlers.orbit.postMessage({ op, id, ...args });
+  });
+}
+const nativeSay = (op, args = {}) => { try { window.webkit.messageHandlers.orbit.postMessage({ op, ...args }); } catch {} };
+window.__orbitNative = ev => {  // (the app → this page)
+  if (ev.t === "reply") {
+    const w = APPCALL.waits.get(ev.id);
+    if (!w) return;
+    APPCALL.waits.delete(ev.id);
+    if (ev.ok) w.res(ev); else w.rej(Object.assign(new Error(ev.error || "the app could not do it"), { name: ev.name || "NativeError" }));
+  } else if (ev.t === "state" && APPCALL.pc) APPCALL.pc._state(ev.state);
+  else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
+  else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
+  else if (ev.t === "ended") {  // (hung up on the lock screen, or the far side closed: the app has told the server)
+    if (APPCALL.mic) APPCALL.mic._live = false;
+    if (voiceLive()) { setVoicePhase("ended"); endMedia(); VOICE_UI.render(); }
+  }
+};
+class NativePC extends EventTarget {
+  constructor(sid) {
+    super();
+    this.connectionState = "new"; this.iceGatheringState = "complete"; this.localDescription = null; this.sid = sid;
+    this.channel = Object.assign(new EventTarget(), { close() {} });
+    APPCALL.pc = this;
+  }
+  addTrack() {}
+  getSenders() { return []; }  // (the microphone is the app's: nothing to replace)
+  createDataChannel() { return this.channel; }
+  async createOffer() {
+    const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
+    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit" });
+    return { type: "offer", sdp: r.sdp };
+  }
+  async setLocalDescription(d) { this.localDescription = d; }
+  async setRemoteDescription(d) { await nativeReq("answer", { sdp: d.sdp, call: VOICE.call || "" }); }
+  close() { if (APPCALL.pc === this) { APPCALL.pc = null; nativeSay("close"); } }
+  _state(s) { this.connectionState = s; this.dispatchEvent(new Event("connectionstatechange")); }
+  _dc(data) { this.channel.dispatchEvent(new MessageEvent("message", { data })); }
+}
+function nativeMic() {  // (the stream startCall, mute, hang-up and a transfer use: its track's enabled and stop go to the app)
+  const t = { kind: "audio", get readyState() { return m._live ? "live" : "ended"; },
+              get enabled() { return !m._muted; }, set enabled(v) { m._muted = !v; if (m._live) nativeSay("mute", { on: !v }); },
+              stop() { if (m._live) { m._live = false; nativeSay("end"); } }, addEventListener() {} };
+  const m = { _live: true, _muted: false, getAudioTracks: () => [t], getTracks: () => [t] };
+  return (APPCALL.mic = m);
+}
 /* Start a call with session sid. Call it from the tap or click itself: what must happen inside the user's gesture
    (Safari: the AudioContext, and the microphone's request) happens before the first await. */
 async function startCall(sid, opts = {}) {
@@ -375,10 +435,11 @@ async function startCall(sid, opts = {}) {
   // (a transfer goes on with the microphone, AudioContext and audio element the tap gave: iOS asks a tap for those)
   const reuse = !!(opts.reuse && VOICE.mic && VOICE.mic.getAudioTracks().some(t => t.readyState === "live"));
   if (!reuse && voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
+  const native = nativeCall();
+  if (!native && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection)) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
   VOICE.starting = true; VOICE.sid = sid; VOICE.call = null; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = false;
   VOICE.chimed = false; VOICE.chime = undefined;  // (the call's answer says which sound, or false)
-  if (!reuse) {
+  if (!reuse && !native) {
     holdScreen(true);  // (in the tap: the screen stays on from here to the hang-up)
     chimeReady();
     try { METER.ctx = new AudioContext(); if (METER.ctx.state === "suspended") METER.ctx.resume().catch(() => {}); } catch { METER.ctx = null; }  // (made in the click: Safari lets it play)
@@ -387,12 +448,13 @@ async function startCall(sid, opts = {}) {
   setVoicePhase("connecting");
   let pc = null;
   try {
-    if (!reuse) {
+    if (!reuse && native) VOICE.mic = nativeMic();
+    else if (!reuse) {
       VOICE.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       meterTap(VOICE.mic);
     } else for (const t of VOICE.mic.getAudioTracks()) t.enabled = true;
     VOICE_UI.render();
-    pc = VOICE.pc = new RTCPeerConnection();
+    pc = VOICE.pc = native ? new NativePC(sid) : new RTCPeerConnection();
     pc.addEventListener("track", e => {
       voiceAudio.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
       meterTap(voiceAudio.srcObject);

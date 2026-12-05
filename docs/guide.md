@@ -162,6 +162,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   (`/m/`, over HTTPS for the microphone) the same blue bars sit beside Send: in a call the gyroscope takes the input's
   place with Type · End · Mute and the captions run in the conversation; elsewhere a bar says "in a call with X" (a
   tap goes back, its red button hangs up). The key and the voice's settings stay on the Mac.
+  In Safari or the home-screen app a call stops when the phone locks or another app comes in front (iOS stops a
+  page's microphone); the **Orbit app for iOS** (`ios/`) keeps it going: see `builddoc/features/ios-app.md`.
   Settings → Voice also picks the voice (38, with their languages and accents), the language it speaks, brief or
   detailed results, a spoken "on it" when a task starts, when it rests (standby after 10–60 s, or never) and how
   clear speech must be to wake it, whether it starts with the session's recent work, the model, and your own

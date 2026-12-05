@@ -10,6 +10,7 @@ const PUSH = { st: null, sub: null, busy: false, err: "" };
 const pushIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const pushStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 function pushBlocker() {  // why this page cannot subscribe here, or ""
+  if (window.OrbitNative) return "The Orbit app gets no notifications (signed without a paid Apple account: no Apple push). They come to Orbit on the Home Screen: open it from Safari once, Share → Add to Home Screen, and turn them on there.";
   if (!window.isSecureContext) return "Notifications need this server's HTTPS address: open Orbit from it (Settings → Phone on the Mac), then add it to the Home Screen.";
   if (pushIos() && !pushStandalone()) return "On iPhone, notifications come to Orbit on the Home Screen: Share → Add to Home Screen, open Orbit from there, and turn them on here.";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "This browser has no Web Push.";

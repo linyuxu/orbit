@@ -4,6 +4,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- **The Orbit app for iOS** (`ios/`, `builddoc/features/ios-app.md`): the phone's page in a WKWebView, the voice
+  call's audio native (WebRTC under CallKit), so a call goes on with the phone locked or another app in front.
+  Free Apple ID signing (7 days): `ios/install.sh` builds, signs and installs; `--daily` re-signs on its own.
 - A schedule's folder runs take the session's settings and can close themselves: `orbit-agent schedule add WHEN TEXT
   --folder DIR --model sonnet --effort low --mode bypassPermissions [--harness H] [--group G] --close` (a new session
   each run, closed once its request completed: out of the Groups, in the history and stats; a failed run stays open).
