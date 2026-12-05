@@ -252,6 +252,32 @@ class RemoteTest(test_skeleton.SkeletonTest):
         self.assertTrue(wait_for(lambda: not any(m["name"] == "box" for m in self.req("GET", "/api/sessions")[1]["machines"])))
         self.assertTrue(wait_for(lambda: not any(g["id"].startswith("box~") for g in self.req("GET", "/api/sessions")[1]["groups"])))  # its groups gone
 
+    def test_a_machine_back_online_is_said(self):
+        """Unreachable, then back: each time the pages get the machine list (it stayed "offline" until a reload while
+        its sessions answered, 12-05)."""
+        from orbit.machines.federation import wait_for
+        url = f"http://127.0.0.1:{self.rport}/?token={self.token}"
+        self.assertEqual(self.req("POST", "/api/remotes", {"name": "flaky", "url": url})[0], 200)
+        fed = self.desk.federation
+        self.assertTrue(wait_for(lambda: fed.errors.get("flaky") == ""))
+        events = self.desk.subscribe()
+        try:
+            def said(ok):
+                while True:
+                    try:
+                        ev = json.loads(events.get(timeout=0.2))
+                    except Exception:
+                        return False
+                    if ev.get("t") == "machines" and any(m["name"] == "flaky" and m["ok"] is ok for m in ev["machines"]):
+                        return True
+            fed._offline("flaky", "timed out")
+            self.assertTrue(wait_for(lambda: said(False), 5))
+            fed._online("flaky")
+            self.assertTrue(wait_for(lambda: said(True), 5))
+        finally:
+            self.desk.unsubscribe(events)
+            self.req("POST", "/api/remotes/flaky/delete", {})
+
     def test_a_machine_named_anyhow_and_turned_off(self):
         """A machine's name is anything (case, spaces, any script): what the page shows; its key (ids, paths, NAME/…)
         is made from it. Off keeps it (its address, its token) without reaching it: its sessions and groups go, and

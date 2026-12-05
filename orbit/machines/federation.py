@@ -161,7 +161,7 @@ class Federation:
                 d = remote.call(info, "GET", "/api/sessions?local=1", timeout=8)
                 self._set_groups(name, d.get("groups", []))
                 self._replace(name, d.get("sessions", []))
-                self.errors[name] = ""
+                self._online(name)
                 backoff = 2.0
                 self._follow(name, info)  # returns when the stream ends
             except (remote.RemoteError, OSError, ValueError) as e:
@@ -348,17 +348,21 @@ class Federation:
         for s in shown.values():
             self.desk.broadcast({"t": "session", "session": s})
 
+    def _online(self, name: str) -> None:
+        """It answers again: the pages' machine list says so (it said "offline" until a reload: 12-05, Betsy)."""
+        was, self.errors[name] = self.errors.get(name), ""
+        if was:
+            self.desk.broadcast({"t": "machines", "machines": self.machines()})
+
     def _offline(self, name: str, why: str) -> None:
         self.errors[name] = why
         with self.lock:
             ss = list(self.sessions.setdefault(name, {}).values())
             for s in ss:
                 s.update(state="offline", error=f"{name} is unreachable: {why}")
-        if ss:
-            for s in ss:
-                self.desk.broadcast({"t": "session", "session": s})
-        else:
-            self.desk.broadcast({"t": "machines", "machines": self.machines()})
+        for s in ss:
+            self.desk.broadcast({"t": "session", "session": s})
+        self.desk.broadcast({"t": "machines", "machines": self.machines()})  # (with sessions or not: the machine row)
 
     def _drop(self, name: str) -> None:
         with self.lock:
