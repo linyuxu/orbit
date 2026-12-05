@@ -9,6 +9,7 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
     static var title: LocalizedStringResource = "Orbit call"
     static var description = IntentDescription("Start a voice call with the session you last called, or your Assistant (in a call: hang up).")
     static var openAppWhenRun = false
+    static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed  // (the phone locked: no Face ID first)
 
     @MainActor
     func perform() async throws -> some IntentResult {  // (no dialog: an empty one ended in an AppIntents assertion, 10:31:01)

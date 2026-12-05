@@ -547,6 +547,7 @@ function voiceMute(on = !VOICE.muted) {
    keeps its transcript as a note card; then the connection closes. */
 async function hangUp() {
   const call = VOICE.call;
+  if (nativeCall()) api("POST", "/api/log", { kind: "app call", what: "hangUp", call: call || "", phase: VOICE.phase, stack: (new Error().stack || "").slice(0, 600) }).catch(() => {});
   if (VOICE.mic) for (const t of VOICE.mic.getTracks()) t.enabled = false;
   setVoicePhase("ended");
   try { if (call) await api("POST", "/api/live/stop", { call }); }
