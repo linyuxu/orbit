@@ -74,6 +74,16 @@ function renderVoice() {
   m.querySelector(".lbl").textContent = VC.micLost ? "Mic" : VOICE.muted ? "Unmute" : "Mute";
   m.setAttribute("aria-label", VC.micLost ? "Turn the microphone back on" : VOICE.muted ? "Unmute the microphone" : "Mute the microphone");
   m.setAttribute("aria-pressed", String(VOICE.muted));
+  const sp = $("#vcspk");  // (the iOS app's call: the speaker, or the receiver as a phone call has it)
+  sp.hidden = !nativeCall();
+  if (!sp.hidden) {
+    sp.disabled = !live;
+    sp.classList.toggle("on", APPCALL.speaker);
+    sp.querySelector(".disc").innerHTML = I(APPCALL.speaker ? "speaker" : "receiver", 24);
+    sp.querySelector(".lbl").textContent = APPCALL.route && !/Speaker|Receiver/.test(APPCALL.route) ? APPCALL.route.replace(/BluetoothHFP|BluetoothA2DPOutput/, "Bluetooth").replace("Headphones", "Headphones") : APPCALL.speaker ? "Speaker" : "Receiver";
+    sp.setAttribute("aria-label", APPCALL.speaker ? "Speaker on: tap for the receiver" : "Receiver: tap for the speaker");
+    sp.setAttribute("aria-pressed", String(APPCALL.speaker));
+  }
   /* The bar: a call the call view does not show. In the conversation it sits on the input; elsewhere above the tab bar. */
   const away = !on && voiceAway(), awayS = away && S.sessions.get(VOICE.away.sid);
   const bar = $("#callbar"), showBar = (on && !view) || away;
@@ -135,6 +145,7 @@ $("#callbtn").addEventListener("click", () => {
 });
 $("#vctype").addEventListener("click", () => { VOICE.typing = true; renderVoice(); inputEd.focus(); });
 $("#vcend").addEventListener("click", () => hangUp());
+$("#vcspk").addEventListener("click", () => appSpeaker(!APPCALL.speaker));
 $("#vcmute").addEventListener("click", () => {
   if (VC.micLost) { micAgain(); return; }
   if (!VOICE.mic) return;

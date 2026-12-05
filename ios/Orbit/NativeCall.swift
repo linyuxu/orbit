@@ -12,9 +12,10 @@ struct CallError: LocalizedError {
 
 /// The voice call's media, the app's own: native WebRTC (the microphone, the voice, the data channel "oai-events")
 /// with the audio session active, so it goes on with the screen locked or another app in front (UIBackgroundModes
-/// audio). Not a CallKit call by default: iOS ends a CallKit call when the side button is pressed (the screen locked)
-/// with the sound on the receiver, which is what locking the phone in a call did (2026-12-04); `orbit.callkit` on
-/// (UserDefaults) makes it one again, with the lock screen's call controls. The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
+/// audio), as a CallKit call: the lock screen shows it with its End button, like a phone call. The voice comes from the
+/// speaker unless the user picks the receiver (the page's Speaker button): iOS ends a phone call when the side button
+/// locks the phone with the sound at the ear, and the first version, on the receiver, did just that (2026-12-04); on
+/// the speaker the side button only locks. `orbit.nocallkit` (UserDefaults) runs it without CallKit. The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
 /// back); this does the media and tells the page what happens ({t: state | dc | muted | ended}). Ended from the lock
 /// screen or by the far side, it tells the server itself (POST /api/live/stop with the call), for the page may be
 /// suspended then.
@@ -35,7 +36,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var muted = false
     private var ending = false
     private var audioUp = false      // the audio session, by hand (no CallKit)
-    private let useCallKit = UserDefaults.standard.bool(forKey: "orbit.callkit")
+    private let useCallKit = !UserDefaults.standard.bool(forKey: "orbit.nocallkit")
+    private var speaker = true
 
     init(emit: @escaping ([String: Any]) -> Void) {
         self.emit = emit
@@ -79,6 +81,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.audioSessionDidActivate(s)
         rtcAudio.isAudioEnabled = true
         audioUp = true
+        applyRoute()
         log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
 
@@ -105,16 +108,25 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     @objc private func routeChanged(_ n: Notification) {
+        let reason = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
         DispatchQueue.main.async {
             guard self.pc != nil else { return }
-            self.log("route", ["out": AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
+            let s = AVAudioSession.sharedInstance()
+            self.log("route", ["out": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
+            let out = s.currentRoute.outputs.first?.portType
+            if reason == .categoryChange {  // (WebRTC's audio starting reconfigures the session: the user's choice again)
+                if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute(); return }
+            } else if reason == .override {  // (the speaker button of iOS's own call screen: that is the choice now)
+                if out == .builtInSpeaker { self.speaker = true } else if out == .builtInReceiver { self.speaker = false }
+            }
+            self.sayRoute()
         }
     }
 
     // MARK: the page's steps
     /// A new peer connection and its offer (ICE gathered: the server takes one SDP). The first one starts the CallKit call.
-    func offer(base: String, token: String, name: String, done: @escaping (Result<String, Error>) -> Void) {
-        self.base = base; self.token = token; ending = false
+    func offer(base: String, token: String, name: String, speaker: Bool, done: @escaping (Result<String, Error>) -> Void) {
+        self.base = base; self.token = token; ending = false; self.speaker = speaker
         closePeer()
         if useCallKit { if uuid == nil { startCallKit(name) } } else { audioOn() }
         let cfg = RTCConfiguration()
@@ -235,9 +247,49 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     private func configureAudio() {
+        // (WebRTC sets its own configuration when its audio starts: the same options there, or the voice goes to the ear)
+        let c = RTCAudioSessionConfiguration.webRTC()
+        c.category = AVAudioSession.Category.playAndRecord.rawValue
+        c.mode = AVAudioSession.Mode.voiceChat.rawValue
+        c.categoryOptions = speaker ? [.allowBluetooth, .defaultToSpeaker] : [.allowBluetooth]
+        RTCAudioSessionConfiguration.setWebRTC(c)
         rtcAudio.lockForConfiguration()
         defer { rtcAudio.unlockForConfiguration() }
-        try? rtcAudio.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
+        try? rtcAudio.setCategory(.playAndRecord, mode: .voiceChat, options: c.categoryOptions)
+    }
+
+    /// The speaker or the receiver; headphones and Bluetooth stay as they are (an override would take the sound off them).
+    private func applyRoute() {
+        let s = AVAudioSession.sharedInstance()
+        let external = s.currentRoute.outputs.contains { [.headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .airPlay, .carAudio, .usbAudio].contains($0.portType) }
+        if !external {
+            rtcAudio.lockForConfiguration()
+            try? rtcAudio.overrideOutputAudioPort(speaker ? .speaker : .none)
+            rtcAudio.unlockForConfiguration()
+        }
+        sayRoute()
+    }
+
+    private func sayRoute() {
+        let out = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
+        let name: String
+        switch out {
+        case .some(.builtInSpeaker): name = "Speaker"
+        case .some(.builtInReceiver): name = "Receiver"
+        case .some(.headphones): name = "Headphones"
+        case .some(.bluetoothHFP), .some(.bluetoothA2DP), .some(.bluetoothLE): name = "Bluetooth"
+        case .some(let p): name = p.rawValue
+        case .none: name = ""
+        }
+        emit(["t": "route", "out": name, "speaker": speaker])
+    }
+
+    /// The page's Speaker button.
+    func setSpeaker(_ on: Bool) {
+        speaker = on
+        configureAudio()
+        applyRoute()
+        log("speaker", ["on": on])
     }
 
     func providerDidReset(_ provider: CXProvider) { endedOutside(tellServer: true, why: "CallKit reset") }
@@ -266,6 +318,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         rtcAudio.audioSessionDidActivate(audioSession)
         rtcAudio.isAudioEnabled = true
+        applyRoute()
+        log("audio on", ["callkit": true, "route": audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
 
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {

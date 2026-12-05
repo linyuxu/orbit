@@ -626,6 +626,7 @@ body.kb .edta { padding-bottom:12px; }
 .vcst .sub { font-weight:400; color:var(--ink-3); }
 #callview:is(.call-standby, .call-ended) .vcst { color:var(--ink-3); }
 .vcctl { display:flex; justify-content:center; gap:40px; margin-top:14px; }
+.vcctl:has(#vcspk:not([hidden])) { gap:22px; }
 .vcb { display:flex; flex-direction:column; align-items:center; gap:6px; width:64px; font-size:var(--fs-meta); line-height:16px; color:var(--ink-2); }
 .vcb .disc { width:60px; height:60px; border-radius:50%; display:grid; place-items:center; background:var(--surface); box-shadow:0 0 0 1px var(--line); color:var(--ink); transition:background .15s, color .15s; }
 .vcb.end .disc { background:var(--err); color:#fff; box-shadow:none; }

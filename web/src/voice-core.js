@@ -376,7 +376,14 @@ function chimeIfReady() {
    and the microphone's stream, and the app does the media. The app hangs up by itself when the call is ended from
    the lock screen (POST /api/live/stop with the call it was given) or the far side closes; this page hears it
    ({t:"ended"}) when it runs again. */
-const APPCALL = { seq: 0, waits: new Map(), pc: null, mic: null };
+const APPCALL = { seq: 0, waits: new Map(), pc: null, mic: null, route: "",
+                  speaker: (() => { try { return localStorage.getItem("orbit.callSpeaker") !== "0"; } catch { return true; } })() };  // (the speaker by default; the receiver if chosen)
+function appSpeaker(on) {
+  APPCALL.speaker = !!on;
+  try { localStorage.setItem("orbit.callSpeaker", on ? "1" : "0"); } catch {}
+  nativeSay("speaker", { on: !!on });
+  VOICE_UI.render();
+}
 const nativeCall = () => !!(window.OrbitNative && window.OrbitNative.call && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.orbit);
 function nativeReq(op, args = {}) {
   const id = ++APPCALL.seq;
@@ -395,6 +402,7 @@ window.__orbitNative = ev => {  // (the app → this page)
   } else if (ev.t === "state" && APPCALL.pc) APPCALL.pc._state(ev.state);
   else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
+  else if (ev.t === "route") { APPCALL.route = ev.out || ""; if (typeof ev.speaker === "boolean") APPCALL.speaker = ev.speaker; VOICE_UI.render(); }
   else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "" }).catch(() => {});  // (page.log: what the app's media did)
   else if (ev.t === "ended") {  // (hung up on the lock screen, or the far side closed: the app has told the server)
     if (APPCALL.mic) APPCALL.mic._live = false;
@@ -413,7 +421,7 @@ class NativePC extends EventTarget {
   createDataChannel() { return this.channel; }
   async createOffer() {
     const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
-    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit" });
+    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", speaker: APPCALL.speaker });
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }

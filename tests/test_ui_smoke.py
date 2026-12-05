@@ -2859,7 +2859,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             ops = page.evaluate("__msgs.map(m => m.op)")
             self.assertEqual(ops, ["offer", "answer"], name)
             off, ans = page.evaluate("[__msgs[0], __msgs[1]]")
-            self.assertEqual((off["base"], off["name"]), (page.evaluate("location.origin"), "native call"), name)
+            self.assertEqual((off["base"], off["name"], off["speaker"]), (page.evaluate("location.origin"), "native call", True), name)  # (the speaker by default)
+            page.evaluate("appSpeaker(false); 0")  # (the receiver, chosen: the app is told, and it is kept)
+            self.assertEqual(page.evaluate("[__msgs.at(-1), localStorage.getItem('orbit.callSpeaker')]"), [{"op": "speaker", "on": False}, "0"], name)
+            page.evaluate("__orbitNative({ t: 'route', out: 'Speaker', speaker: true }); 0")  # (iOS's own call screen chose the speaker)
+            self.assertTrue(page.evaluate("APPCALL.speaker"), name)
+            page.evaluate("localStorage.removeItem('orbit.callSpeaker'); __msgs.pop(); 0")
             self.assertEqual((ans["sdp"], ans["call"]), ("v=0 answer", "call-n1"), name)
             self.assertEqual((started[-1]["sid"], started[-1]["sdp"]), (sid, "v=0 offer"), name)
             page.evaluate("""__orbitNative({ t: 'state', state: 'connected' });

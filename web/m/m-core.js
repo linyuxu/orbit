@@ -144,6 +144,8 @@ const ICONS = {
   note: '<path d="M4 1.5h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z"/><path d="M5.5 5h5M5.5 8h5M5.5 11h3"/>',
   /* a voice call (m-voice.js): the microphone (the desktop's), muted, the keyboard (type instead), the handset down */
   mic: '<rect x="6" y="1.75" width="4" height="7.75" rx="2"/><path d="M3.75 7.75a4.25 4.25 0 0 0 8.5 0M8 12v2.25"/>',
+  speaker: '<path d="M2.5 6h2.25L8 3.25v9.5L4.75 10H2.5z"/><path d="M10.5 5.75a3.2 3.2 0 0 1 0 4.5M12.3 4a5.7 5.7 0 0 1 0 8"/>',
+  receiver: '<rect x="4.75" y="1.75" width="6.5" height="12.5" rx="1.6"/><path d="M7 3.75h2"/>',
   micoff: '<rect x="6" y="1.75" width="4" height="7.75" rx="2"/><path d="M3.75 7.75a4.25 4.25 0 0 0 8.5 0M8 12v2.25M2.25 2.25l11.5 11.5"/>',
   keyboard: '<rect x="1.75" y="4" width="12.5" height="8" rx="1.5"/><path d="M4.5 6.6h.01M7 6.6h.01M9.5 6.6h.01M12 6.6h.01M5 9.4h6"/>',
   hangup: '<path d="M1.6 9.1c3.5-3.4 9.3-3.4 12.8 0 .4.4.4 1 0 1.4l-1.2 1.2c-.3.3-.8.4-1.2.1l-1.7-1.1c-.3-.2-.5-.5-.5-.9V8.6a8 8 0 0 0-3.6 0v1.2c0 .4-.2.7-.5.9l-1.7 1.1c-.4.3-.9.2-1.2-.1l-1.2-1.2c-.4-.4-.4-1 0-1.4z" fill="currentColor" stroke="none"/>',

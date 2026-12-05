@@ -70,7 +70,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         let id = m["id"] as? Int
         switch op {
         case "offer":
-            call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit") { [weak self] r in
+            call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit",
+                       speaker: m["speaker"] as? Bool ?? true) { [weak self] r in
                 switch r {
                 case .success(let sdp): self?.reply(id, ["sdp": sdp])
                 case .failure(let e): self?.reply(id, error: e)
@@ -81,6 +82,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
                 if let err { self?.reply(id, error: err) } else { self?.reply(id, [:]) }
             }
         case "mute": call.mute(m["on"] as? Bool ?? false)
+        case "speaker": call.setSpeaker(m["on"] as? Bool ?? true)
         case "close": call.closePeer()
         case "end": call.end()
         default: break
