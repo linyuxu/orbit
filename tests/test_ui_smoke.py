@@ -2816,19 +2816,19 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.open(page)
             got = page.evaluate("""async () => {
               const ctx = new (window.AudioContext || window.webkitAudioContext)();
-              const info = async kind => { const b = await ctx.decodeAudioData(await (await fetch(chimeUrl(kind, 'single'))).arrayBuffer());
+              const info = async kind => { const b = await ctx.decodeAudioData(await (await fetch(chimeUrl(kind, 'orbit'))).arrayBuffer());
                 const d = b.getChannelData(0); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x));
                 return [Math.round(b.duration * 100) / 100, Math.round(m * 100) / 100]; };
               return { start: await info('start'), end: await info('end'), note: CHIMES[CHIME_DEFAULT].notes[0] }; }""")
             self.assertEqual(got["note"], 392.0, name)
-            self.assertTrue(0.6 < got["start"][0] < 1.2, (name, got))
+            self.assertTrue(1.4 < got["start"][0] < 1.9, (name, got))  # (longer: shorter ones were missed, 12-05)
             self.assertAlmostEqual(got["start"][1], 0.9, delta=0.03, msg=name)  # (loud, without the shrill partials: 12-05)
             self.assertAlmostEqual(got["end"][1], 0.8, delta=0.03, msg=name)
             logs = []
             page.route("**/api/log", lambda route, req: (logs.append(json.loads(req.post_data or "{}")), route.fulfill(status=200, body="{}")))
             page.evaluate("""() => { CHIME.el = new Audio(); window.__played = [];
               CHIME.el.play = function () { __played.push(this.src); return Promise.resolve(); }; }""")
-            page.evaluate("chime('start', 'single', { log: true }); 0")
+            page.evaluate("chime('start', 'orbit', { log: true }); 0")
             page.wait_for_timeout(300)
             self.assertEqual(page.evaluate("__played.length"), 1, name)
             self.assertTrue(page.evaluate("__played[0].startsWith('blob:')"), name)

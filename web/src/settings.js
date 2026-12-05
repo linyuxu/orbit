@@ -388,7 +388,7 @@ async function voiceUsage(pane) {
   inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); put(); } });
   draw();
 }
-/* Settings → Voice → Sound: Off, or one of the page's sounds (voice-core.js CHIMES); a click chooses it and plays it
+/* Settings → Voice → Sound: Off, or Orbit's sound (voice-core.js CHIMES: one, no choice); a click chooses it and plays it
    (the start, then the end). */
 function chimeChooser(ctl, st) {
   const cur = () => st().live_chime === false ? "off" : (CHIMES[st().live_chime_sound] ? st().live_chime_sound : CHIME_DEFAULT);
@@ -400,7 +400,7 @@ function chimeChooser(ctl, st) {
   ctl.addEventListener("click", e => {
     const b = e.target.closest("[data-chime]"); if (!b) return;
     const k = b.dataset.chime;
-    if (k !== "off") { chimeReady(); chime("start", k); setTimeout(() => chime("end", k), 900); }
+    if (k !== "off") { chimeReady(); chime("start", k); setTimeout(() => chime("end", k), 2000); }
     if (k === cur()) return;
     const body = k === "off" ? { live_chime: false } : { live_chime: true, live_chime_sound: k };
     S.settings = { ...S.settings, ...body };
@@ -446,7 +446,7 @@ async function settingsVoice(pane, keys) {
     on: !!st().live_ack, label: "Say when a task starts", onChange: on => put("live_ack", on) });
   toggleSwitch(setRow(pane, "Open the session it switches to", "When the call switches or transfers to another session (“切到 X”), that session comes to the front, here and on the phone. Off: the call goes on with it; the screen stays where it is."), {
     on: !!st().live_switch_focus, label: "Open the session it switches to", onChange: on => put("live_switch_focus", on) });
-  chimeChooser(setRow(pane, "Sound", "A soft sound when the call is connected and listening (speak then), and again when it ends. Click one to hear it.", { stack: true }), st);
+  chimeChooser(setRow(pane, "Sound", "Orbit's sound when the call is connected and listening (speak then): three notes rising; falling when it ends. Click to hear it.", { stack: true }), st);
   setHeading(pane, "Dictation");
   keys.push(segmented(setRow(pane, "Clean-up", "Dictating (an input's microphone, or its key below): what goes in the input. Your corrections (“Wednesday, no, Thursday”) are applied and fillers dropped; ⌘Z after gives back the words as said. Transcribed by OpenAI gpt-transcribe ($0.0045 a minute) with your session's terms, cleaned up by gpt-6-luna."), {
     value: st().live_dictate || "light", onChange: v => put("live_dictate", v),

@@ -322,22 +322,16 @@ function chimeUrl(kind, name, spec = null, level = null) {  // (spec: a sound of
   CHIME.urls.set(key, url);
   return url;
 }
-/* The sounds to choose from (Settings → Voice → Sound): two notes rising at the start, falling at the end, about half
-   a second; low and soft, a struck or plucked thing rather than a keyboard's beep. Each note: its pitch (Hz), when
-   (s), and its partials [ratio, gain, how fast it dies (× the note's decay)]. */
+/* The call's sound, Orbit's own (its fingerprint; no choice of sounds): three notes rising when the call is connected
+   (speak now), G4 B4 D5, each ringing into the next, about 1.6 s; falling at its end. Bell-like but soft: harmonic
+   partials only (inharmonic ones were shrill), under 2.5 kHz, loud (at 0.5 it was not heard), the octave strong (what
+   a phone's speaker carries). Each note: its pitch (Hz), when (s), and its partials [ratio, gain, how fast it dies
+   (× the note's decay)]. Settings → Voice → Sound: on or off, and a play. */
 const CHIMES = {
-  wood:   { label: "Wood", notes: [220.0, 329.63], gap: 0.11, peak: 0.26, attack: 0.003, decay: 0.38, lp: 2600,
-            partials: [[1, 1, 1], [4, 0.3, 0.18], [9.2, 0.05, 0.08]] },                                     // a marimba's knock
-  bell:   { label: "Low bell", notes: [174.61, 261.63], gap: 0.13, peak: 0.2, attack: 0.005, decay: 0.62, lp: 3000,
-            partials: [[1, 1, 1], [2, 0.32, 0.7], [2.76, 0.16, 0.5], [5.4, 0.05, 0.3]] },                   // F3 → C4, a bowl's tone
-  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.01, decay: 0.75, lp: 2500, level: [0.9, 0.8],
-            partials: [[1, 1, 1], [2, 0.4, 0.65], [3, 0.1, 0.45]] },  // one strike, G4: harmonic partials only (no 2.76x / 5.4x: it was shrill), under 2.5 kHz; loud (at 0.5 it was not heard) with the octave a phone's speaker carries (12-05)
-  bowl:   { label: "Bowl", notes: [174.61, 261.63], gap: 0.13, peak: 0.13, attack: 0.008, decay: 0.75, lp: 2800,
-            partials: [[1, 1, 1], [1.006, 0.7, 1], [2.76, 0.14, 0.55], [2.77, 0.1, 0.55], [5.4, 0.04, 0.3]] },  // two a hair apart: it shimmers
-  temple: { label: "Temple", notes: [174.61, 261.63], gap: 0.12, peak: 0.22, attack: 0.002, decay: 0.55, lp: 3200,
-            partials: [[1, 1, 1], [2.76, 0.14, 0.5], [4, 0.3, 0.12], [9.2, 0.06, 0.06]] },                  // a bell with a wooden tap
+  orbit: { label: "Orbit", notes: [392.0, 493.88, 587.33], gap: 0.2, peak: 0.3, attack: 0.01, decay: 1.1, lp: 2500, level: [0.9, 0.8],
+           partials: [[1, 1, 1], [2, 0.4, 0.65], [3, 0.1, 0.45]] },
 };
-const CHIME_DEFAULT = "single";
+const CHIME_DEFAULT = "orbit";
 function chime(kind, name = VOICE.chime, { log = false } = {}) {
   if (name === false) return;
   const el = CHIME.el, say = (how, extra = {}) => log && api("POST", "/api/log", { kind: "chime", page: location.pathname.startsWith("/m/") ? "phone" : "main",

@@ -315,7 +315,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var player: AVAudioPlayer?
 
     /// The page's sounds (Settings → Voice → Sound, sent with each offer, kept for a call the Action button starts);
-    /// none kept yet: two soft notes, E4 → G4 (falling at the end). Off in Settings: none.
+    /// none kept yet: Orbit's three notes, G4 B4 D5 (falling at the end). Off in Settings: none.
     func setChimes(start: String?, end: String?, off: Bool) {
         let d = UserDefaults.standard
         d.set(off, forKey: "orbit.chimeOff")
@@ -328,7 +328,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let d = UserDefaults.standard
         if d.bool(forKey: "orbit.chimeOff") { return }
         let data = d.data(forKey: start ? "orbit.chimeStart" : "orbit.chimeEnd")
-            ?? Self.tones(start ? [329.63, 392.0] : [392.0, 329.63])
+            ?? Self.tones(start ? [392.0, 493.88, 587.33] : [587.33, 493.88, 392.0], note: 0.45, gap: 0)  // (Orbit's, as the page makes it)
         player = try? AVAudioPlayer(data: data)
         player?.volume = 1
         player?.play()
