@@ -74,6 +74,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         let id = m["id"] as? Int
         switch op {
         case "offer":
+            call.setChimes(start: m["chimeStart"] as? String, end: m["chimeEnd"] as? String, off: m["chimeOff"] as? Bool ?? false)
             call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit",
                        sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true) { [weak self] r in
                 switch r {

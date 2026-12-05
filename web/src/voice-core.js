@@ -311,7 +311,7 @@ function chimeUrl(kind, name, spec = null, level = null) {  // (spec: a sound of
   const a = 1 - Math.exp(-2 * Math.PI * k.lp / rate);  // (the lowpass)
   let y = 0, max = 0;
   for (let n = 0; n < len; n++) { y += a * (buf[n] - y); buf[n] = y; max = Math.max(max, Math.abs(y)); }
-  level = level || (kind === "end" ? 0.55 : 0.75);
+  level = level || (k.level ? k.level[kind === "end" ? 1 : 0] : kind === "end" ? 0.55 : 0.75);
   const pcm = new DataView(new ArrayBuffer(44 + len * 2));
   const str = (o, x) => { for (let i = 0; i < x.length; i++) pcm.setUint8(o + i, x.charCodeAt(i)); };
   str(0, "RIFF"); pcm.setUint32(4, 36 + len * 2, true); str(8, "WAVEfmt "); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true);
@@ -330,8 +330,8 @@ const CHIMES = {
             partials: [[1, 1, 1], [4, 0.3, 0.18], [9.2, 0.05, 0.08]] },                                     // a marimba's knock
   bell:   { label: "Low bell", notes: [174.61, 261.63], gap: 0.13, peak: 0.2, attack: 0.005, decay: 0.62, lp: 3000,
             partials: [[1, 1, 1], [2, 0.32, 0.7], [2.76, 0.16, 0.5], [5.4, 0.05, 0.3]] },                   // F3 → C4, a bowl's tone
-  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.005, decay: 0.75, lp: 4000,
-            partials: [[1, 1, 1], [2, 0.45, 0.7], [2.76, 0.2, 0.55], [5.4, 0.07, 0.3]] },                   // one strike (G4: a phone's speaker gives little under 300 Hz), the same at the end
+  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.015, decay: 0.75, lp: 2000, level: [0.5, 0.42],
+            partials: [[1, 1, 1], [2, 0.22, 0.6], [3, 0.05, 0.4]] },  // one soft strike (G4: a phone's speaker gives little under 300 Hz); harmonic partials only, under 2 kHz, a slower attack: it was shrill (12-05)
   bowl:   { label: "Bowl", notes: [174.61, 261.63], gap: 0.13, peak: 0.13, attack: 0.008, decay: 0.75, lp: 2800,
             partials: [[1, 1, 1], [1.006, 0.7, 1], [2.76, 0.14, 0.55], [2.77, 0.1, 0.55], [5.4, 0.04, 0.3]] },  // two a hair apart: it shimmers
   temple: { label: "Temple", notes: [174.61, 261.63], gap: 0.12, peak: 0.22, attack: 0.002, decay: 0.55, lp: 3200,
@@ -448,7 +448,8 @@ class NativePC extends EventTarget {
   createDataChannel() { return this.channel; }
   async createOffer() {
     const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
-    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", sid: this.sid, speaker: APPCALL.speaker });
+    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", sid: this.sid, speaker: APPCALL.speaker,
+                                         ...(await appChimes()) });
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }
@@ -456,6 +457,19 @@ class NativePC extends EventTarget {
   close() { if (APPCALL.pc === this) { APPCALL.pc = null; nativeSay("close"); } }
   _state(s) { this.connectionState = s; this.dispatchEvent(new Event("connectionstatechange")); }
   _dc(data) { this.channel.dispatchEvent(new MessageEvent("message", { data })); }
+}
+/* The call's sounds for the app (it plays them itself, heard locked): the ones Settings → Voice → Sound chose, as WAV
+   (base64), so what is tried there is what the phone plays; Off: none. */
+async function appChimes() {
+  const st = (typeof S !== "undefined" && S.settings) || {};
+  if (st.live_chime === false) return { chimeOff: true };
+  const name = CHIMES[st.live_chime_sound] ? st.live_chime_sound : CHIME_DEFAULT;
+  const b64 = async kind => {
+    const buf = new Uint8Array(await (await fetch(chimeUrl(kind, name))).arrayBuffer());
+    let s = ""; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192));
+    return btoa(s);
+  };
+  try { return { chimeStart: await b64("start"), chimeEnd: await b64("end") }; } catch { return {}; }
 }
 function nativeMic() {  // (the stream startCall, mute, hang-up and a transfer use: its track's enabled and stop go to the app)
   const t = { kind: "audio", get readyState() { return m._live ? "live" : "ended"; },

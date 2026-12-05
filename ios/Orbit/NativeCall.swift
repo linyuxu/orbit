@@ -314,24 +314,36 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var audioGen = 0
     private var player: AVAudioPlayer?
 
-    /// Start: three rising notes (G5 C6 E6), end: falling (E6 C6 G5); about 0.6 s, loud enough to notice in a pocket.
+    /// The page's sounds (Settings → Voice → Sound, sent with each offer, kept for a call the Action button starts);
+    /// none kept yet: two soft notes, E4 → G4 (falling at the end). Off in Settings: none.
+    func setChimes(start: String?, end: String?, off: Bool) {
+        let d = UserDefaults.standard
+        d.set(off, forKey: "orbit.chimeOff")
+        if let s = start.flatMap({ Data(base64Encoded: $0) }), let e = end.flatMap({ Data(base64Encoded: $0) }) {
+            d.set(s, forKey: "orbit.chimeStart"); d.set(e, forKey: "orbit.chimeEnd")
+        }
+    }
+
     private func chime(start: Bool) {
-        let notes: [Double] = start ? [783.99, 1046.5, 1318.51] : [1318.51, 1046.5, 783.99]
-        player = try? AVAudioPlayer(data: Self.tones(notes))
+        let d = UserDefaults.standard
+        if d.bool(forKey: "orbit.chimeOff") { return }
+        let data = d.data(forKey: start ? "orbit.chimeStart" : "orbit.chimeEnd")
+            ?? Self.tones(start ? [329.63, 392.0] : [392.0, 329.63])
+        player = try? AVAudioPlayer(data: data)
         player?.volume = 1
         player?.play()
         log(start ? "start sound" : "end sound")
     }
 
-    static func tones(_ notes: [Double], note: Double = 0.17, gap: Double = 0.03, level: Double = 0.8) -> Data {
+    static func tones(_ notes: [Double], note: Double = 0.3, gap: Double = 0.02, level: Double = 0.5) -> Data {
         let rate = 24000.0
         var pcm = [Int16]()
         for f in notes {
             let n = Int(note * rate)
             for i in 0..<n {
                 let t = Double(i) / rate
-                let env = min(1, t / 0.008) * exp(-3.2 * t / note)  // (a quick attack, a bell's decay)
-                let v = (sin(2 * .pi * f * t) + 0.25 * sin(4 * .pi * f * t)) / 1.25 * env * level
+                let env = min(1, t / 0.015) * exp(-3.2 * t / note)  // (a soft attack, a bell's decay)
+                let v = (sin(2 * .pi * f * t) + 0.2 * sin(4 * .pi * f * t)) / 1.2 * env * level
                 pcm.append(Int16(max(-1, min(1, v)) * 32767))
             }
             pcm.append(contentsOf: [Int16](repeating: 0, count: Int(gap * rate)))
