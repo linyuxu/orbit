@@ -53,7 +53,7 @@ function setVoicePhase(p) {
   const was = VOICE.phase;
   VOICE.phase = p;
   syncAwake();
-  if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed) chime("end");
+  if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed) chime("end", VOICE.chime, { log: true });
   if (p === "ended" && was !== "ended" && typeof loadUsage === "function") setTimeout(loadUsage, 4000);  // (the status bar's OpenAI cost)
   chimeIfReady();
   clearTimeout(VOICE.endTm);
@@ -263,12 +263,52 @@ function iceGathered(pc, ms = 10000) {
 /* The call's sounds (Settings → Voice → Sounds; made here, no files): a soft rising ding once it is connected and
    listening (the moment to speak), a falling one when it ends. The AudioContext is made in the click that starts
    the call (Safari lets it play then) and kept for the next call. */
-const CHIME = { ctx: null };
+const CHIME = { ctx: null, el: null, urls: new Map() };
 function chimeReady() {
   try {
     if (!CHIME.ctx) CHIME.ctx = new AudioContext();
     if (CHIME.ctx.state === "suspended") CHIME.ctx.resume().catch(() => {});
   } catch { CHIME.ctx = null; }
+  // The element the chime plays through, unlocked in this tap (iOS: an element played in a gesture may play later):
+  // once the microphone is open the phone's audio is a call's, Web Audio comes out faint or not at all, the voice's
+  // element loud and clear (the user heard no ding on the iPhone, 2026-12-04). A muted play of the sound now.
+  try {
+    if (!CHIME.el) { CHIME.el = new Audio(); CHIME.el.preload = "auto"; }
+    const el = CHIME.el;
+    el.src = chimeUrl("start", VOICE.chime || CHIME_DEFAULT); el.muted = true;
+    el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; }).catch(() => { el.muted = false; });
+  } catch {}
+}
+/* A chime as a sound file (WAV, made here once per sound): the same notes and partials as chime()'s, each partial's
+   rise and exponential fall, a one-pole lowpass, its loudest at `level`. */
+function chimeUrl(kind, name) {
+  const key = kind + ":" + name;
+  if (CHIME.urls.has(key)) return CHIME.urls.get(key);
+  const k = CHIMES[name] || CHIMES[CHIME_DEFAULT], rate = 24000;
+  const notes = kind === "end" ? [...k.notes].reverse() : k.notes;
+  const len = Math.ceil(rate * ((notes.length - 1) * k.gap + k.decay + 0.12)), buf = new Float32Array(len);
+  notes.forEach((f, i) => {
+    const s = 0.01 + i * k.gap;
+    for (const [ratio, gain, die] of k.partials) {
+      const end = s + Math.max(0.05, k.decay * die), w = 2 * Math.PI * f * ratio;
+      for (let n = Math.floor(s * rate); n < Math.min(len, Math.ceil(end * rate)); n++) {
+        const t = n / rate, env = t < s + k.attack ? (t - s) / k.attack : Math.pow(0.0003, (t - s - k.attack) / (end - s - k.attack));
+        buf[n] += gain * env * Math.sin(w * (t - s));
+      }
+    }
+  });
+  const a = 1 - Math.exp(-2 * Math.PI * k.lp / rate);  // (the lowpass)
+  let y = 0, max = 0;
+  for (let n = 0; n < len; n++) { y += a * (buf[n] - y); buf[n] = y; max = Math.max(max, Math.abs(y)); }
+  const level = kind === "end" ? 0.55 : 0.75, pcm = new DataView(new ArrayBuffer(44 + len * 2));
+  const str = (o, x) => { for (let i = 0; i < x.length; i++) pcm.setUint8(o + i, x.charCodeAt(i)); };
+  str(0, "RIFF"); pcm.setUint32(4, 36 + len * 2, true); str(8, "WAVEfmt "); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true);
+  pcm.setUint16(22, 1, true); pcm.setUint32(24, rate, true); pcm.setUint32(28, rate * 2, true); pcm.setUint16(32, 2, true);
+  pcm.setUint16(34, 16, true); str(36, "data"); pcm.setUint32(40, len * 2, true);
+  for (let n = 0; n < len; n++) pcm.setInt16(44 + n * 2, Math.max(-1, Math.min(1, buf[n] / (max || 1) * level)) * 32767, true);
+  const url = URL.createObjectURL(new Blob([pcm], { type: "audio/wav" }));
+  CHIME.urls.set(key, url);
+  return url;
 }
 /* The sounds to choose from (Settings → Voice → Sound): two notes rising at the start, falling at the end, about half
    a second; low and soft, a struck or plucked thing rather than a keyboard's beep. Each note: its pitch (Hz), when
@@ -278,17 +318,29 @@ const CHIMES = {
             partials: [[1, 1, 1], [4, 0.3, 0.18], [9.2, 0.05, 0.08]] },                                     // a marimba's knock
   bell:   { label: "Low bell", notes: [174.61, 261.63], gap: 0.13, peak: 0.2, attack: 0.005, decay: 0.62, lp: 3000,
             partials: [[1, 1, 1], [2, 0.32, 0.7], [2.76, 0.16, 0.5], [5.4, 0.05, 0.3]] },                   // F3 → C4, a bowl's tone
-  single: { label: "Single", notes: [196.0], gap: 0, peak: 0.24, attack: 0.005, decay: 0.75, lp: 3000,
-            partials: [[1, 1, 1], [2, 0.32, 0.7], [2.76, 0.18, 0.55], [5.4, 0.06, 0.3]] },                  // one strike (G3), the same at the end
+  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.005, decay: 0.75, lp: 4000,
+            partials: [[1, 1, 1], [2, 0.45, 0.7], [2.76, 0.2, 0.55], [5.4, 0.07, 0.3]] },                   // one strike (G4: a phone's speaker gives little under 300 Hz), the same at the end
   bowl:   { label: "Bowl", notes: [174.61, 261.63], gap: 0.13, peak: 0.13, attack: 0.008, decay: 0.75, lp: 2800,
             partials: [[1, 1, 1], [1.006, 0.7, 1], [2.76, 0.14, 0.55], [2.77, 0.1, 0.55], [5.4, 0.04, 0.3]] },  // two a hair apart: it shimmers
   temple: { label: "Temple", notes: [174.61, 261.63], gap: 0.12, peak: 0.22, attack: 0.002, decay: 0.55, lp: 3200,
             partials: [[1, 1, 1], [2.76, 0.14, 0.5], [4, 0.3, 0.12], [9.2, 0.06, 0.06]] },                  // a bell with a wooden tap
 };
 const CHIME_DEFAULT = "single";
-function chime(kind, name = VOICE.chime) {
+function chime(kind, name = VOICE.chime, { log = false } = {}) {
+  if (name === false) return;
+  const el = CHIME.el, say = (how, extra = {}) => log && api("POST", "/api/log", { kind: "chime", page: location.pathname.startsWith("/m/") ? "phone" : "main",
+    what: kind, how, sound: name || CHIME_DEFAULT, ctx: CHIME.ctx ? CHIME.ctx.state : "none", ...extra }).catch(() => {});
+  if (el) {  // (through the element the tap unlocked: the call's audio route, as the voice)
+    el.src = chimeUrl(kind, name || CHIME_DEFAULT); el.muted = false; el.currentTime = 0;
+    el.play().then(() => say("audio"), e => { say("webaudio", { audio: String(e && e.name || e) }); chimeWebAudio(kind, name); });
+    return;
+  }
+  say("webaudio"); chimeWebAudio(kind, name);
+}
+function chimeWebAudio(kind, name) {
   const c = CHIME.ctx;
-  if (!c || name === false) return;
+  if (!c) return;
+  if (c.state !== "running") c.resume().catch(() => {});  // (iOS suspends it when the microphone opens)
   const k = CHIMES[name] || CHIMES[CHIME_DEFAULT];
   const notes = kind === "end" ? [...k.notes].reverse() : k.notes;
   const t0 = c.currentTime + 0.02, peak = k.peak * (kind === "end" ? 0.75 : 1);
@@ -313,7 +365,7 @@ function chimeIfReady() {
   const p = VOICE.phase;
   if (VOICE.chimed || !VOICE.pc || VOICE.pc.connectionState !== "connected" || !["listening", "speaking", "standby"].includes(p)) return;
   VOICE.chimed = true;
-  chime("start");
+  chime("start", VOICE.chime, { log: true });
 }
 /* Start a call with session sid. Call it from the tap or click itself: what must happen inside the user's gesture
    (Safari: the AudioContext, and the microphone's request) happens before the first await. */

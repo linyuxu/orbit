@@ -2763,6 +2763,34 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.unroute("**/api/dictate*")
             page.evaluate("input.value = ''; 0")
 
+    def test_the_call_chime_plays_as_the_voice_does(self):
+        """The call's start / end chime is a sound file made here (it decodes: its length, its loudest at 0.75 / 0.55),
+        played by an audio element the starting tap unlocked (the voice's route: on an iPhone in a call Web Audio is
+        faint, the user heard no ding); each one logged to page.log (how it played). The default is G4, not G3."""
+        for name, page in self.each():
+            self.open(page)
+            got = page.evaluate("""async () => {
+              const ctx = new (window.AudioContext || window.webkitAudioContext)();
+              const info = async kind => { const b = await ctx.decodeAudioData(await (await fetch(chimeUrl(kind, 'single'))).arrayBuffer());
+                const d = b.getChannelData(0); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x));
+                return [Math.round(b.duration * 100) / 100, Math.round(m * 100) / 100]; };
+              return { start: await info('start'), end: await info('end'), note: CHIMES[CHIME_DEFAULT].notes[0] }; }""")
+            self.assertEqual(got["note"], 392.0, name)
+            self.assertTrue(0.6 < got["start"][0] < 1.2, (name, got))
+            self.assertAlmostEqual(got["start"][1], 0.75, delta=0.03, msg=name)
+            self.assertAlmostEqual(got["end"][1], 0.55, delta=0.03, msg=name)
+            logs = []
+            page.route("**/api/log", lambda route, req: (logs.append(json.loads(req.post_data or "{}")), route.fulfill(status=200, body="{}")))
+            page.evaluate("""() => { CHIME.el = new Audio(); window.__played = [];
+              CHIME.el.play = function () { __played.push(this.src); return Promise.resolve(); }; }""")
+            page.evaluate("chime('start', 'single', { log: true }); 0")
+            page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("__played.length"), 1, name)
+            self.assertTrue(page.evaluate("__played[0].startsWith('blob:')"), name)
+            chimes = [x for x in logs if x.get("kind") == "chime"]
+            self.assertEqual([(x["what"], x["how"]) for x in chimes], [("start", "audio")], name)
+            page.unroute("**/api/log")
+
     def close_file_tabs(self, prefix: str):
         """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put
         back by the other's), so the next test's Groups panel is as it was."""
