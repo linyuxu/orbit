@@ -395,6 +395,7 @@ window.__orbitNative = ev => {  // (the app → this page)
   } else if (ev.t === "state" && APPCALL.pc) APPCALL.pc._state(ev.state);
   else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
+  else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "" }).catch(() => {});  // (page.log: what the app's media did)
   else if (ev.t === "ended") {  // (hung up on the lock screen, or the far side closed: the app has told the server)
     if (APPCALL.mic) APPCALL.mic._live = false;
     if (voiceLive()) { setVoicePhase("ended"); endMedia(); VOICE_UI.render(); }
@@ -424,7 +425,9 @@ class NativePC extends EventTarget {
 function nativeMic() {  // (the stream startCall, mute, hang-up and a transfer use: its track's enabled and stop go to the app)
   const t = { kind: "audio", get readyState() { return m._live ? "live" : "ended"; },
               get enabled() { return !m._muted; }, set enabled(v) { m._muted = !v; if (m._live) nativeSay("mute", { on: !v }); },
-              stop() { if (m._live) { m._live = false; nativeSay("end"); } }, addEventListener() {} };
+              stop() { if (m._live) { m._live = false; nativeSay("end");
+                api("POST", "/api/log", { kind: "app call", what: "the page hung up", call: VOICE.call || "", phase: VOICE.phase }).catch(() => {}); } },
+              addEventListener() {} };
   const m = { _live: true, _muted: false, getAudioTracks: () => [t], getTracks: () => [t] };
   return (APPCALL.mic = m);
 }
@@ -537,4 +540,4 @@ function endMedia() {
   syncAwake();
 }
 /* The page closing hangs up (the request outlives the page). */
-addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended") api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });
+addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended" && !nativeCall()) api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });

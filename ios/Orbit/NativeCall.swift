@@ -11,8 +11,10 @@ struct CallError: LocalizedError {
 }
 
 /// The voice call's media, the app's own: native WebRTC (the microphone, the voice, the data channel "oai-events")
-/// held by CallKit as an outgoing call, so it goes on with the screen locked or another app in front (UIBackgroundModes
-/// audio). The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
+/// with the audio session active, so it goes on with the screen locked or another app in front (UIBackgroundModes
+/// audio). Not a CallKit call by default: iOS ends a CallKit call when the side button is pressed (the screen locked)
+/// with the sound on the receiver, which is what locking the phone in a call did (2026-12-04); `orbit.callkit` on
+/// (UserDefaults) makes it one again, with the lock screen's call controls. The page does the call's steps (voice-core.js: the offer goes to POST /api/live/start, the answer comes
 /// back); this does the media and tells the page what happens ({t: state | dc | muted | ended}). Ended from the lock
 /// screen or by the far side, it tells the server itself (POST /api/live/stop with the call), for the page may be
 /// suspended then.
@@ -32,6 +34,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var offerDone: ((Result<String, Error>) -> Void)?
     private var muted = false
     private var ending = false
+    private var audioUp = false      // the audio session, by hand (no CallKit)
+    private let useCallKit = UserDefaults.standard.bool(forKey: "orbit.callkit")
 
     init(emit: @escaping ([String: Any]) -> Void) {
         self.emit = emit
@@ -47,8 +51,64 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         provider = CXProvider(configuration: cfg)
         super.init()
         provider.setDelegate(self, queue: nil)
-        rtcAudio.useManualAudio = true   // (CallKit activates the audio session: the audio starts then)
+        rtcAudio.useManualAudio = true   // (the audio starts when the session is active: CallKit's, or ours)
         rtcAudio.isAudioEnabled = false
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.pc != nil else { return }
+            self.log("background", ["audio": self.audioUp || self.callKitUp, "state": self.pc?.connectionState.rawValue ?? -1])
+        }
+        nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.pc != nil else { return }
+            self.log("foreground", ["state": self.pc?.connectionState.rawValue ?? -1])
+        }
+    }
+
+    private func log(_ what: String, _ more: [String: Any] = [:]) {
+        emit(["t": "log", "what": what].merging(more) { a, _ in a })
+    }
+
+    /// The audio session by hand (no CallKit): active from the first offer to the end.
+    private func audioOn() {
+        guard !audioUp else { return }
+        configureAudio()
+        let s = AVAudioSession.sharedInstance()
+        do { try s.setActive(true) } catch { log("audio session refused", ["error": error.localizedDescription]) }
+        rtcAudio.audioSessionDidActivate(s)
+        rtcAudio.isAudioEnabled = true
+        audioUp = true
+        log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
+    }
+
+    private func audioOff() {
+        guard audioUp else { return }
+        audioUp = false
+        rtcAudio.isAudioEnabled = false
+        let s = AVAudioSession.sharedInstance()
+        rtcAudio.audioSessionDidDeactivate(s)
+        try? s.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// A phone call, Siri, an alarm took the audio: back when it ends.
+    @objc private func interrupted(_ n: Notification) {
+        guard let v = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: v) else { return }
+        DispatchQueue.main.async {
+            guard self.pc != nil else { return }
+            self.log("audio interrupted", ["ended": type == .ended])
+            if type == .ended && !self.useCallKit {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                self.rtcAudio.isAudioEnabled = true
+            }
+        }
+    }
+
+    @objc private func routeChanged(_ n: Notification) {
+        DispatchQueue.main.async {
+            guard self.pc != nil else { return }
+            self.log("route", ["out": AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
+        }
     }
 
     // MARK: the page's steps
@@ -56,7 +116,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func offer(base: String, token: String, name: String, done: @escaping (Result<String, Error>) -> Void) {
         self.base = base; self.token = token; ending = false
         closePeer()
-        if uuid == nil { startCallKit(name) }
+        if useCallKit { if uuid == nil { startCallKit(name) } } else { audioOn() }
         let cfg = RTCConfiguration()
         cfg.sdpSemantics = .unifiedPlan
         cfg.continualGatheringPolicy = .gatherOnce
@@ -103,7 +163,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func mute(_ on: Bool) {
         muted = on
         track?.isEnabled = !on
-        if let uuid { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { _ in } }
+        if let uuid, callKitUp { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { _ in } }
     }
 
     /// The peer connection only (a transfer: the CallKit call and the audio go on into the next offer).
@@ -127,9 +187,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     /// Ended here (the lock screen's red button, Siri) or over there (the far side closed): the server, then the page.
-    private func endedOutside(tellServer: Bool) {
+    private func endedOutside(tellServer: Bool, why: String) {
         guard !ending else { return }
         ending = true
+        log("ended here", ["why": why])
         if tellServer { stopOnServer() }
         closePeer()
         if let uuid, callKitUp { provider.reportCall(with: uuid, endedAt: nil, reason: tellServer ? .remoteEnded : .remoteEnded) }
@@ -140,6 +201,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private func finished() {
         uuid = nil; callKitUp = false; callId = ""; muted = false
         rtcAudio.isAudioEnabled = false
+        audioOff()
     }
 
     private func stopOnServer() {
@@ -160,7 +222,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let start = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: name))
         start.contactIdentifier = name
         controller.request(CXTransaction(action: start)) { [weak self] err in
-            guard let self, err != nil else { return }
+            guard let self, let err else { return }
+            self.log("CallKit refused", ["error": err.localizedDescription])
             // (no CallKit: the audio session by hand; the call still goes on in the background, without the lock-screen controls)
             DispatchQueue.main.async {
                 self.configureAudio()
@@ -177,7 +240,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         try? rtcAudio.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
     }
 
-    func providerDidReset(_ provider: CXProvider) { endedOutside(tellServer: true) }
+    func providerDidReset(_ provider: CXProvider) { endedOutside(tellServer: true, why: "CallKit reset") }
 
     func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
         configureAudio()
@@ -187,7 +250,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        if ending { finished() } else { endedOutside(tellServer: true) }  // (ending: the page asked; else the lock screen)
+        if ending { finished() } else { endedOutside(tellServer: true, why: "CallKit end (the lock screen, the side button)") }  // (ending: the page asked; else the lock screen)
         action.fulfill()
     }
 
@@ -218,7 +281,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             guard pc === self.pc else { return }
             self.emit(["t": "state", "state": names[newState] ?? "new"])
             if newState == .connected, let uuid = self.uuid, self.callKitUp { self.provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
-            if newState == .failed { self.endedOutside(tellServer: true) }
+            if newState == .failed { self.endedOutside(tellServer: true, why: "connection failed") }
         }
     }
 
@@ -240,7 +303,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func dataChannelDidChangeState(_ ch: RTCDataChannel) {
         // the far side closed the call (a goodbye, the time ran out): the server knows; the page and CallKit hear it
         if ch.readyState == .closed {
-            DispatchQueue.main.async { if ch === self.dc { self.endedOutside(tellServer: false) } }
+            DispatchQueue.main.async { if ch === self.dc { self.endedOutside(tellServer: false, why: "the far side closed") } }
         }
     }
 
