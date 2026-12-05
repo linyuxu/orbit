@@ -124,7 +124,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             let s = AVAudioSession.sharedInstance()
             self.log("route", ["out": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
             let out = s.currentRoute.outputs.first?.portType
-            if reason == .categoryChange && Date() < self.settleBy {  // (WebRTC's audio starting reconfigures the session: the user's choice again)
+            if Date() < self.settleBy {  // (WebRTC's audio starting reconfigures the session, whatever the reason given: the user's choice again)
                 if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute(); return }
             } else if reason == .override || reason == .categoryChange {  // (iOS's speaker button, the lock screen's: that is the choice now)
                 if out == .builtInSpeaker { self.speaker = true } else if out == .builtInReceiver { self.speaker = false }
@@ -337,6 +337,13 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.isAudioEnabled = true
         settleBy = Date().addingTimeInterval(4)
         applyRoute()
+        for d in [0.5, 1.5, 3.0] {  // (WebRTC's audio unit starts after this and may put the voice back at the ear)
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard let self, self.pc != nil, Date() < self.settleBy else { return }
+                let out = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
+                if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute() }
+            }
+        }
         log("audio on", ["callkit": true, "route": audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
 
