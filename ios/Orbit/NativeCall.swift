@@ -40,6 +40,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var speaker = true
     private var resignedAt = Date.distantPast   // (the app left the front: when, and whether it was in front till then)
     private var wasActive = false
+    private var settleBy = Date.distantPast    // (until then a route change is WebRTC's audio starting, after it the user's)
 
     init(emit: @escaping ([String: Any]) -> Void) {
         self.emit = emit
@@ -89,6 +90,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.audioSessionDidActivate(s)
         rtcAudio.isAudioEnabled = true
         audioUp = true
+        settleBy = Date().addingTimeInterval(4)
         applyRoute()
         log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }
@@ -122,9 +124,9 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             let s = AVAudioSession.sharedInstance()
             self.log("route", ["out": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
             let out = s.currentRoute.outputs.first?.portType
-            if reason == .categoryChange {  // (WebRTC's audio starting reconfigures the session: the user's choice again)
+            if reason == .categoryChange && Date() < self.settleBy {  // (WebRTC's audio starting reconfigures the session: the user's choice again)
                 if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) { self.applyRoute(); return }
-            } else if reason == .override {  // (the speaker button of iOS's own call screen: that is the choice now)
+            } else if reason == .override || reason == .categoryChange {  // (iOS's speaker button, the lock screen's: that is the choice now)
                 if out == .builtInSpeaker { self.speaker = true } else if out == .builtInReceiver { self.speaker = false }
             }
             self.sayRoute()
@@ -259,7 +261,9 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let c = RTCAudioSessionConfiguration.webRTC()
         c.category = AVAudioSession.Category.playAndRecord.rawValue
         c.mode = AVAudioSession.Mode.voiceChat.rawValue
-        c.categoryOptions = speaker ? [.allowBluetooth, .defaultToSpeaker] : [.allowBluetooth]
+        // (no .defaultToSpeaker: with it the receiver is not a route at all, and iOS's speaker button, on the lock
+        // screen, could not leave the speaker; the speaker is an override instead, which that button turns off and on)
+        c.categoryOptions = [.allowBluetooth]
         RTCAudioSessionConfiguration.setWebRTC(c)
         rtcAudio.lockForConfiguration()
         defer { rtcAudio.unlockForConfiguration() }
@@ -337,6 +341,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         rtcAudio.audioSessionDidActivate(audioSession)
         rtcAudio.isAudioEnabled = true
+        settleBy = Date().addingTimeInterval(4)
         applyRoute()
         log("audio on", ["callkit": true, "route": audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }

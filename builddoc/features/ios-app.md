@@ -19,8 +19,8 @@ button only locks. `orbit.nocallkit` (UserDefaults) runs a call without CallKit.
    replaced; the CallKit call and the audio go on).
 3. `ios/Orbit/NativeCall.swift`: the media. The first offer starts an outgoing CallKit call, which activates the
    audio session (`.playAndRecord`, `.voiceChat`); `RTCAudioSession` uses manual audio. The route: the speaker
-   (`overrideOutputAudioPort`, and `.defaultToSpeaker` in WebRTC's own configuration, which it applies when its audio
-   starts), or the receiver (`localStorage orbit.callSpeaker` "0"); headphones and Bluetooth are left alone; iOS's own
+   (`overrideOutputAudioPort`, applied again while WebRTC's audio starts and reconfigures the session; not
+   `.defaultToSpeaker`, which leaves iOS's own speaker button, the lock screen's, nothing to switch to), or the receiver (`localStorage orbit.callSpeaker` "0"); headphones and Bluetooth are left alone; iOS's own
    call screen's speaker button is followed. Its events go to page.log (`kind: "app call"`). Events to the page: `state` (the connection), `dc` (the data channel's
    captions), `muted` (from the lock screen), `ended`. Ended from the lock screen, or the data channel closed by the
    far side (a goodbye, expiry), the app ends the CallKit call and, for the lock screen, posts `/api/live/stop` with
