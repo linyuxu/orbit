@@ -11,11 +11,11 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
     static var openAppWhenRun = false
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {  // (no dialog: an empty one ended in an AppIntents assertion, 10:31:01)
         let call = NativeCall.shared
         if call.live {
             call.endHere()
-            return .result(dialog: "Call ended")
+            return .result()
         }
         do {
             try await call.startHere()
@@ -25,7 +25,7 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
                 try await NativeCall.shared.startHere()
             }
         }
-        return .result(dialog: "")
+        return .result()
     }
 }
 
