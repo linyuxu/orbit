@@ -315,17 +315,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         if ending { finished(); action.fulfill(); return }  // (the page asked)
-        // The side button, pressed with the app in front, ends a call at the ear (iOS's rule for phone calls): not
-        // this one, which goes on locked. An End tapped on the lock screen or iOS's call screen comes with the app
-        // already in the background (or long since resigned): that one ends it.
-        let state = UIApplication.shared.applicationState
-        let justResigned = Date().timeIntervalSince(resignedAt) < 1.5
-        if state == .active || (state == .inactive && justResigned) || (state == .background && justResigned && wasActive) {
-            log("side button: the call goes on", ["state": state.rawValue])
-            action.fail()
-            return
-        }
-        endedOutside(tellServer: true, why: "CallKit end (the lock screen's End)")
+        // The lock screen's End, or the side button with the call at the ear (iOS's rule for a phone call: refusing
+        // that end left the call without its microphone, 2026-12-04; Settings → Accessibility → Touch → Prevent Lock
+        // to End Call is the way to keep it).
+        let front = UIApplication.shared.applicationState != .background || Date().timeIntervalSince(resignedAt) < 1.5
+        endedOutside(tellServer: true, why: front ? "CallKit end with the app in front (the side button, at the ear)" : "CallKit end (the lock screen's End)")
         action.fulfill()
     }
 
