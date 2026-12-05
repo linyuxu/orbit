@@ -78,29 +78,31 @@ PY
 rm -f "$J"
 [ -n "$DEV" ] || { say "no iPhone in reach (cable, or the same Wi-Fi once paired)"; exit 2; }
 
-# A locked iPhone takes no install (its developer disk image needs it unlocked): ask on the phone, wait a while.
-locked() {
+locked() {  # (passcodeRequired: locked now)
   local j; j=$(mktemp)
   xcrun devicectl device info lockState --device "$DEV" --json-output "$j" >/dev/null 2>&1 || { rm -f "$j"; return 1; }
   python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))['result'].get('passcodeRequired') else 1)" "$j"; local rc=$?
   rm -f "$j"; return $rc
 }
-if locked; then
-  if [ "$MODE" = "--refresh" ]; then
-    orbit-agent notify --key "ios-unlock-$(date +%F)" "Orbit app: unlock the iPhone for a minute" \
-      "The Mac re-signs the app now (it stops opening $(( 7 - age / 86400 )) day(s) from now otherwise)." >/dev/null 2>&1 || true
-  fi
-  say "the iPhone is locked: waiting for it to be unlocked (20 min at most)"
-  for _ in $(seq 1 60); do sleep 20; locked || break; done
-  locked && { say "still locked: next time"; exit 3; }
-fi
 
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --quiet
 xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" build -quiet
 APP=build/Build/Products/Release-iphoneos/Orbit.app
-xcrun devicectl device install app --device "$DEV" "$APP"
+# A locked iPhone takes the install while its developer disk image is mounted (since its last restart, once unlocked);
+# after a restart it needs the phone unlocked: then ask on the phone, and wait for it (20 min at most).
+if ! xcrun devicectl device install app --device "$DEV" "$APP" > "$HOME/.orbit/ios-install.last" 2>&1; then
+  grep -qi "locked" "$HOME/.orbit/ios-install.last" || { cat "$HOME/.orbit/ios-install.last"; exit 4; }
+  if [ "$MODE" = "--refresh" ]; then
+    orbit-agent notify --key "ios-unlock-$(date +%F)" "Orbit app: unlock the iPhone for a minute" \
+      "The Mac re-signs the app now (it stops opening $(( 7 - age / 86400 )) day(s) from now otherwise)." >/dev/null 2>&1 || true
+  fi
+  say "the iPhone is locked (restarted since its last install): waiting for it to be unlocked (20 min at most)"
+  for _ in $(seq 1 60); do sleep 20; locked || break; done
+  locked && { say "still locked: next time"; exit 3; }
+  xcrun devicectl device install app --device "$DEV" "$APP"
+fi
 mkdir -p "$(dirname "$STATE")"
 printf '{"at": %s, "device": "%s"}\n' "$(date +%s)" "$DEV" > "$STATE"
 say "installed on $DEV; signed until $(date -v+7d '+%F')"
