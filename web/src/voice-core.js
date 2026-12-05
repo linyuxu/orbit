@@ -54,7 +54,7 @@ function setVoicePhase(p) {
   VOICE.phase = p;
   if (p !== was && VOICE_WORD[p] && p !== "ended" && nativeCall()) nativeSay("phase", { phase: VOICE_WORD[p] });  // (the lock screen's)
   syncAwake();
-  if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed) chime("end", VOICE.chime, { log: true });
+  if (p === "ended" && was !== "ended" && was !== "idle" && VOICE.chimed && !nativeCall()) chime("end", VOICE.chime, { log: true });  // (the app plays its own)
   if (p === "ended" && was !== "ended" && typeof loadUsage === "function") setTimeout(loadUsage, 4000);  // (the status bar's OpenAI cost)
   chimeIfReady();
   clearTimeout(VOICE.endTm);
@@ -366,6 +366,7 @@ function chimeWebAudio(kind, name) {
 function chimeIfReady() {
   const p = VOICE.phase;
   if (VOICE.chimed || !VOICE.pc || VOICE.pc.connectionState !== "connected" || !["listening", "speaking", "standby"].includes(p)) return;
+  if (nativeCall()) { VOICE.chimed = true; return; }  // (the iOS app plays the call's sounds itself, heard locked too)
   VOICE.chimed = true;
   chime("start", VOICE.chime, { log: true });
 }

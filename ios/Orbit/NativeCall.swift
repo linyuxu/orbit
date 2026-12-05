@@ -146,6 +146,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rtcAudio.audioSessionDidActivate(s)
         rtcAudio.isAudioEnabled = true
         audioUp = true
+        audioGen += 1
         settleRoute()
         log("audio on", ["route": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ","),
                          "input": s.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ","),
@@ -198,7 +199,13 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         self.base = base; self.token = token; ending = false; self.speaker = speaker
         let d = UserDefaults.standard  // (what a call started without the page needs: the server, the session)
         if !base.isEmpty { d.set(base, forKey: "orbit.base"); d.set(token, forKey: "orbit.token") }
-        if !sid.isEmpty { d.set(sid, forKey: "orbit.lastSid"); d.set(name, forKey: "orbit.lastName") }
+        if !sid.isEmpty {
+            d.set(sid, forKey: "orbit.lastSid"); d.set(name, forKey: "orbit.lastName")
+            var calls = d.dictionary(forKey: "orbit.calls") as? [String: Double] ?? [:]  // (each session's last call: the pick's)
+            calls[sid] = Date().timeIntervalSince1970
+            if calls.count > 200 { calls = Dictionary(uniqueKeysWithValues: calls.sorted { $0.value > $1.value }.prefix(200).map { ($0.key, $0.value) }) }
+            d.set(calls, forKey: "orbit.calls")
+        }
         d.set(speaker, forKey: "orbit.speaker")
         closePeer()
         if activity == nil && !audioUp && uuid == nil { activityStart(name) }
@@ -286,10 +293,58 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     private func finished() {
-        uuid = nil; callKitUp = false; callId = ""; muted = false; phase = "Connecting…"; nativeStarted = nil
+        let chimed = chimedStart
+        uuid = nil; callKitUp = false; callId = ""; muted = false; phase = "Connecting…"; nativeStarted = nil; chimedStart = false
         rtcAudio.isAudioEnabled = false
-        audioOff()
         activityEnd()
+        if chimed && audioUp {  // (the end sound, then the audio session goes: unless a new call has it by then)
+            chime(start: false)
+            let gen = audioGen
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                guard let self, self.audioGen == gen, self.pc == nil else { return }
+                self.audioOff()
+            }
+        } else {
+            audioOff()
+        }
+    }
+
+    // MARK: the call's sounds (the app's own: heard locked, in the call's route; the page's are silent here)
+    private var chimedStart = false
+    private var audioGen = 0
+    private var player: AVAudioPlayer?
+
+    /// Start: three rising notes (G5 C6 E6), end: falling (E6 C6 G5); about 0.6 s, loud enough to notice in a pocket.
+    private func chime(start: Bool) {
+        let notes: [Double] = start ? [783.99, 1046.5, 1318.51] : [1318.51, 1046.5, 783.99]
+        player = try? AVAudioPlayer(data: Self.tones(notes))
+        player?.volume = 1
+        player?.play()
+        log(start ? "start sound" : "end sound")
+    }
+
+    static func tones(_ notes: [Double], note: Double = 0.17, gap: Double = 0.03, level: Double = 0.8) -> Data {
+        let rate = 24000.0
+        var pcm = [Int16]()
+        for f in notes {
+            let n = Int(note * rate)
+            for i in 0..<n {
+                let t = Double(i) / rate
+                let env = min(1, t / 0.008) * exp(-3.2 * t / note)  // (a quick attack, a bell's decay)
+                let v = (sin(2 * .pi * f * t) + 0.25 * sin(4 * .pi * f * t)) / 1.25 * env * level
+                pcm.append(Int16(max(-1, min(1, v)) * 32767))
+            }
+            pcm.append(contentsOf: [Int16](repeating: 0, count: Int(gap * rate)))
+        }
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        let bytes = UInt32(pcm.count * 2)
+        d.append("RIFF".data(using: .ascii)!); u32(36 + bytes); d.append("WAVEfmt ".data(using: .ascii)!)
+        u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate) * 2); u16(2); u16(16)
+        d.append("data".data(using: .ascii)!); u32(bytes)
+        pcm.withUnsafeBufferPointer { d.append(Data(buffer: $0)) }
+        return d
     }
 
     private func stopOnServer() {
@@ -437,6 +492,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             guard pc === self.pc else { return }
             self.emit(["t": "state", "state": names[newState] ?? "new"])
             if newState == .connected, let uuid = self.uuid, self.callKitUp { self.provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
+            if newState == .connected && !self.chimedStart { self.chimedStart = true; self.chime(start: true) }
             if newState == .failed { self.endedOutside(tellServer: true, why: "connection failed") }
         }
     }
@@ -484,7 +540,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         }
         guard !base.isEmpty else { throw CallError(name: "NotPaired", message: "Open Orbit and paste its iPhone link first") }
         var sid = d.string(forKey: "orbit.lastSid") ?? "", name = d.string(forKey: "orbit.lastName") ?? "Orbit"
-        if sid.isEmpty { (sid, name) = try await pickSession(base: base, token: token) }
+        do { (sid, name) = try await pickSession(base: base, token: token) }
+        catch where !sid.isEmpty { log("pick failed: the last call's session", ["error": error.localizedDescription]) }
         let speaker = d.object(forKey: "orbit.speaker") as? Bool ?? true
         let sdp: String = try await withCheckedThrowingContinuation { c in
             DispatchQueue.main.async {
@@ -529,25 +586,50 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         }
     }
 
-    /// No call yet: the Assistant (a session named so, or in a folder named so; the most recent of them), else the
-    /// session last at work, else any (Fleet helpers aside).
+    /// Whom the Action button and Siri call: the Assistant first (the sessions of the group named Assistant and its
+    /// subgroups, else a session named so or in a folder named so): the one last called there, else the one last at
+    /// work there; no Assistant: the session last called; else the one last at work; else any (Fleet helpers aside).
     private func pickSession(base: String, token: String) async throws -> (String, String) {
         guard let u = URL(string: base + "/api/sessions") else { throw CallError(name: "NativeError", message: "no server") }
         var rq = URLRequest(url: u, timeoutInterval: 15)
         if !token.isEmpty { rq.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let (data, _) = try await URLSession.shared.data(for: rq)
-        let all = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["sessions"] as? [[String: Any]] ?? []
+        let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let all = top["sessions"] as? [[String: Any]] ?? [], groups = top["groups"] as? [[String: Any]] ?? []
         let xs = all.filter { ($0["fleet"] as? Bool) != true && ($0["closed"] as? Bool) != true && $0["id"] is String }
-        func last(_ x: [String: Any]) -> Double { ((x["last"] as? [String: Any])?["time"] as? Double) ?? (x["created"] as? Double) ?? 0 }
-        func isAssistant(_ x: [String: Any]) -> Bool {
-            let name = (x["name"] as? String ?? "").lowercased()
-            let folder = ((x["cwd"] as? String ?? "") as NSString).lastPathComponent.lowercased()
-            return name == "assistant" || folder == "assistant"
+        guard !xs.isEmpty else { throw CallError(name: "NoSession", message: "no session to call") }
+        let calls = UserDefaults.standard.dictionary(forKey: "orbit.calls") as? [String: Double] ?? [:]
+        func id(_ x: [String: Any]) -> String { x["id"] as? String ?? "" }
+        func called(_ x: [String: Any]) -> Double { calls[id(x)] ?? 0 }
+        func worked(_ x: [String: Any]) -> Double { ((x["last"] as? [String: Any])?["time"] as? Double) ?? (x["created"] as? Double) ?? 0 }
+        // the Assistant group and its subgroups
+        var inGroup = Set(groups.filter { ($0["name"] as? String ?? "").lowercased() == "assistant" }.compactMap { $0["id"] as? String })
+        var grew = true
+        while grew {
+            let more = groups.filter { g in (g["parent"] as? String).map { inGroup.contains($0) } ?? false }.compactMap { $0["id"] as? String }
+            grew = !Set(more).isSubset(of: inGroup); inGroup.formUnion(more)
         }
-        let pick = xs.filter(isAssistant).max { last($0) < last($1) } ?? xs.max { last($0) < last($1) } ?? xs.randomElement()
-        guard let p = pick, let id = p["id"] as? String else { throw CallError(name: "NoSession", message: "no session to call") }
-        log("picked a session", ["sid": id, "assistant": isAssistant(p)])
-        return (id, p["name"] as? String ?? "Orbit")
+        var assistants = xs.filter { inGroup.contains($0["group"] as? String ?? "") }
+        if assistants.isEmpty {
+            assistants = xs.filter {
+                ($0["name"] as? String ?? "").lowercased() == "assistant"
+                    || ((($0["cwd"] as? String ?? "") as NSString).lastPathComponent.lowercased() == "assistant")
+            }
+        }
+        let pick: [String: Any]?, why: String
+        if !assistants.isEmpty {
+            let c = assistants.filter { called($0) > 0 }.max { called($0) < called($1) }
+            pick = c ?? assistants.max { worked($0) < worked($1) }; why = c != nil ? "assistant, last called" : "assistant, last at work"
+        } else if let c = xs.filter({ called($0) > 0 }).max(by: { called($0) < called($1) }) {
+            pick = c; why = "last called"
+        } else if let w = xs.max(by: { worked($0) < worked($1) }), worked(w) > 0 {
+            pick = w; why = "last at work"
+        } else {
+            pick = xs.randomElement(); why = "any"
+        }
+        guard let p = pick else { throw CallError(name: "NoSession", message: "no session to call") }
+        log("picked a session", ["sid": id(p), "why": why])
+        return (id(p), p["name"] as? String ?? "Orbit")
     }
 
     /// The page takes over a call it did not start (it shows it, mutes it, hangs it up as its own).
