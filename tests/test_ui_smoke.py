@@ -2811,7 +2811,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         """The call's start / end chime is a sound file made here (it decodes: its length, its loudest at 0.75 / 0.55),
         played by an audio element the starting tap unlocked (the voice's route: on an iPhone in a call Web Audio is
         faint, the user heard no ding); each one logged to page.log (how it played). The default is G4, not G3, at
-        0.5 / 0.42 (0.75 was shrill)."""
+        0.9 / 0.8, harmonic partials only (0.75 with inharmonic ones was shrill, 0.5 was not heard)."""
         for name, page in self.each():
             self.open(page)
             got = page.evaluate("""async () => {
@@ -2822,8 +2822,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
               return { start: await info('start'), end: await info('end'), note: CHIMES[CHIME_DEFAULT].notes[0] }; }""")
             self.assertEqual(got["note"], 392.0, name)
             self.assertTrue(0.6 < got["start"][0] < 1.2, (name, got))
-            self.assertAlmostEqual(got["start"][1], 0.5, delta=0.03, msg=name)  # (softer: it was shrill at 0.75, 12-05)
-            self.assertAlmostEqual(got["end"][1], 0.42, delta=0.03, msg=name)
+            self.assertAlmostEqual(got["start"][1], 0.9, delta=0.03, msg=name)  # (loud, without the shrill partials: 12-05)
+            self.assertAlmostEqual(got["end"][1], 0.8, delta=0.03, msg=name)
             logs = []
             page.route("**/api/log", lambda route, req: (logs.append(json.loads(req.post_data or "{}")), route.fulfill(status=200, body="{}")))
             page.evaluate("""() => { CHIME.el = new Audio(); window.__played = [];

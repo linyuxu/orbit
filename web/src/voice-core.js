@@ -330,8 +330,8 @@ const CHIMES = {
             partials: [[1, 1, 1], [4, 0.3, 0.18], [9.2, 0.05, 0.08]] },                                     // a marimba's knock
   bell:   { label: "Low bell", notes: [174.61, 261.63], gap: 0.13, peak: 0.2, attack: 0.005, decay: 0.62, lp: 3000,
             partials: [[1, 1, 1], [2, 0.32, 0.7], [2.76, 0.16, 0.5], [5.4, 0.05, 0.3]] },                   // F3 → C4, a bowl's tone
-  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.015, decay: 0.75, lp: 2000, level: [0.5, 0.42],
-            partials: [[1, 1, 1], [2, 0.22, 0.6], [3, 0.05, 0.4]] },  // one soft strike (G4: a phone's speaker gives little under 300 Hz); harmonic partials only, under 2 kHz, a slower attack: it was shrill (12-05)
+  single: { label: "Single", notes: [392.0], gap: 0, peak: 0.3, attack: 0.01, decay: 0.75, lp: 2500, level: [0.9, 0.8],
+            partials: [[1, 1, 1], [2, 0.4, 0.65], [3, 0.1, 0.45]] },  // one strike, G4: harmonic partials only (no 2.76x / 5.4x: it was shrill), under 2.5 kHz; loud (at 0.5 it was not heard) with the octave a phone's speaker carries (12-05)
   bowl:   { label: "Bowl", notes: [174.61, 261.63], gap: 0.13, peak: 0.13, attack: 0.008, decay: 0.75, lp: 2800,
             partials: [[1, 1, 1], [1.006, 0.7, 1], [2.76, 0.14, 0.55], [2.77, 0.1, 0.55], [5.4, 0.04, 0.3]] },  // two a hair apart: it shimmers
   temple: { label: "Temple", notes: [174.61, 261.63], gap: 0.12, peak: 0.22, attack: 0.002, decay: 0.55, lp: 3200,
