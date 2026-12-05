@@ -93,6 +93,8 @@ class FakeLive:
         # dictation (services/dictate.py): what the transcriber and the clean-up got, and what they answer
         self.transcribe_calls: list[dict] = []
         self.polish_calls: list[dict] = []
+        self.judge_calls: list[dict] = []
+        self.judge = "no"  # (the hang-up judge's answer)
         self.transcript = "嗯 帮我看一下 gamma2，不对，gammarc2 的结果"
         self.polished = "帮我看一下 gammarc2 的结果。"
         self.polish_status = 0  # non-zero: the clean-up fails with this status
@@ -372,6 +374,9 @@ class Handler(BaseHTTPRequestHandler):
             f.transcribe_calls.append(fields)
             return self._json({"text": f.transcript, "usage": {"type": "duration", "seconds": 3}})
         b = self._body()
+        if self.path == "/v1/chat/completions" and str(((b.get("messages") or [{}])[0]).get("content", "")).startswith("A user is in a voice call"):
+            f.judge_calls.append(b)  # (the hang-up judge: session.judge_hang_up)
+            return self._json({"choices": [{"message": {"role": "assistant", "content": f.judge}}]})
         if self.path == "/v1/chat/completions":
             f.polish_calls.append(b)
             if f.polish_status:

@@ -46,9 +46,11 @@ function renderCallBtn() {
   ob.querySelector(".vorbst").textContent = orb ? VOICE_WORD[VOICE.phase] + (VOICE.muted && voiceLive() ? " · muted (⌘⇧A)" : VOICE.phase === "standby" ? " · speak to wake it" : "") : "";
   ob.classList.toggle("muted", VOICE.muted);
   renderCallPill(name);
-  st.hidden = !on || orb;
-  st.textContent = on ? (here || !name ? VOICE_WORD[VOICE.phase] : `${VOICE_WORD[VOICE.phase]} · ${name}`) : "";
-  st.className = `callst${on ? " call-" + VOICE.phase : ""}${on && here && VOICE.typing ? " back" : ""}`;
+  // the state under the input: only the session in the call (after "切到 X" it moves there; another device's too)
+  const awayHere = away && VOICE.away.sid === S.current;
+  st.hidden = orb || !(on && here) && !awayHere;
+  st.textContent = on && here ? VOICE_WORD[VOICE.phase] : awayHere ? `${VOICE_WORD[VOICE.away.phase] || "In a call"} · another device` : "";
+  st.className = `callst${on && here ? " call-" + VOICE.phase : awayHere ? " call-" + VOICE.away.phase : ""}${on && here && VOICE.typing ? " back" : ""}`;
   st.title = on && here && VOICE.typing ? "Show the voice again" : "";
 }
 /* The call wherever you are (the status bar, every tab): its state and session; a click: mute, go to it, hang up. */

@@ -168,6 +168,39 @@ def hangs_up(words: str) -> bool:
     return len(clauses) > 1 and only(clauses[-1])
 
 
+# Words about the call's end the rules above do not settle ("那你就把它挂了呗", "可以结束了"): a small model reads the turn
+# (with what the voice had just said) and says whether the user asks to end the call now, or talks about something else
+# (the hang-up feature, a quote, a task). It runs only when such a word is there.
+HANG_HINT = re.compile(r"挂|结束|关掉|关闭|拜拜|再见|先这样|hang\s*up|end\s+(the\s+)?call|bye|that'?s all", re.I)
+JUDGE_MODEL = "gpt-6-luna"
+JUDGE = ("A user is in a voice call with an AI assistant. Does the user's last turn ask to end the call now (hang up)? "
+         "Answer no when they talk about how hanging up should work, quote someone, or ask for a task that closes or "
+         "ends something else. Answer only yes or no.")
+
+
+def judge_hang_up(state_dir, words: str, voice_said: str = "", timeout: float = 6) -> bool | None:
+    """yes / no from the model; None when it could not answer (no key, an error): the rules' answer stands."""
+    body = {"model": JUDGE_MODEL, "reasoning_effort": "none", "max_completion_tokens": 3,
+            "messages": [{"role": "system", "content": JUDGE},
+                         {"role": "user", "content": (f"The assistant had just said: {voice_said[-300:]}\n" if voice_said else "")
+                                                     + f"The user said: {words[-600:]}"}]}
+    for k in keys.entries(state_dir, "openai"):
+        rq = urllib.request.Request(keys.OPENAI_BASE + "/v1/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                    headers={"Authorization": "Bearer " + k["key"], "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(rq, timeout=timeout) as r:
+                d = json.loads(r.read())
+            a = str(((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip().lower()
+            return a.startswith("yes") or a.startswith("是")
+        except urllib.error.HTTPError as e:
+            if e.code in keys.FAILOVER:
+                continue
+            return None
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            return None
+    return None
+
+
 def takes_back(words: str) -> bool:
     return _only(_norm(words), TAKE_BACK_VERBS, TAKE_BACK_FILL)
 
@@ -1450,9 +1483,24 @@ class Call:
             self.bye_seq = max(f["seq"] for f in said)
             words = "".join(f["text"] for f in ordered(said))
             if not hangs_up(words):
+                if HANG_HINT.search(switch.clean(words)):  # (a word of ending the call: the model judges the intent)
+                    voice = "".join(f["text"] for f in ordered([f for f in self.frags if f["who"] == "voice"])[-12:])
+                    threading.Thread(target=self._judge_bye, args=(words, voice), daemon=True).start()
                 return
             self.hanging = True
         self.log("hang_up_heard", words=words)
+        self._later(0, self._hang_up_after_bye)
+
+    def _judge_bye(self, words: str, voice: str) -> None:
+        t0 = time.time()
+        yes = judge_hang_up(self.desk.state_dir, words, voice)
+        self.log("hang_up_judged", words=words[-200:], yes=yes, ms=round((time.time() - t0) * 1000))
+        if not yes:
+            return
+        with self.lock:
+            if self.closing or self.ended or getattr(self, "hanging", False):
+                return
+            self.hanging = True
         self._later(0, self._hang_up_after_bye)
 
     def _hang_up_after_bye(self) -> None:

@@ -11,7 +11,7 @@
         }
       }
     },
-    "Call ${applicationName}": {
+    "${applicationName} voice": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {

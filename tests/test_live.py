@@ -659,6 +659,22 @@ class LiveTest(test_skeleton.SkeletonTest):
         log = Path(self.state, "live", r["call"] + ".jsonl").read_text()
         self.assertIn('"hang_up_heard"', log)
 
+    def test_a_hang_up_the_rules_miss_is_judged(self):
+        """Words of ending the call the rules do not settle ("那就可以结束了吧") go to a small model with what the voice had
+        just said; it says yes: the call ends after the voice's goodbye. It says no (a mention): the call goes on."""
+        s, r = self.start_call("Judged bye")
+        self.fake.judge = "no"
+        self.fake.emit(t_in("挂断这个功能以后再说", 500, 1500, "j0"))
+        time.sleep(self.desk.live.call.cfg["live_turn_pause"] + 1.5)
+        self.assertNotIn(self.live_state().get("phase"), ("ended", None))
+        self.fake.judge = "yes"
+        self.fake.emit(t_out("还有别的吗?", 1700, 2200, "o0"), t_in("嗯,那就可以结束了吧", 3000, 3800, "j1"))
+        self.assertTrue(wait(lambda: self.live_state().get("phase") in ("ended", None), 15))
+        log = Path(self.state, "live", r["call"] + ".jsonl").read_text()
+        self.assertIn('"hang_up_judged"', log)
+        self.assertIn("还有别的吗", json.dumps(self.fake.judge_calls[-1], ensure_ascii=False))
+        self.fake.judge = "no"
+
     def test_the_sessions_agent_hangs_up(self):
         """orbit-agent hangup (POST /api/live/hangup with its session): the call with that session ends; another
         session's agent ends nothing here."""

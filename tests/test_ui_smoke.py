@@ -2905,6 +2905,34 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("delete window.OrbitNative; delete window.webkit; 0")
         self.req("POST", f"/api/sessions/{sid}/close")  # (its row would push a later test's drag rows down the Groups panel)
 
+    def test_the_call_state_follows_a_switch(self):
+        """After "切到 X" the call's state under the input moves to X's conversation and leaves the old one's; a call
+        another device holds shows there too ("· another device")."""
+        a, b = self.new_session("switch from")["id"], self.new_session("switch to")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"""() => {{ switchTo({json.dumps(a)});
+              VOICE.call = 'c-sw'; VOICE.sid = {json.dumps(a)}; VOICE.mic = {{ getAudioTracks: () => [], getTracks: () => [] }};
+              VOICE.pc = {{ connectionState: 'connected', close() {{}} }}; VOICE.chimed = true; setVoicePhase('listening'); }}""")
+            page.wait_for_timeout(200)
+            self.assertFalse(page.evaluate("$('#voiceorb').hidden"), name)  # (the call's session in front: its orb)
+            page.evaluate(f"voiceEvent({{ t: 'live', kind: 'state', call: 'c-sw', state: {{ sid: {json.dumps(b)}, phase: 'listening' }} }}); 0")
+            page.wait_for_timeout(200)
+            self.assertEqual(page.evaluate("VOICE.sid"), b, name)
+            self.assertEqual(page.evaluate("[$('#voiceorb').hidden, $('#callst').hidden]"), [True, True], name)  # (the old one: nothing)
+            page.evaluate(f"switchTo({json.dumps(b)}); 0"); page.wait_for_timeout(300)
+            self.assertFalse(page.evaluate("$('#voiceorb').hidden"), name)
+            # another device's call, now with b: the state under b's input, none under a's
+            page.evaluate("VOICE.call = null; VOICE.pc = VOICE.mic = null; VOICE.phase = 'idle'; renderCaps(); 0")
+            page.evaluate(f"voiceEvent({{ t: 'live', kind: 'state', call: 'c-away', state: {{ sid: {json.dumps(b)}, phase: 'listening' }} }}); 0")
+            page.wait_for_timeout(200)
+            self.assertEqual(page.evaluate("[$('#callst').hidden, $('#callst').textContent]"), [False, "Listening · another device"], name)
+            page.evaluate(f"switchTo({json.dumps(a)}); 0"); page.wait_for_timeout(300)
+            self.assertTrue(page.evaluate("$('#callst').hidden"), name)
+            page.evaluate("voiceEvent({ t: 'live', kind: 'state', call: 'c-away', state: { phase: 'ended' } }); 0")
+        for sid in (a, b):
+            self.req("POST", f"/api/sessions/{sid}/close")
+
     def close_file_tabs(self, prefix: str):
         """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put
         back by the other's), so the next test's Groups panel is as it was."""

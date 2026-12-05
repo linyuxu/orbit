@@ -146,6 +146,11 @@ def codex_account(timeout: float = 20) -> dict[str, Any] | None:
             p.kill(); p.wait(timeout=3)
         except Exception:  # noqa: BLE001
             pass
+        for f in (p.stdin, p.stdout):  # (its pipes too)
+            try:
+                f.close()
+            except Exception:  # noqa: BLE001
+                pass
     res = (r or {}).get("result")
     if not isinstance(res, dict):
         return None

@@ -35,7 +35,7 @@ struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundCont
 struct OrbitShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: StartCallIntent(),
-                    phrases: ["Talk to \(.applicationName)", "Call \(.applicationName)"],  // ("Assistant", "助理": other names of the app, Info.plist)
+                    phrases: ["Talk to \(.applicationName)", "\(.applicationName) voice"],  // ("Assistant", "助理": other names of the app, Info.plist)
                     shortTitle: "Orbit call", systemImageName: "waveform")
     }
 }
