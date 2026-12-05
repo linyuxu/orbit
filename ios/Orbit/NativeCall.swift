@@ -473,6 +473,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
                 self.offer(base: base, token: token, name: name, sid: sid, speaker: speaker) { c.resume(with: $0) }
             }
         }
+        let noActivity = await MainActor.run { self.activity == nil && UIApplication.shared.applicationState != .active }
+        if noActivity {  // (iOS records in the background only with the call's Live Activity: refused, the app opens instead)
+            await MainActor.run { self.endedOutside(tellServer: false, why: "no Live Activity in the background") }
+            throw CallError(name: "NeedsForeground", message: "Orbit opens to start the call")
+        }
         guard let u = URL(string: base + "/api/live/start") else { throw CallError(name: "NativeError", message: "no server") }
         var rq = URLRequest(url: u, timeoutInterval: 20)
         rq.httpMethod = "POST"

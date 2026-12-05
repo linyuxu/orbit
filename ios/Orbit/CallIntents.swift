@@ -5,7 +5,7 @@ import Foundation
 /// Assistant, else the session last at work, else any), started
 /// without opening the app, the phone locked too (AudioRecordingIntent: iOS lets it record in the background, as
 /// long as a Live Activity shows it: the call's own, with End and Speaker). Pressed again in a call: it hangs up.
-struct StartCallIntent: AudioRecordingIntent {
+struct StartCallIntent: AudioRecordingIntent, LiveActivityIntent, ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "Orbit call"
     static var description = IntentDescription("Start a voice call with the session you last called, or your Assistant (in a call: hang up).")
     static var openAppWhenRun = false
@@ -17,7 +17,14 @@ struct StartCallIntent: AudioRecordingIntent {
             call.endHere()
             return .result(dialog: "Call ended")
         }
-        try await call.startHere()
+        do {
+            try await call.startHere()
+        } catch let e as CallError where e.name == "NeedsForeground" {
+            // (the Live Activity refused in the background: the app comes to the front, unlocked, and calls from there)
+            throw needsToContinueInForegroundError("Open Orbit to start the call") {
+                try await NativeCall.shared.startHere()
+            }
+        }
         return .result(dialog: "")
     }
 }
