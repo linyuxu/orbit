@@ -451,6 +451,8 @@ async function settingsVoice(pane, keys) {
     options: [{ value: "raw", label: "As said", title: "The transcript, not cleaned up" },
               { value: "light", label: "Clean", title: "Corrections applied, fillers out, punctuation; the sentences as said" },
               { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
+  toggleSwitch(setRow(pane, "Sounds", "A short tick as it starts listening and as it stops, as Typeless (lighter than a call's)."), {
+    on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
   setHeading(pane, "Keys");
   keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go)."), "dictate");
   keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them."), "voice");

@@ -15,7 +15,10 @@ cursor; nothing is sent. Not a call (`gpt-live.md`): no voice answers, no reques
 While it listens the 🎤 is red (on a light tint) and a pill over the field gives the time and how to finish (on the
 phone a tap on the pill cancels). Done, the pill says "Thinking…" over a bar that runs for the time it should take
 (1.8 s + a tenth of the recording, 2–10 s), waits at 90% for the answer, then fills (the server says nothing in
-between: one request). Under 0.4 s is no dictation.
+between: one request). Under 0.4 s is no dictation. **Sounds** (as Typeless; `live_dictate_sound`, Settings → Voice →
+Dictation → Sounds, on by default): a short rising tick (A5 → E6, ~0.15 s) as it starts listening, a falling one as it
+stops (cancelled: softer), lighter than a call's ding; made and played as a call's chime is (`voice-core.js chimeUrl`,
+an element a tap unlocked: on an iPhone with the microphone open Web Audio is faint).
 
 **Keys** (Settings → Voice → Keys, `key_dictate` / `key_voice`, every screen of the server): the dictation key and the
 voice call's (⌘⇧V by default), as `keys.js` `comboOf` writes them, with a modifier; a right-hand modifier alone

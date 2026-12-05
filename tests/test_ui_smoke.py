@@ -2763,6 +2763,49 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.unroute("**/api/dictate*")
             page.evaluate("input.value = ''; 0")
 
+    def test_dictation_ticks_as_it_starts_and_stops(self):
+        """Dictation's sounds (as Typeless): a rising tick as it starts listening, a falling one as it stops (softer
+        when cancelled), through an element a tap unlocked; Settings → Voice → Dictation → Sounds off: none."""
+        sid = self.new_session("dictation-ticks")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        played = """() => __snd.map(u => { const k = [...CHIME.urls].find(([, v]) => v === u); return k ? k[0] : u; })"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.route("**/api/dictate*", lambda route, req: route.fulfill(status=200, content_type="application/json",
+                                                                              body=json.dumps({"raw": "x", "text": "x.", "level": "light"})))
+            page.evaluate(mic)
+            page.evaluate("""() => { window.__snd = []; DSND.el = new Audio(); DSND.el._open = true;
+              DSND.el.play = function () { if (!this.muted) __snd.push(this.src); return Promise.resolve(); }; }""")
+            try:
+                page.click("#inputhost .cm-content")
+                box = page.locator("#dictbtn").bounding_box(); cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                page.mouse.move(cx, cy); page.mouse.down(); page.mouse.up()
+                page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(600)
+                page.mouse.down(); page.mouse.up()
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertEqual(page.evaluate(played), ["start:dict:", "end:dict:"], name)
+                # cancelled: the falling tick, softer
+                page.evaluate("__snd.length = 0; 0")
+                page.mouse.down(); page.mouse.up(); page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(500)
+                page.keyboard.press("Escape")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec')", timeout=3000)
+                self.assertEqual(page.evaluate(played), ["start:dict:", "end:dict:0.35"], name)
+                # off: none
+                self.req("POST", "/api/settings", {"live_dictate_sound": False})
+                page.wait_for_function("() => S.settings.live_dictate_sound === false", timeout=5000)
+                page.evaluate("__snd.length = 0; 0")
+                page.mouse.down(); page.mouse.up(); page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(500)
+                page.mouse.down(); page.mouse.up()
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertEqual(page.evaluate("__snd.length"), 0, name)
+            finally:
+                self.req("POST", "/api/settings", {"live_dictate_sound": True})
+                page.unroute("**/api/dictate*")
+                page.evaluate("input.value = ''; 0")
+
     def test_the_call_chime_plays_as_the_voice_does(self):
         """The call's start / end chime is a sound file made here (it decodes: its length, its loudest at 0.75 / 0.55),
         played by an audio element the starting tap unlocked (the voice's route: on an iPhone in a call Web Audio is

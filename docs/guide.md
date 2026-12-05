@@ -170,7 +170,7 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
 - **Right ⌥ dictation** (the microphone of an input: the main one, an Ask box, a follow-up; on the phone too): hold and
   talk, or tap, talk and tap again; Esc cancels. On the phone the input's microphone opens Dictation mode, as a voice
   call's view: no keyboard, a big Talk button (tap to start and stop, or hold) with Keyboard and Cancel beside it, the
-  words in the input above with Send; it stays on until you tap Keyboard or the text. A bar runs ("Thinking…") while the words
+  words in the input above with Send; it stays on until you tap Keyboard or the text. A short tick as it starts listening and as it stops (Settings → Voice → Dictation → Sounds). A bar runs ("Thinking…") while the words
   are written; they go in at the cursor, nothing is sent: transcribed with your
   session's terms (its name, folder, the technical words of its recent requests, so `gammarc2` stays `gammarc2`) and
   cleaned up, your corrections applied ("Wednesday, no, Thursday" → "Thursday") and fillers dropped; ⌘Z after gives

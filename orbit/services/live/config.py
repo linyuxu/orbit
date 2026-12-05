@@ -50,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "live_chime_sound": "single",  # which (the page makes them: web/src/voice-core.js CHIMES)
     "live_detail": "brief",  # results: brief (one to three sentences) | detailed (the key details too)
     "live_dictate": "light",  # dictation (the input's 🎤, services/dictate.py): raw | light (fixed) | rewrite (reorganized)
+    "live_dictate_sound": True,  # dictation's tick as it starts listening and as it stops (the page makes it: dictate.js)
     "live_context": True,    # the session's recent requests and answers at the call's start
     "live_prompt": "",       # the user's own instructions, after Orbit's
     "live_budget": 0.0,      # what the user said is left on their OpenAI account (USD; 0: not given); an API key cannot read it

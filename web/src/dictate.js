@@ -20,7 +20,33 @@ function keyLabel(combo) {  // "MS:KeyV" → "⌘⇧V" (macOS's order: ⌃⌥⇧
   const mods = [["C", "⌃"], ["A", "⌥"], ["S", "⇧"], ["M", "⌘"]].filter(([c]) => m.includes(c)).map(([, s]) => s).join("");
   return mods + (KEY_NAMES[k] || k.replace(/^Key|^Digit/, ""));
 }
-let KEY_RECORDING = false;  // (Settings is taking a key: no dictation by it)
+let KEY_RECORDING = false;
+/* Its sounds (Settings → Voice → Dictation → Sounds): a short rising tick as it starts listening, a falling one as it
+   stops (or is cancelled, softer), as Typeless; lighter and quicker than a call's ding. Made as a call's chime is
+   (voice-core.js chimeUrl) and played by an element a tap unlocked: on the iPhone, with the microphone open, Web Audio
+   is faint. */
+const DICT_SOUND = { notes: [880.0, 1318.5], gap: 0.055, peak: 0.3, attack: 0.002, decay: 0.16, lp: 7000,
+                     partials: [[1, 1, 1], [2, 0.22, 0.6], [3, 0.06, 0.4]] };
+const DSND = { el: null };
+const dictSoundOn = () => typeof chimeUrl === "function" && !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false);
+function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
+  if (!dictSoundOn()) return;
+  try {
+    if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
+    const el = DSND.el; if (el._open) return;
+    el.src = chimeUrl("start", "dict", DICT_SOUND); el.muted = true;
+    el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; el._open = true; }).catch(() => { el.muted = false; });
+  } catch {}
+}
+function dictSound(kind, soft = false) {
+  if (!dictSoundOn()) return;
+  try {
+    if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
+    const el = DSND.el;
+    el.src = chimeUrl(kind, "dict", DICT_SOUND, soft ? 0.35 : null); el.muted = false; el.currentTime = 0;
+    el.play().catch(() => setTimeout(() => el.play().catch(() => {}), 150));  // (the tap's unlock may come just after)
+  } catch {}
+}  // (Settings is taking a key: no dictation by it)
 const DICT = { rec: null, stream: null, chunks: [], view: null, btn: null, t0: 0, held: false, cancel: false, busy: false, tick: 0 };
 const HOLD_MS = 350;
 const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page: Esc; the phone's: a tap on the pill)  // down longer than this: held (let go: done); shorter: a tap (listens until the next)
@@ -83,6 +109,7 @@ if (!DICT_DESK && $("#dictview")) {
 async function dictStart(btn, held) {
   if (DICT.rec || DICT.busy) return;
   if (!dictOk()) { toast("Dictation: this browser cannot record"); return; }
+  dictSoundUnlock();  // (still in the tap or the key)
   const view = dictView(btn); if (!view) return;
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
   if (DICT_DESK) view.focus();  // (the phone: no keyboard comes up)
@@ -102,6 +129,7 @@ async function dictStart(btn, held) {
     toast("Dictation: cannot record (" + (e.name || e.message) + ")"); return;
   }
   DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now();
+  dictSound("start");
   dictState("rec");
   const show = () => {
     const s = Math.round((Date.now() - DICT.t0) / 1000);
@@ -112,6 +140,7 @@ async function dictStart(btn, held) {
 function dictStop(cancel = false) {
   const rec = DICT.rec; if (!rec) return;
   DICT.cancel = cancel;
+  dictSound("end", cancel);
   clearInterval(DICT.tick);
   try { rec.stop(); } catch { dictDone(rec); }
 }
@@ -159,7 +188,7 @@ document.addEventListener("pointerdown", e => {
     if (DICT.rec && Date.now() - DICT.t0 > HOLD_MS) dictStop(); else DICT.held = false; };
   addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true);
 }, true);
-document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-dictate]")) e.preventDefault(); }, true);
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-dictate]")) { e.preventDefault(); dictSoundUnlock(); } }, true);  // (a touch's click: iOS's gesture)
 /* Its key when it is a key with modifiers (⌥Space): the same, in the editor in front (held: talk; tapped: until it is
    pressed again). Esc cancels. */
 addEventListener("keydown", e => {

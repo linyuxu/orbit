@@ -281,10 +281,10 @@ function chimeReady() {
 }
 /* A chime as a sound file (WAV, made here once per sound): the same notes and partials as chime()'s, each partial's
    rise and exponential fall, a one-pole lowpass, its loudest at `level`. */
-function chimeUrl(kind, name) {
-  const key = kind + ":" + name;
+function chimeUrl(kind, name, spec = null, level = null) {  // (spec: a sound of its own, not a call's choice: dictation's)
+  const key = kind + ":" + name + ":" + (level || "");
   if (CHIME.urls.has(key)) return CHIME.urls.get(key);
-  const k = CHIMES[name] || CHIMES[CHIME_DEFAULT], rate = 24000;
+  const k = spec || CHIMES[name] || CHIMES[CHIME_DEFAULT], rate = 24000;
   const notes = kind === "end" ? [...k.notes].reverse() : k.notes;
   const len = Math.ceil(rate * ((notes.length - 1) * k.gap + k.decay + 0.12)), buf = new Float32Array(len);
   notes.forEach((f, i) => {
@@ -300,7 +300,8 @@ function chimeUrl(kind, name) {
   const a = 1 - Math.exp(-2 * Math.PI * k.lp / rate);  // (the lowpass)
   let y = 0, max = 0;
   for (let n = 0; n < len; n++) { y += a * (buf[n] - y); buf[n] = y; max = Math.max(max, Math.abs(y)); }
-  const level = kind === "end" ? 0.55 : 0.75, pcm = new DataView(new ArrayBuffer(44 + len * 2));
+  level = level || (kind === "end" ? 0.55 : 0.75);
+  const pcm = new DataView(new ArrayBuffer(44 + len * 2));
   const str = (o, x) => { for (let i = 0; i < x.length; i++) pcm.setUint8(o + i, x.charCodeAt(i)); };
   str(0, "RIFF"); pcm.setUint32(4, 36 + len * 2, true); str(8, "WAVEfmt "); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true);
   pcm.setUint16(22, 1, true); pcm.setUint32(24, rate, true); pcm.setUint32(28, rate * 2, true); pcm.setUint16(32, 2, true);
