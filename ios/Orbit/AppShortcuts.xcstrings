@@ -1,0 +1,10 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "${applicationName} call" : { "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "${applicationName} 通话" } } } },
+    "Start an ${applicationName} call" : { "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打开 ${applicationName} 通话" } } } },
+    "Call ${applicationName}" : { "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打给 ${applicationName}" } } } },
+    "Talk to ${applicationName}" : { "localizations" : { "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "和 ${applicationName} 说话" } } } }
+  },
+  "version" : "1.0"
+}

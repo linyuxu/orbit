@@ -403,6 +403,7 @@ window.__orbitNative = ev => {  // (the app → this page)
   } else if (ev.t === "state" && APPCALL.pc) APPCALL.pc._state(ev.state);
   else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
+  else if (ev.t === "adopt") nativeAdopt(ev);
   else if (ev.t === "route") { APPCALL.route = ev.out || ""; if (typeof ev.speaker === "boolean") APPCALL.speaker = ev.speaker; VOICE_UI.render(); }
   else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "" }).catch(() => {});  // (page.log: what the app's media did)
   else if (ev.t === "ended") {  // (hung up on the lock screen, or the far side closed: the app has told the server)
@@ -410,6 +411,19 @@ window.__orbitNative = ev => {  // (the app → this page)
     if (voiceLive()) { setVoicePhase("ended"); endMedia(); VOICE_UI.render(); }
   }
 };
+/* A call the app started without this page (the Action button, Siri): this page takes it over as its own. */
+function nativeAdopt(ev) {
+  if (!ev.call || VOICE.call === ev.call) return;
+  if (voiceLive()) return;  // (one call at a time: this page's own goes on)
+  VOICE.sid = ev.sid; VOICE.call = ev.call; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = !!ev.muted;
+  VOICE.away = null; VOICE.chimed = true;  // (the app has started it: no start chime now)
+  if (typeof ev.speaker === "boolean") APPCALL.speaker = ev.speaker;
+  VOICE.mic = nativeMic(); VOICE.mic._muted = !!ev.muted;
+  VOICE.pc = new NativePC(ev.sid); VOICE.pc.connectionState = "connected"; VOICE.dc = VOICE.pc.channel;
+  VOICE.dc.addEventListener("message", e => { try { voiceChannelEvent(JSON.parse(e.data)); } catch {} });
+  setVoicePhase("listening");
+  api("POST", "/api/log", { kind: "app call", what: "the page took over the app's call", call: ev.call }).catch(() => {});
+}
 class NativePC extends EventTarget {
   constructor(sid) {
     super();
@@ -422,7 +436,7 @@ class NativePC extends EventTarget {
   createDataChannel() { return this.channel; }
   async createOffer() {
     const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
-    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", speaker: APPCALL.speaker });
+    const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", sid: this.sid, speaker: APPCALL.speaker });
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }
@@ -550,3 +564,4 @@ function endMedia() {
 }
 /* The page closing hangs up (the request outlives the page). */
 addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended" && !nativeCall()) api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });
+if (nativeCall()) addEventListener("load", () => setTimeout(() => nativeSay("ready"), 300));  // (the app: a call it started before this page ran is taken over)

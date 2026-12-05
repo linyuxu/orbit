@@ -29,6 +29,13 @@ Not CallKit: iOS ends a CallKit call when the side button locks the phone, on th
    far side (a goodbye, expiry), the app ends the CallKit call and, for the lock screen, posts `/api/live/stop` with
    the call and the token itself: the page may be suspended then.
 
+4. The Action button and Siri (`ios/Orbit/CallIntents.swift`): `StartCallIntent`, an `AudioRecordingIntent` (iOS
+   18: it may record in the background while a Live Activity shows it), offered as App Shortcuts ("Orbit call",
+   "Call Orbit"; Chinese: "Orbit 通话", "打给 Orbit", `AppShortcuts.xcstrings`). It calls the last call's session
+   without opening the app: `NativeCall.startHere()` makes the offer and posts `/api/live/start` itself (the server
+   and token kept from the page's last call); pressed in a call, it hangs up. The page, when it runs, takes the call
+   over (`{t: "adopt"}`, `nativeAdopt`). Settings → Action Button → Shortcut → Orbit call.
+
 The rest (delegations, transcripts, hang-up words) is the server's, on the call's sideband, as for any page.
 
 ## Signing without a paid Apple account

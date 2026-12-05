@@ -6,7 +6,7 @@ import WebKit
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     static let linkKey = "orbit.link"
     private var web: WKWebView!
-    private lazy var call = NativeCall { [weak self] ev in self?.send(ev) }
+    private let call = NativeCall.shared
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -27,6 +27,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         web.allowsBackForwardNavigationGestures = false
         web.scrollView.contentInsetAdjustmentBehavior = .never  // (the page keeps to the safe area itself)
         web.isInspectable = true  // (Safari → Develop on the Mac)
+        call.emit = { [weak self] ev in self?.send(ev) }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.call.offerAdopt()  // (a call the Action button started while the page was away)
+        }
         view.addSubview(web)
         let lp = UILongPressGestureRecognizer(target: self, action: #selector(askLink))
         lp.numberOfTouchesRequired = 3
@@ -71,7 +75,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         switch op {
         case "offer":
             call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit",
-                       speaker: m["speaker"] as? Bool ?? true) { [weak self] r in
+                       sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true) { [weak self] r in
                 switch r {
                 case .success(let sdp): self?.reply(id, ["sdp": sdp])
                 case .failure(let e): self?.reply(id, error: e)
@@ -84,6 +88,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         case "mute": call.mute(m["on"] as? Bool ?? false)
         case "speaker": call.setSpeaker(m["on"] as? Bool ?? true)
         case "phase": call.setPhase(m["phase"] as? String ?? "")
+        case "ready": call.offerAdopt()
         case "close": call.closePeer()
         case "end": call.end()
         default: break

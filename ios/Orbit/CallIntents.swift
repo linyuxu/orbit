@@ -1,0 +1,31 @@
+import AppIntents
+import Foundation
+
+/// The Action button and Siri ("Orbit call", "打给 Orbit"): a voice call with the last call's session, started
+/// without opening the app, the phone locked too (AudioRecordingIntent: iOS lets it record in the background, as
+/// long as a Live Activity shows it: the call's own, with End and Speaker). Pressed again in a call: it hangs up.
+struct StartCallIntent: AudioRecordingIntent {
+    static var title: LocalizedStringResource = "Orbit call"
+    static var description = IntentDescription("Start a voice call with the session you last called (in a call: hang up).")
+    static var openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let call = NativeCall.shared
+        if call.live {
+            call.endHere()
+            return .result(dialog: "Call ended")
+        }
+        try await call.startHere()
+        return .result(dialog: "")
+    }
+}
+
+struct OrbitShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartCallIntent(),
+                    phrases: ["\(.applicationName) call", "Start an \(.applicationName) call", "Call \(.applicationName)",
+                              "Talk to \(.applicationName)"],
+                    shortTitle: "Orbit call", systemImageName: "waveform")
+    }
+}

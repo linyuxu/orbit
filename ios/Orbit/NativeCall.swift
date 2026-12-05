@@ -21,7 +21,9 @@ struct CallError: LocalizedError {
 /// screen or by the far side, it tells the server itself (POST /api/live/stop with the call), for the page may be
 /// suspended then.
 final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
-    private let emit: ([String: Any]) -> Void
+    /// The one call object: the page's (WebViewController sets `emit`) and the Action button's / Siri's (CallIntents).
+    static let shared = NativeCall()
+    var emit: ([String: Any]) -> Void = { _ in }
     private let factory: RTCPeerConnectionFactory
     private let provider: CXProvider
     private let controller = CXCallController()
@@ -45,8 +47,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var wasActive = false
     private var settleBy = Date.distantPast    // (until then a route change is WebRTC's audio starting, after it the user's)
 
-    init(emit: @escaping ([String: Any]) -> Void) {
-        self.emit = emit
+    private override init() {
         RTCInitializeSSL()
         factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
         let cfg = CXProviderConfiguration()
@@ -175,8 +176,12 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     // MARK: the page's steps
     /// A new peer connection and its offer (ICE gathered: the server takes one SDP). The first one starts the CallKit call.
-    func offer(base: String, token: String, name: String, speaker: Bool, done: @escaping (Result<String, Error>) -> Void) {
+    func offer(base: String, token: String, name: String, sid: String = "", speaker: Bool, done: @escaping (Result<String, Error>) -> Void) {
         self.base = base; self.token = token; ending = false; self.speaker = speaker
+        let d = UserDefaults.standard  // (what a call started without the page needs: the server, the session)
+        if !base.isEmpty { d.set(base, forKey: "orbit.base"); d.set(token, forKey: "orbit.token") }
+        if !sid.isEmpty { d.set(sid, forKey: "orbit.lastSid"); d.set(name, forKey: "orbit.lastName") }
+        d.set(speaker, forKey: "orbit.speaker")
         closePeer()
         if activity == nil && !audioUp && uuid == nil { activityStart(name) }
         if useCallKit { if uuid == nil { startCallKit(name) } } else { audioOn() }
@@ -263,7 +268,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     private func finished() {
-        uuid = nil; callKitUp = false; callId = ""; muted = false; phase = "Connecting…"
+        uuid = nil; callKitUp = false; callId = ""; muted = false; phase = "Connecting…"; nativeStarted = nil
         rtcAudio.isAudioEnabled = false
         audioOff()
         activityEnd()
@@ -443,5 +448,69 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func dataChannel(_ ch: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         guard !buffer.isBinary, let s = String(data: buffer.data, encoding: .utf8) else { return }
         DispatchQueue.main.async { if ch === self.dc { self.emit(["t": "dc", "data": s]) } }
+    }
+
+    // MARK: a call started without the page (the Action button, Siri: CallIntents.swift)
+    var live: Bool { pc != nil || audioUp }
+    private(set) var nativeStarted: (call: String, sid: String, name: String)?
+
+    /// Start a call with the last call's session, the app's own way: the offer, POST /api/live/start, the answer.
+    /// The page, when it runs, takes the call over (`adopt`).
+    func startHere() async throws {
+        let d = UserDefaults.standard
+        guard let sid = d.string(forKey: "orbit.lastSid"), let base = d.string(forKey: "orbit.base"), !base.isEmpty else {
+            throw CallError(name: "NoSession", message: "Start a call in Orbit once: the Action button calls that session")
+        }
+        let name = d.string(forKey: "orbit.lastName") ?? "Orbit"
+        let token = d.string(forKey: "orbit.token") ?? ""
+        let speaker = d.object(forKey: "orbit.speaker") as? Bool ?? true
+        let sdp: String = try await withCheckedThrowingContinuation { c in
+            DispatchQueue.main.async {
+                self.offer(base: base, token: token, name: name, sid: sid, speaker: speaker) { c.resume(with: $0) }
+            }
+        }
+        guard let u = URL(string: base + "/api/live/start") else { throw CallError(name: "NativeError", message: "no server") }
+        var rq = URLRequest(url: u, timeoutInterval: 20)
+        rq.httpMethod = "POST"
+        rq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !token.isEmpty { rq.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        rq.httpBody = try JSONSerialization.data(withJSONObject: ["sid": sid, "sdp": sdp])
+        let r: [String: Any]
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: rq)
+            r = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200, let call = r["call"] as? String, let answer = r["sdp"] as? String else {
+                throw CallError(name: "Refused", message: (r["error"] as? String) ?? "the server said \(code)")
+            }
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                DispatchQueue.main.async {
+                    self.answer(sdp: answer, call: call) { err in if let err { c.resume(throwing: err) } else { c.resume() } }
+                }
+            }
+            await MainActor.run {
+                self.nativeStarted = (call, sid, name)
+                self.log("started here", ["sid": sid])
+                self.offerAdopt()
+            }
+        } catch {
+            await MainActor.run {
+                self.log("could not start here", ["error": error.localizedDescription])
+                self.endedOutside(tellServer: false, why: "could not start")
+            }
+            throw error
+        }
+    }
+
+    /// The page takes over a call it did not start (it shows it, mutes it, hangs it up as its own).
+    func offerAdopt() {
+        guard let n = nativeStarted, live else { return }
+        emit(["t": "adopt", "call": n.call, "sid": n.sid, "speaker": speaker, "muted": muted])
+    }
+
+    /// The Action button again, or Siri "hang up": the call ends here, the server is told.
+    func endHere() {
+        guard live else { return }
+        endedOutside(tellServer: true, why: "the Action button / Siri")
     }
 }
