@@ -38,6 +38,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var audioUp = false      // the audio session, by hand (no CallKit)
     private let useCallKit = !UserDefaults.standard.bool(forKey: "orbit.nocallkit")
     private var speaker = true
+    private var resignedAt = Date.distantPast   // (the app left the front: when, and whether it was in front till then)
+    private var wasActive = false
 
     init(emit: @escaping ([String: Any]) -> Void) {
         self.emit = emit
@@ -58,6 +60,12 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.resignedAt = Date(); self?.wasActive = true
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.wasActive = false; self?.resignedAt = .distantPast
+        }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.pc != nil else { return }
             self.log("background", ["audio": self.audioUp || self.callKitUp, "state": self.pc?.connectionState.rawValue ?? -1])
@@ -302,7 +310,18 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        if ending { finished() } else { endedOutside(tellServer: true, why: "CallKit end (the lock screen, the side button)") }  // (ending: the page asked; else the lock screen)
+        if ending { finished(); action.fulfill(); return }  // (the page asked)
+        // The side button, pressed with the app in front, ends a call at the ear (iOS's rule for phone calls): not
+        // this one, which goes on locked. An End tapped on the lock screen or iOS's call screen comes with the app
+        // already in the background (or long since resigned): that one ends it.
+        let state = UIApplication.shared.applicationState
+        let justResigned = Date().timeIntervalSince(resignedAt) < 1.5
+        if state == .active || (state == .inactive && justResigned) || (state == .background && justResigned && wasActive) {
+            log("side button: the call goes on", ["state": state.rawValue])
+            action.fail()
+            return
+        }
+        endedOutside(tellServer: true, why: "CallKit end (the lock screen's End)")
         action.fulfill()
     }
 
