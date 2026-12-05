@@ -1,9 +1,10 @@
 # The Orbit app for iOS
 
-**The phone's page (`/m/`) in a native shell whose one native part is the voice call: native WebRTC held by CallKit,
-so a call goes on with the screen locked or another app in front.** In Safari or the home-screen app iOS stops a
-page's microphone when it goes to the background; an app with `UIBackgroundModes` audio and a CallKit call is not
-stopped.
+**The phone's page (`/m/`) in a native shell whose one native part is the voice call: native WebRTC with the app's
+audio session active, so a call goes on with the screen locked or another app in front.** In Safari or the home-screen
+app iOS stops a page's microphone when it goes to the background; an app with `UIBackgroundModes` audio and an active
+audio session is not stopped. Not CallKit by default: iOS ends a CallKit call when the side button locks the phone with
+the sound on the receiver, which is what locking did on the first try; `orbit.callkit` (UserDefaults) turns it back on.
 
 ## How it works
 
@@ -15,9 +16,9 @@ stopped.
    instead of `RTCPeerConnection` and `getUserMedia`. The steps are the same: the offer (the app's), `POST
    /api/live/start`, the answer and the call id (to the app), mute, the hang-up, a transfer (the peer connection is
    replaced; the CallKit call and the audio go on).
-3. `ios/Orbit/NativeCall.swift`: the media. The first offer starts an outgoing CallKit call (the lock screen's call
-   controls); `RTCAudioSession` uses manual audio, enabled when CallKit activates the session (`.playAndRecord`,
-   `.voiceChat`, speaker by default). Events to the page: `state` (the connection), `dc` (the data channel's
+3. `ios/Orbit/NativeCall.swift`: the media. The first offer activates the audio session (`.playAndRecord`,
+   `.voiceChat`, speaker by default; with `orbit.callkit`, CallKit activates it); `RTCAudioSession` uses manual audio;
+   after an interruption (a phone call, Siri) the session comes back. Its events go to page.log (`kind: "app call"`). Events to the page: `state` (the connection), `dc` (the data channel's
    captions), `muted` (from the lock screen), `ended`. Ended from the lock screen, or the data channel closed by the
    far side (a goodbye, expiry), the app ends the CallKit call and, for the lock screen, posts `/api/live/stop` with
    the call and the token itself: the page may be suspended then.
