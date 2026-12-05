@@ -71,10 +71,35 @@ class UsageTest(unittest.TestCase):
                 "secondary": {"used_percent": 12.0, "window_minutes": 300, "resets_at": time.time() - 10},
                 "plan_type": "prolite"}}}
             (d / "rollout-x.jsonl").write_text(json.dumps({"type": "session_meta"}) + "\n" + json.dumps(ev) + "\n")
-            with mock.patch.dict(os.environ, {"CODEX_HOME": tmp}):
+            with mock.patch.dict(os.environ, {"CODEX_HOME": tmp, "ORBIT_CODEX_USAGE_BIN": "/nonexistent/codex"}):  # (no app-server: the rollouts)
                 u = usage.codex_usage()
         self.assertEqual(u["plan"], "Prolite")
+        self.assertEqual(u["source"], "local")
         self.assertEqual([(x["label"], x["used"]) for x in u["limits"]], [("wk", 39.0), ("5h", 0.0)])  # 5h has reset
+
+    def test_codex_account_rate_limits(self):
+        """The account's windows from `codex app-server` (account/rateLimits/read): Codex used anywhere, not only this
+        machine's last turn (the status bar said 20% with the account at 55%); a model's limit of its own after."""
+        later = time.time() + 3600
+        reply = {"rateLimits": {}, "rateLimitsByLimitId": {
+            "gpt-x": {"limitId": "gpt-x", "limitName": "GPT-X", "primary": {"usedPercent": 10, "windowDurationMins": 300, "resetsAt": later}},
+            "codex": {"limitId": "codex", "primary": {"usedPercent": 55, "windowDurationMins": 10080, "resetsAt": later},
+                      "secondary": {"usedPercent": 30, "windowDurationMins": 300, "resetsAt": time.time() - 5}, "planType": "prolite"}}}
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "codex"
+            fake.write_text("#!/usr/bin/env python3\nimport json, sys\n[ sys.exit(9) ] if sys.argv[1:] != ['app-server'] else None\n"
+                            "for line in sys.stdin:\n    m = json.loads(line)\n"
+                            "    if m.get('method') == 'initialize': print(json.dumps({'id': m['id'], 'result': {}}), flush=True)\n"
+                            f"    if m.get('method') == 'account/rateLimits/read': print(json.dumps({{'id': m['id'], 'result': {json.dumps(reply)!s}}}), flush=True)\n")
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {"ORBIT_CODEX_USAGE_BIN": str(fake), "CODEX_HOME": d}):
+                u = usage.codex_usage()
+        self.assertEqual((u["source"], u["plan"]), ("account", "Prolite"))
+        self.assertEqual([(x["label"], x["used"]) for x in u["limits"]], [("wk", 55.0), ("5h", 0.0), ("GPT-X 5h", 10.0)])
+
+    def test_agy_window_not_in_use_has_no_reset(self):
+        lim = usage.parse_agy("Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n")
+        self.assertIsNone(lim[0]["resets_at"])
 
 
 class StreamTest(unittest.TestCase):

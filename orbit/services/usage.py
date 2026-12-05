@@ -1,9 +1,10 @@
 """How much of each harness's plan is used (the status bar's "Used", like the harness CLIs report it).
 
 Claude Code: `claude -p /usage` prints the plan's windows ("Current week (all models): 94% used · resets Nov 22 at
-2am (…)"); it is a local command (no model call, no cost). Codex: every turn's token_count event carries
-`rate_limits` (primary / secondary windows: used_percent, window_minutes, resets_at, plan_type) in its rollout files;
-the newest one is read. agy (Antigravity): `agy -p /usage` prints its quota windows, one per line, tab-separated
+2am (…)"); it is a local command (no model call, no cost). Codex: its app-server's `account/rateLimits/read` (the
+account's windows now: Codex used anywhere, another machine, the app, the web; no model call); when that cannot answer
+(no app-server, an API key), the newest token_count event's `rate_limits` in this machine's rollout files, which is
+stale once Codex has been used elsewhere (the status bar said 20% with the account at 55%, 2026-12-04). agy (Antigravity): `agy -p /usage` prints its quota windows, one per line, tab-separated
 ("Gemini Models · Weekly Limit Remaining · 99% · 2026-12-01T04:52:00Z"); a local command too (no model call, no
 conversation made). OpenCode reports nothing (no plan of its own: each provider bills).
 
@@ -98,7 +99,79 @@ def _codex_window(w: dict | None) -> dict | None:
     return {"label": label, "window": f"{mins} min", "used": float(w["used_percent"]), "resets_at": at, "resets_text": ""}
 
 
+def _codex_app_window(w: dict | None) -> dict | None:  # (the app-server's names: usedPercent, windowDurationMins, resetsAt)
+    if not isinstance(w, dict) or w.get("usedPercent") is None:
+        return None
+    return _codex_window({"used_percent": w["usedPercent"], "window_minutes": w.get("windowDurationMins"), "resets_at": w.get("resetsAt")})
+
+
+def codex_account(timeout: float = 20) -> dict[str, Any] | None:
+    """The account's limits from `codex app-server` (account/rateLimits/read), or None when it cannot say."""
+    import select
+    exe = shlex.split(os.environ.get("ORBIT_CODEX_USAGE_BIN") or os.environ.get("ORBIT_CODEX_BIN") or "codex")
+    if not shutil.which(exe[0]) and not os.path.exists(exe[0]):
+        return None
+    try:
+        p = subprocess.Popen(exe + ["app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             text=True, bufsize=1, cwd=str(Path.home()))
+    except OSError:
+        return None
+    end = time.time() + timeout
+
+    def ask(i: int, method: str, params: dict | None = None) -> dict | None:
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, **({"params": params} if params is not None else {})}) + "\n")
+        p.stdin.flush()
+        while time.time() < end:
+            if not select.select([p.stdout], [], [], max(0.0, min(0.5, end - time.time())))[0]:
+                continue
+            line = p.stdout.readline()
+            if not line:
+                return None
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("id") == i:
+                return d
+        return None
+    try:
+        if not ask(1, "initialize", {"clientInfo": {"name": "orbit", "version": "0"}}):
+            return None
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "initialized"}) + "\n"); p.stdin.flush()
+        r = ask(2, "account/rateLimits/read")
+    except (OSError, ValueError):
+        return None
+    finally:
+        try:
+            p.kill(); p.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+    res = (r or {}).get("result")
+    if not isinstance(res, dict):
+        return None
+    by = res.get("rateLimitsByLimitId") or ({"codex": res["rateLimits"]} if isinstance(res.get("rateLimits"), dict) else {})
+    limits, plan, now = [], "", time.time()
+    for lid, rl in sorted(by.items(), key=lambda kv: kv[0] != "codex"):  # (Codex's own first; a model's of its own after)
+        if not isinstance(rl, dict):
+            continue
+        plan = plan or str(rl.get("planType") or "")
+        for w in (_codex_app_window(rl.get("primary")), _codex_app_window(rl.get("secondary"))):
+            if not w:
+                continue
+            if lid != "codex":
+                w["label"] = f"{rl.get('limitName') or lid} {w['label']}"
+            if w["resets_at"] and w["resets_at"] < now:
+                w["used"], w["resets_at"] = 0.0, None
+            limits.append(w)
+    if not limits:
+        return None
+    return {"id": "codex", "label": "Codex", "plan": plan[:1].upper() + plan[1:], "limits": limits, "asof": now, "source": "account"}
+
+
 def codex_usage() -> dict[str, Any]:
+    acct = codex_account()
+    if acct:
+        return acct
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     files = sorted(glob.glob(str(home / "sessions" / "**" / "rollout-*.jsonl"), recursive=True), key=os.path.getmtime, reverse=True)
     if not files and not shutil.which("codex"):
@@ -126,7 +199,7 @@ def codex_usage() -> dict[str, Any]:
                 x["used"], x["resets_at"] = 0.0, None
         plan = str(rl.get("plan_type") or "")
         return {"id": "codex", "label": "Codex", "plan": plan[:1].upper() + plan[1:], "limits": limits,
-                "asof": os.path.getmtime(f)}
+                "asof": os.path.getmtime(f), "source": "local"}
     return {"id": "codex", "label": "Codex", "limits": [], "asof": time.time()}
 
 
@@ -150,6 +223,8 @@ def parse_agy(text: str) -> list[dict[str, Any]]:
                 at = datetime.fromisoformat(f[3].replace("Z", "+00:00")).timestamp()
             except ValueError:
                 pass
+            if at is not None and at < 86400 * 365:  # ("1970-01-01T00:00:00Z": a window not in use, no reset)
+                at = None
         used = 100.0 - left if "remaining" in win else left
         limits.append({"label": f"{group} {span}", "window": f"{f[0]}: {f[1]}", "used": round(used, 1), "resets_at": at,
                        "resets_text": ""})
