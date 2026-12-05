@@ -25,7 +25,7 @@ if [ "${1:-}" = "--daily" ]; then
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>$PWD/install.sh</string><string>--refresh</string></array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StartInterval</key><integer>10800</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>$HOME/.orbit/ios-install.log</string>
   <key>StandardErrorPath</key><string>$HOME/.orbit/ios-install.log</string>
@@ -33,7 +33,7 @@ if [ "${1:-}" = "--daily" ]; then
 </dict></plist>
 PL
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
-  say "daily refresh on (03:30, and at login; log: ~/.orbit/ios-install.log)"
+  say "refresh on (every 3 h and at login, when the install is 5 days old; log: ~/.orbit/ios-install.log)"
   exit 0
 fi
 
@@ -77,6 +77,23 @@ PY
 )}"
 rm -f "$J"
 [ -n "$DEV" ] || { say "no iPhone in reach (cable, or the same Wi-Fi once paired)"; exit 2; }
+
+# A locked iPhone takes no install (its developer disk image needs it unlocked): ask on the phone, wait a while.
+locked() {
+  local j; j=$(mktemp)
+  xcrun devicectl device info lockState --device "$DEV" --json-output "$j" >/dev/null 2>&1 || { rm -f "$j"; return 1; }
+  python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))['result'].get('passcodeRequired') else 1)" "$j"; local rc=$?
+  rm -f "$j"; return $rc
+}
+if locked; then
+  if [ "$MODE" = "--refresh" ]; then
+    orbit-agent notify --key "ios-unlock-$(date +%F)" "Orbit app: unlock the iPhone for a minute" \
+      "The Mac re-signs the app now (it stops opening $(( 7 - age / 86400 )) day(s) from now otherwise)." >/dev/null 2>&1 || true
+  fi
+  say "the iPhone is locked: waiting for it to be unlocked (20 min at most)"
+  for _ in $(seq 1 60); do sleep 20; locked || break; done
+  locked && { say "still locked: next time"; exit 3; }
+fi
 
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --quiet

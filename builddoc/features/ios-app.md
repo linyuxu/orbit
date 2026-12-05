@@ -36,8 +36,9 @@ The rest (delegations, transcripts, hang-up words) is the server's, on the call'
 A free Apple ID signs for 7 days; then the app no longer opens until it is installed again (its data stays).
 `ios/install.sh` builds (xcodegen, the WebRTC package `stasel/WebRTC`), signs with the Xcode team
 (`-allowProvisioningUpdates`) and installs with `xcrun devicectl` over USB or, once paired, Wi-Fi.
-`./install.sh --daily` adds a launchd agent (03:30 and at login) that reinstalls once the last install is 5 days old;
-when that fails on day 6 or later, `orbit-agent notify` tells the phone. Free signing has no Apple push: the app gets
+`./install.sh --daily` adds a launchd agent (every 3 h and at login) that reinstalls once the last install is 5 days
+old. A locked iPhone takes no install: the phone is asked to unlock (`orbit-agent notify`) and the script waits 20 min;
+when it still fails on day 6 or later, the phone is told. Free signing has no Apple push: the app gets
 no notifications (Misc → Notifications says so); they stay with Orbit on the Home Screen. At most 3 such apps on a
 device.
 
