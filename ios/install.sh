@@ -1,39 +1,47 @@
 #!/bin/bash
 # Build the Orbit app for iOS, sign it with your Xcode team and install it on your iPhone (or iPad).
 #
-#   ./install.sh            build, sign, install (USB, or Wi-Fi once paired)
-#   ./install.sh --refresh  the same, only when the last install is 5 days old or more (a free Apple ID signs for 7 days)
-#   ./install.sh --daily    run --refresh every day from now on (a launchd agent; --daily off removes it)
+#   ./install.sh             build, sign, install (USB, or Wi-Fi once paired; the phone may be locked)
+#   ./install.sh --refresh   the same, only when the last install is 5 days old or more (a free Apple ID signs for 7 days)
+#   ./install.sh --schedule  re-sign from Orbit's scheduler from now on: a watch every 3 h runs --watch (no agent; one
+#                            wakes only when it fails, to look into it); --schedule off removes it
+#   ./install.sh --watch     --refresh for that watch: prints nothing when all is well, one event line when it failed
 #
-# Once: Xcode → Settings → Accounts: add your Apple ID (free is enough). Connect the iPhone by cable, trust this Mac,
-# turn on Settings → Privacy & Security → Developer Mode, and the first time open Settings → General → VPN & Device
-# Management → trust your Apple ID. After that the iPhone installs over Wi-Fi (same network, unlocked or charging).
+# Once: Xcode → Settings → Accounts: add your Apple ID (free is enough); open ios/Orbit.xcodeproj once, target Orbit →
+# Signing & Capabilities → Team: your Personal Team. Connect the iPhone by cable, trust this Mac, turn on Settings →
+# Privacy & Security → Developer Mode, and the first time open Settings → General → VPN & Device Management → trust
+# your Apple ID. After that the iPhone installs over Wi-Fi (same network).
 set -euo pipefail
-cd "$(dirname "$0")"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+cd "$(dirname "$SELF")"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"  # (run by the Orbit server: its PATH may be short)
 STATE="$HOME/.orbit/ios-install.json"
-LABEL="dev.orbit.ios-refresh"
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/.orbit/ios-install.log"
+NAME="Orbit iOS app: re-sign"
 say() { echo "orbit ios: $*"; }
 
-if [ "${1:-}" = "--daily" ]; then
-  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  if [ "${2:-}" = "off" ]; then rm -f "$PLIST"; say "daily refresh off"; exit 0; fi
-  mkdir -p "$(dirname "$PLIST")" "$HOME/.orbit"
-  cat > "$PLIST" <<PL
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$PWD/install.sh</string><string>--refresh</string></array>
-  <key>StartInterval</key><integer>10800</integer>
-  <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>$HOME/.orbit/ios-install.log</string>
-  <key>StandardErrorPath</key><string>$HOME/.orbit/ios-install.log</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin</string></dict>
-</dict></plist>
-PL
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
-  say "refresh on (every 3 h and at login, when the install is 5 days old; log: ~/.orbit/ios-install.log)"
+if [ "${1:-}" = "--schedule" ]; then
+  launchctl bootout "gui/$(id -u)/dev.orbit.ios-refresh" 2>/dev/null || true  # (the launchd agent of before)
+  rm -f "$HOME/Library/LaunchAgents/dev.orbit.ios-refresh.plist"
+  old=$(orbit-agent schedule --json | python3 -c "import json,sys; print(' '.join(x['id'] for x in json.load(sys.stdin) if x['name'] == sys.argv[1]))" "$NAME")
+  for id in $old; do orbit-agent schedule rm "$id" >/dev/null; done
+  if [ "${2:-}" = "off" ]; then say "re-sign schedule off"; exit 0; fi
+  orbit-agent schedule watch --every 3h --timeout 30m --name "$NAME" --folder "$(cd .. && pwd)" --close --max 2 \
+    --check "'$PWD/install.sh' --watch" \
+    "The Orbit app for iOS could not be re-signed (ios/install.sh --watch; a free Apple ID signs for 7 days). Read ~/.orbit/ios-install.log, find why, fix what can be fixed here and run ios/install.sh; if the phone or the Apple account needs the user (unlock, trust, sign in), notify them with what to do."
+  exit 0
+fi
+
+WATCH=""
+if [ "${1:-}" = "--watch" ]; then  # (the scheduler's check: its output is events; the run's log goes to the file)
+  WATCH=1
+  set +e
+  "$SELF" --refresh >> "$LOG" 2>&1; rc=$?
+  set -e
+  if [ $rc -ne 0 ]; then
+    printf '{"id": "ios-resign-%s", "text": "ios/install.sh --refresh exited %s: %s"}\n' "$(date +%F)" "$rc" \
+      "$( (grep -E "ERROR|error:|orbit ios:" "$LOG" | tail -2) | tr '\n"\\' '   ' | cut -c1-300)"
+  fi
   exit 0
 fi
 

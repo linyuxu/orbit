@@ -29,7 +29,8 @@ Followed as done_notify is (after a restart too).
 
 A watch schedule (`check`) runs a shell command on its interval with no agent and no cost; the command prints one
 event per line (JSON with an "id", or plain text); only events not seen before wake the agent, with the task and the
-new events. The first run only learns what is there (unless include_existing).
+new events. The first run only learns what is there (unless include_existing). A check runs 120 s at most, or its
+`timeout` (10 s to 1 h: a build, a wait for a phone).
 
 A repeating job keeps a journal (<data root>/jobs/<id>.md): every run is told to read it first and append what it did,
 so a wake-up knows the last run without the session's context. Guards: at most `max` agent runs a day (default 24),
@@ -423,6 +424,11 @@ class Scheduler:
             if sp["kind"] == "every" and sp["seconds"] < (WATCH_MIN if check else 60):
                 raise ValueError(f"a watch checks every {WATCH_MIN} s at most" if check else
                                  "an agent wakes up every minute at most: for anything faster, watch with a check command")
+        if "timeout" in b:  # a watch's check: how long it may run (a build, a wait for a phone)
+            t = int(b.get("timeout") or 0)
+            if t and not 10 <= t <= 3600:
+                raise ValueError("timeout: a check runs 10 s to 1 h (0: the default, 120 s)")
+            out["timeout"] = t
         if "max" in b:
             n = int(b.get("max") or 0)
             if n < 0:
@@ -582,9 +588,9 @@ class Scheduler:
         cwd = it.get("cwd") or (self.desk.sessions[it["sid"]].cwd if it.get("sid") in self.desk.sessions else "")
         try:
             r = subprocess.run(it["check"], shell=True, cwd=cwd or os.path.expanduser("~"), capture_output=True,
-                               text=True, timeout=CHECK_TIMEOUT)
+                               text=True, timeout=it.get("timeout") or CHECK_TIMEOUT)
         except subprocess.TimeoutExpired:
-            return [], f"the check took over {CHECK_TIMEOUT} s"
+            return [], f"the check took over {it.get('timeout') or CHECK_TIMEOUT} s"
         except OSError as e:
             return [], str(e)
         if r.returncode != 0:

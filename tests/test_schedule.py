@@ -138,6 +138,14 @@ class ScheduleTest(test_skeleton.SkeletonTest):
         bad = self.agent("schedule", "add", "daily 07:00", "x", "--session", s2["id"], "--close")
         self.assertIn("for a folder's run", bad.stderr)
 
+    def test_a_watch_check_may_run_longer(self):
+        """A watch's check runs 120 s at most, or its timeout (a build and a wait for a phone: ios/install.sh --watch)."""
+        r = self.agent("schedule", "watch", "--every", "3h", "--timeout", "30m", "--check", "true", "--folder", self.work, "re-sign")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.sched().items[0]["timeout"], 1800)
+        bad = self.agent("schedule", "watch", "--every", "3h", "--timeout", "2h", "--check", "true", "--folder", self.work, "x")
+        self.assertIn("timeout", bad.stderr)
+
     def test_validation_and_update(self):
         s = self.new_session()
         self.assertEqual(self.req("POST", "/api/schedules", {"when": "daily 9", "text": "x", "sid": s["id"]})[0], 400)

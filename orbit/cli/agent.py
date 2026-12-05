@@ -574,6 +574,14 @@ def _when_line(x: dict) -> str:
     return f"{x['id']}  {x['name']}{state}\n    {x['describe']} → {x['target_name']}; next {nxt}"
 
 
+def _seconds(s: str) -> int:
+    """90 · 90s · 30m · 1h → seconds."""
+    m = re.fullmatch(r"\s*(\d+)\s*([smh]?)\s*", s or "")
+    if not m:
+        sys.exit(f"orbit-agent: not a duration: {s!r} (90s, 30m, 1h)")
+    return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+
+
 def cmd_schedule(a: argparse.Namespace) -> None:
     act = a.action or "list"
     if act == "list":
@@ -601,8 +609,9 @@ def cmd_schedule(a: argparse.Namespace) -> None:
         if not a.check or not a.rest:
             sys.exit("orbit-agent: usage: orbit-agent schedule watch --every 30s --check \"CMD\" TEXT")
         text = read_text(a.rest)
+        more = {"timeout": _seconds(a.timeout)} if a.timeout else {}
         add("every " + a.every.removeprefix("every ").strip(), text, a.name or "watch: " + text[:30], a.session,
-            a.folder, fleet=a.fleet, check=a.check, include_existing=a.include_existing, **guards)
+            a.folder, fleet=a.fleet, check=a.check, include_existing=a.include_existing, **more, **guards)
         return
     if not a.rest:
         sys.exit(f"orbit-agent: usage: orbit-agent schedule {act} ID|NAME")
@@ -999,6 +1008,7 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("--every", default="5m", help="watch: how often the check runs (10s at least)")
     sc.add_argument("--check", default="", help="watch: the shell command that prints events")
     sc.add_argument("--include-existing", action="store_true", help="watch: the first run's events wake it too")
+    sc.add_argument("--timeout", default="", help="watch: how long the check may run (default 120s; 1h at most)")
     sc.add_argument("--max", type=int, default=0, help="agent runs a day at most (default 24)")
     sc.add_argument("--until", default="", help="no run after this time of day (HH:MM)")
     sc.add_argument("--harness", default="", help="--folder: the run's agent (claude, codex, agy, opencode; default claude)")
