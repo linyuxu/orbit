@@ -8,6 +8,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- The Mac app's window moves by its tab row reliably: every row of tabs keeps its right end free (84pt; the tabs
+  shrink or wrap first), and the first click on the window while another app is in front reaches the page
+  (`accept_first_mouse`), so a press on the row moves the window at once, as a native title bar.
 - An Ask field (in place in an answer, a file, a page or a PDF) sends as the input does: with the input's ⏎ to send,
   ⏎ sends there too and ⇧⏎ is a new line; else ⌘⏎. Its Send button's tip says which.
 - A note card (a kept `/btw` answer, a call's transcript) can be deleted: Delete in its open body, a second click to

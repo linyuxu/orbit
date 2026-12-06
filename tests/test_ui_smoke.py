@@ -3322,6 +3322,15 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertGreaterEqual(got["rows"], 2, (name, got))
             self.assertGreaterEqual(got["minw"], 149, (name, got))  # (shrunk, not crushed)
             self.assertLess(got["secondLeft"], got["leadRight"], (name, got))  # (a wrapped row starts under the lead)
+            # in the app every row keeps its right end free (84pt): a press there moves the window, however many tabs
+            page.evaluate("document.body.classList.add('app'); leadRoom(); 0"); page.wait_for_timeout(200)
+            free = page.evaluate("""(() => { const right = document.querySelector('#tabs').getBoundingClientRect().right, rows = new Map();
+              for (const t of document.querySelectorAll('#tabs > .tab, #tabs > #addtab')) { const r = t.getBoundingClientRect(), k = Math.round((r.top + r.height / 2) / 20);
+                rows.set(k, Math.max(rows.get(k) || 0, r.right)); }
+              return [...rows.values()].map(x => Math.round(right - x)); })()""")
+            self.assertGreaterEqual(len(free), 2, (name, free))
+            self.assertGreaterEqual(min(free), 83, (name, free))
+            page.evaluate("document.body.classList.remove('app'); leadRoom(); 0")
 
     def test_option_word_keys_never_type_a_symbol(self):
         """⌥F ⌥B ⌥D in the input are Emacs word keys (forward, back, kill), never ƒ ∫ ∂, also as an input method

@@ -23,7 +23,12 @@ body.app #titlebar { --bar:max(calc(30px * var(--ui-k)), calc(max(32px, 38px * v
    hairline on three sides and open at its foot into the content below; the others are bare, a hairline between them,
    a soft tint on hover;
    every tab has its × (the unsaved dot in its place) at its right. Dragged with the mouse to reorder. */
-#tabs { display:flex; flex-wrap:wrap; align-items:flex-end; gap:0; flex:1; min-width:0; padding:var(--tab-top) 0 0 calc(8px * var(--ui-k)); }
+/* Its right end is kept free on every row (padding: the tabs shrink, or wrap, first): a press there moves the window
+   (the title bar is the window's drag region, data-tauri-drag-region="deep"; a tab, a button blocks it), so a row full
+   of tabs still leaves somewhere to take the window by (Assistant, 5 tabs at 1512pt: 7% of the bar dragged, 36pt). */
+#tabs { display:flex; flex-wrap:wrap; align-items:flex-end; gap:0; flex:1; min-width:0;
+  padding:var(--tab-top) var(--drag-room, 0px) 0 calc(8px * var(--ui-k)); }
+body.app #tabs { --drag-room:calc(84px * var(--ui-k)); }
 #tabs::before { content:""; flex:none; width:var(--lead-room, 0px); height:var(--tab-height); }  /* (the lead's room: the first row only) */
 /* Shrink first, then wrap: every tab grows from nothing to at most 220pt and never shrinks under 150pt (about nine
    characters of its name still show), so a row holds what fits at 150pt, all sharing it; one more starts a new row. */

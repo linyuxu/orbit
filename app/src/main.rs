@@ -691,7 +691,12 @@ fn make_window(app: &AppHandle, label: &str, url: WebviewUrl, frame: Option<(f64
         win = win
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_X, TRAFFIC_Y));
+            .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_X, TRAFFIC_Y))
+            // The first click on the window while another app is in front reaches the page too: a press on the tab
+            // row moves the window at once, as a native title bar (WKWebView keeps that click to bring the window
+            // forward, so the page never saw it and data-tauri-drag-region did nothing); a tab or a button acts on it
+            // as Safari's and Chrome's do.
+            .accept_first_mouse(true);
     }
     win = match frame {
         Some((x, y, w, h)) => win.position(x, y).inner_size(w, h),
