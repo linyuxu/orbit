@@ -35,6 +35,8 @@ from orbit.workspace import files, findfiles, notes, skills
 
 
 WEB = ROOT / "web"
+APK = ROOT / "dist" / "Orbit.apk"  # the Android app, as android/install.sh builds it (Settings → Machines → Android app…)
+mimetypes.add_type("application/vnd.android.package-archive", ".apk")  # (its download: Chrome installs it)
 DEFAULT_PORT = 8770
 
 
@@ -314,6 +316,8 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             st["open_url"] = f"{st['url']}/?token={tok}"
             st["phone_url"] = f"{st['url']}/m/?token={tok}"
             st["ipad_url"] = f"{st['url']}/?token={tok}"
+            st["android_url"] = f"{st['url']}/android/Orbit.apk?token={tok}"  # (the APK: Settings → Machines → Android app…)
+            st["android_built"] = APK.is_file()
             st["join_url"] = remote.join_url(st["url"], tok)  # (the code another Orbit's phone scans to add this machine)
         return st
 
@@ -477,6 +481,10 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if m:  # another machine's shell: its stream comes through
             name, shid = federation.split(m.group(1))
             return self._proxy(name, f"/api/shell/{shid}/stream", "")
+        if p == "/android/Orbit.apk":  # the Android app (android/install.sh builds it into dist/): Settings → Machines → Android app…
+            if not APK.is_file():
+                return self._json({"error": "not built yet: run android/install.sh on the Mac"}, 404)
+            return self._file(APK, cache=False, headers={"Content-Disposition": 'attachment; filename="Orbit.apk"'})
         if p == "/m":  # the phone's app lives under /m/ (its service worker's scope), with the query as it is
             self.send_response(301)
             self.send_header("Location", "/m/" + ("?" + u.query if u.query else ""))

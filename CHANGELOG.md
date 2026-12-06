@@ -8,6 +8,13 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- **The Orbit app for Android** (`android/`, `android/install.sh`): the page in a WebView, the voice call's audio native
+  (WebRTC in a foreground service of type microphone, a wake lock and a Wi-Fi lock), so a call goes on with the screen
+  off or another app in front; its notification: the session, the time, End, Mute (Speaker on a phone). The same
+  bridge as the iPhone app's (`window.webkit.messageHandlers.orbit`, by a document-start script): the page is
+  unchanged. Pairing: scan Tablet… (or Phone…); the device downloads the APK from Settings → Machines → Android app…
+  (`GET /android/Orbit.apk`); signed with the Mac's debug key, no expiry. Tried in the emulator (Android 15, a tablet):
+  a call from the page, 75 s with the screen off (still connected), End from the notification (`close_requested`).
 - Settings → Machines: **Phone…** and **Tablet…** (were iPhone…, iPad…), their steps Safari's and Chrome's: an Android
   phone gets the phone's app, an Android tablet (a Galaxy Tab) the whole of Orbit made for touch, as an iPad.
 - The Mac app's window moves by its tab row reliably: every row of tabs keeps its right end free (84pt; the tabs

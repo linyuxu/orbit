@@ -155,6 +155,26 @@ esac
             self.assertEqual(code, 200, icon)
             self.assertIn(h.get("Content-Type"), ("image/png", "font/woff2"), icon)
         self.assertEqual(self.raw("/vendor/fonts/../../index.html", headers=tls)[0], 401)  # (only the font files)
+
+    def test_the_android_app_downloads(self):
+        """The APK android/install.sh builds (dist/Orbit.apk): with the token (the Android app… code), as a download
+        Chrome installs; without it, refused; not built, a 404 that says how."""
+        from orbit.server import handler
+        tls = {"Host": f"{TS_HOST}:8443", "X-Forwarded-Proto": "https"}
+        old = handler.APK
+        try:
+            handler.APK = Path(self.state) / "Orbit.apk"
+            self.assertEqual(self.raw(f"/android/Orbit.apk?token={self.token}", headers=tls)[0], 404)
+            handler.APK.write_bytes(b"PK\x03\x04 an apk")
+            code, h, b = self.raw(f"/android/Orbit.apk?token={self.token}", headers=tls)
+            self.assertEqual((code, h.get("Content-Type"), b), (200, "application/vnd.android.package-archive", b"PK\x03\x04 an apk"))
+            self.assertIn("attachment", h.get("Content-Disposition", ""))
+            self.assertEqual(self.raw("/android/Orbit.apk", headers=tls)[0], 401)
+            st = json.loads(self.raw("/api/https", "POST", body={"on": True})[2])
+            self.assertEqual((st["android_url"], st["android_built"]), (f"https://{TS_HOST}:8443/android/Orbit.apk?token={self.token}", True))
+        finally:
+            handler.APK = old
+            self.raw("/api/https", "POST", body={"on": False})
         # the built-in Chinese: every slice its stylesheet names is there, and served
         import re
         css = (Path(__file__).resolve().parent.parent / "web/vendor/fonts/orbit-cjk.css").read_text()

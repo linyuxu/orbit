@@ -1,0 +1,33 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "dev.orbit.app"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "dev.orbit.app"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.2.0"
+        ndk { abiFilters += listOf("arm64-v8a") }  // (a Galaxy Tab, any phone of these years, the Mac's emulator: WebRTC's other ABIs are 40 MB)
+    }
+    buildTypes {
+        // The debug build is the one installed (signed with this Mac's debug key, ~/.android/debug.keystore: the same
+        // key every build, so a new one installs over the old, its pairing kept). No expiry, unlike the iPhone's.
+        debug { isMinifyEnabled = false }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.09")              // the call's media (org.webrtc)
+    implementation("androidx.webkit:webkit:1.12.1")                         // document-start script: the page's bridge
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")  // pairing: the Tablet… QR code
+}

@@ -73,12 +73,18 @@ function machinesPane(pane, keys) {
         <button type="button" class="btn sm" data-copyurl="${esc(st.open_url)}">Copy URL</button>
         <button type="button" class="btn sm${qrOpen === "phone" ? " on" : ""}" data-qr="phone" aria-expanded="${qrOpen === "phone"}" title="The phone's app: an iPhone or an Android phone">Phone…</button>
         <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}" title="The whole of Orbit, made for touch: an iPad or an Android tablet">Tablet…</button>
+        <button type="button" class="btn sm${qrOpen === "android" ? " on" : ""}" data-qr="android" aria-expanded="${qrOpen === "android"}" title="The Android app (a tablet or a phone): voice calls go on with the screen off">Android app…</button>
         <button type="button" class="btn sm${qrOpen === "join" ? " on" : ""}" data-qr="join" aria-expanded="${qrOpen === "join"}" title="A code another Orbit's phone scans to add this machine">Add to another Orbit…</button></div>
       <div class="set-line"><span class="set-desc">On the other machine: Settings → Machines → Add, with this URL.</span></div>
       ${qrOpen === "join" ? `<div class="mqr"><div class="qr">${qrSvg(st.join_url)}</div><ol class="set-desc">
         <li>On the phone of the Orbit that should reach this machine: Settings → Add a machine → Scan.</li>
         <li>It is added as <b>${esc(new URL(st.join_url).searchParams.get("name") || "")}</b> (a name you can change there).</li>
         <li>The code carries this machine's token: show it only to your own devices.</li></ol></div>`
+      : qrOpen === "android" ? (st.android_built ? `<div class="mqr"><div class="qr">${qrSvg(st.android_url)}</div><ol class="set-desc">
+        <li>Scan this with the Android device's camera (Tailscale on, in this tailnet); open it in Chrome: Orbit.apk downloads.</li>
+        <li>Open it; allow Chrome to install apps when asked; Install. Later builds install over it, the pairing kept.</li>
+        <li>Open Orbit → Scan the code: <b>Tablet…</b> here (or <b>Phone…</b>). Voice calls go on with the screen off (a notification: End, Mute).</li></ol></div>`
+        : `<div class="set-line"><span class="set-desc">Not built yet: run <code>android/install.sh</code> on this Mac (it installs what it needs, then builds the app into dist/Orbit.apk), then open this again.</span></div>`)
       : qrOpen ? `<div class="mqr"><div class="qr">${qrSvg(qrOpen === "ipad" ? st.ipad_url : st.phone_url)}</div><ol class="set-desc">
         <li>Scan this with the ${qrOpen === "ipad" ? "tablet" : "phone"}'s camera (it needs Tailscale on, in this tailnet); open it in Safari on an
           ${qrOpen === "ipad" ? "iPad" : "iPhone"}, in Chrome on Android.</li>

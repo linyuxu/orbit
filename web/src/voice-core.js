@@ -374,10 +374,12 @@ function chimeIfReady() {
   VOICE.chimed = true;
   chime("start", VOICE.chime, { log: true });
 }
-/* ===================================================================== the iPhone app's own call
-   In the Orbit app for iOS (ios/: this page in a WKWebView, window.OrbitNative.call) the call's audio is the app's:
-   native WebRTC, held by CallKit, so it goes on with the screen locked or another app in front, which a page's
-   WebRTC does not (iOS stops its microphone and suspends it). The call's steps stay here (the offer, POST
+/* ===================================================================== the app's own call (iPhone, Android)
+   In the Orbit app for iOS (ios/: this page in a WKWebView, window.OrbitNative.call) or Android (android/: a WebView,
+   the same bridge by a document-start script) the call's audio is the app's: native WebRTC, held by the audio
+   background mode (iOS) or a foreground service of type microphone (Android), so it goes on with the screen locked
+   or another app in front, which a page's WebRTC does not (iOS stops its microphone and suspends it; Chrome on
+   Android does not promise it). The call's steps stay here (the offer, POST
    /api/live/start, the answer, mute, the hang-up, a transfer); NativePC and nativeMic stand in for RTCPeerConnection
    and the microphone's stream, and the app does the media. The app hangs up by itself when the call is ended from
    the lock screen (POST /api/live/stop with the call it was given) or the far side closes; this page hears it

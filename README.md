@@ -110,6 +110,9 @@ cli/orbit tools install
   ([guide](docs/guide.md#the-orbit-server-and-other-machines)).
 - The phone (iPhone or Android): Settings → Machines → HTTPS, then Phone… shows a QR code (Safari: Share → Add to Home
   Screen; Chrome: ⋮ → Add to home screen). The phone needs Tailscale, in the same tailnet.
+- The Android app (a Galaxy Tab, a phone): voice calls go on with the screen off. `android/install.sh` builds it
+  (installing a JDK and Android's SDK if missing), then Settings → Machines → Android app… shows the code the device
+  downloads it from; it pairs by scanning Tablet… (or Phone…).
 - A tablet (iPad or Android, such as a Galaxy Tab): the same, with Tablet…: the whole of Orbit, made for touch (a long press is the menu, held and moved a
   drag, a double tap a double-click; upright, the left panel floats), with a keyboard's shortcuts if one is attached.
   Without a keyboard: the title bar's Commands (every action by name; ⌘⇧P on the Mac) and Open.

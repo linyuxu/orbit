@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="link" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/change_link">
+        <intent android:action="dev.orbit.app.LINK" android:targetPackage="dev.orbit.app"
+            android:targetClass="dev.orbit.app.MainActivity" />
+    </shortcut>
+</shortcuts>
