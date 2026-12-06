@@ -166,7 +166,8 @@ def cmd_https(action: str, port: int) -> int:
         tok = remote.token(_state())
         print(f"on: {st['url']}  (Tailscale's certificate for {st['host']})")
         print(f"  another machine:  orbit remote add {st['host'].split('.')[0]} '{st['url']}/?token={tok}'")
-        print(f"  the iPhone:       {st['url']}/m/?token={tok}   (or Settings → Machines → iPhone…: a QR code)")
+        print(f"  the phone:        {st['url']}/m/?token={tok}   (or Settings → Machines → Phone…: a QR code)")
+        print(f"  a tablet:         {st['url']}/?token={tok}   (or Settings → Machines → Tablet…: a QR code)")
         print("  plain HTTP from the network now goes to that address; this machine's own page stays on http://127.0.0.1")
     else:
         print("off" + (f" ({st['error']})" if st["error"] else "") + (f" · this machine: {st['host']}" if st["host"] else ""))

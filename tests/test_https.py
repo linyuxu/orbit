@@ -147,7 +147,7 @@ esac
         # a browser that opens the address without the link: a page that says how to get it
         code, h, b = self.raw("/m/", headers={**tls, "Accept": "text/html"})
         self.assertEqual((code, h.get("Content-Type")), (401, "text/html; charset=utf-8"))
-        self.assertIn(b"Settings \xe2\x86\x92 Machines \xe2\x86\x92 iPhone", b)
+        self.assertIn("Settings → Machines → Phone…".encode(), b)
         self.assertIn(b"Orbit on box", b)
         # icons: fetched without the cookie
         for icon in ("/m/icon-192.png", "/m/icon-512.png", "/m/apple-touch-icon.png", "/vendor/fonts/Inter-latin.woff2"):
