@@ -6,6 +6,19 @@ groups keep the work apart; the agents keep running when the window closes, and 
 
 ![Orbit: the Groups panel, a session's conversation, its uncommitted changes beside it](docs/images/main.png)
 
+## Install on a Mac
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/linyuxu/orbit/main/install.sh | sh
+```
+
+One step: it installs what is missing (Xcode's command-line tools, [uv](https://docs.astral.sh/uv/),
+[Rust](https://rustup.rs)), clones Orbit into `~/orbit` (`ORBIT_DIR=…` to choose), builds and installs
+`~/Applications/Orbit.app`, makes `orbit` and `orbit-agent` available in every terminal, and opens the app. Run it
+again to update. You also need at least one agent installed and signed in: [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
+(`claude`), [Codex](https://github.com/openai/codex) (`codex`), agy or [OpenCode](https://opencode.ai) (`opencode`).
+Linux, or by hand: [Quick start](#quick-start).
+
 ## What it does
 
 ### Highlights

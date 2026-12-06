@@ -4,6 +4,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- **One-step install on a Mac** (`install.sh`, first in the README): `curl -fsSL …/install.sh | sh` installs what is
+  missing (Xcode's command-line tools, uv, Rust), clones Orbit into `~/orbit`, `uv sync`, builds and installs the app,
+  `orbit tools install`, opens it; run again to update.
 - **The Orbit app for iOS** (`ios/`, `builddoc/features/ios-app.md`): the phone's page in a WKWebView, the voice
   call's audio native (WebRTC under CallKit), so a call goes on with the phone locked or another app in front.
   Free Apple ID signing (7 days): `ios/install.sh` builds, signs and installs; `--daily` re-signs on its own.
