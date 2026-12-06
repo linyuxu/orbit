@@ -71,8 +71,8 @@ function machinesPane(pane, keys) {
     }
     httpsBox.innerHTML = `<div class="set-line"><code class="murl">${esc(st.open_url.replace(/token=.*/, "token=…"))}</code>
         <button type="button" class="btn sm" data-copyurl="${esc(st.open_url)}">Copy URL</button>
-        <button type="button" class="btn sm${qrOpen === "phone" ? " on" : ""}" data-qr="phone" aria-expanded="${qrOpen === "phone"}">iPhone…</button>
-        <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}">iPad…</button>
+        <button type="button" class="btn sm${qrOpen === "phone" ? " on" : ""}" data-qr="phone" aria-expanded="${qrOpen === "phone"}" title="The phone's app: an iPhone or an Android phone">Phone…</button>
+        <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}" title="The whole of Orbit, made for touch: an iPad or an Android tablet">Tablet…</button>
         <button type="button" class="btn sm${qrOpen === "join" ? " on" : ""}" data-qr="join" aria-expanded="${qrOpen === "join"}" title="A code another Orbit's phone scans to add this machine">Add to another Orbit…</button></div>
       <div class="set-line"><span class="set-desc">On the other machine: Settings → Machines → Add, with this URL.</span></div>
       ${qrOpen === "join" ? `<div class="mqr"><div class="qr">${qrSvg(st.join_url)}</div><ol class="set-desc">
@@ -80,8 +80,9 @@ function machinesPane(pane, keys) {
         <li>It is added as <b>${esc(new URL(st.join_url).searchParams.get("name") || "")}</b> (a name you can change there).</li>
         <li>The code carries this machine's token: show it only to your own devices.</li></ol></div>`
       : qrOpen ? `<div class="mqr"><div class="qr">${qrSvg(qrOpen === "ipad" ? st.ipad_url : st.phone_url)}</div><ol class="set-desc">
-        <li>Scan this with the ${qrOpen === "ipad" ? "iPad" : "iPhone"}'s camera; open it in Safari.</li>
-        <li>Share → Add to Home Screen.</li>
+        <li>Scan this with the ${qrOpen === "ipad" ? "tablet" : "phone"}'s camera (it needs Tailscale on, in this tailnet); open it in Safari on an
+          ${qrOpen === "ipad" ? "iPad" : "iPhone"}, in Chrome on Android.</li>
+        <li>Safari: Share → Add to Home Screen. Chrome: ⋮ → Add to home screen → Install.</li>
         <li>Orbit opens from its icon, logged in, full screen${qrOpen === "ipad" ? ": the whole of Orbit, made for touch (and a keyboard, if one is attached)" : ""}.</li></ol></div>` : ""}`;
   };
   httpsBox.addEventListener("click", e => {

@@ -330,7 +330,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
 </style></head><body><main><img src="/m/icon-192.png" alt="">
 <h1>Orbit on {{HOST}}</h1>
 <p>This address needs Orbit's link, once per phone or browser.</p>
-<p>On that Mac, open Orbit → <b>Settings → Machines → iPhone…</b> and scan the code with the Camera.</p>
+<p>On that Mac, open Orbit → <b>Settings → Machines → Phone…</b> (or <b>Tablet…</b>) and scan the code with the Camera.</p>
 <p>Without the app there: <code>orbit https status</code> prints the link.</p></main></body></html>"""
 
     def _unpaired_page(self) -> None:

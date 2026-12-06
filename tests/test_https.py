@@ -85,7 +85,7 @@ esac
         self.assertEqual(code, 200, b)
         self.assertEqual((on["on"], on["url"], on["port"]), (True, f"https://{TS_HOST}:8443", 8443))
         self.assertEqual(on["phone_url"], f"https://{TS_HOST}:8443/m/?token={self.token}")
-        self.assertEqual(on["ipad_url"], f"https://{TS_HOST}:8443/?token={self.token}")  # (Settings → Machines → iPad…)
+        self.assertEqual(on["ipad_url"], f"https://{TS_HOST}:8443/?token={self.token}")  # (Settings → Machines → Tablet…)
         self.assertEqual(https.saved_url(self.state), f"https://{TS_HOST}:8443")  # what the guard reads
         off = json.loads(self.raw("/api/https", "POST", body={"on": False})[2])
         self.assertFalse(off["on"])
