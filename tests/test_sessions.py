@@ -458,18 +458,20 @@ class SessionsTest(test_skeleton.SkeletonTest):
 
 
     def test_mode_change_restarts_on_the_same_conversation(self):
+        """A mode the process refuses in place (bypass: not allowed at its launch): the agent restarts with it, on the
+        same conversation. (Plan, accept edits: in place, test_init_reports_model_and_commands.)"""
         s = self.new_session("moded")
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "first"})
         self.wait_card(s["id"], 1, ("completed",))
-        code, r = self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "plan"})
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "bypassPermissions"})
         self.assertEqual(code, 200)
-        self.assertEqual(r["mode"], "plan")
+        self.assertEqual(r["mode"], "bypassPermissions")
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "second"})
         self.wait_card(s["id"], 2, ("completed",))
         argv = [json.loads(l) for l in (Path(self.tmp.name) / "projects" / "argv.log").read_text().splitlines()]
         mine = [a for a in argv if s["id"] in a]
         last = mine[-1]
-        self.assertEqual(last[last.index("--permission-mode") + 1], "plan")
+        self.assertEqual(last[last.index("--permission-mode") + 1], "bypassPermissions")
         self.assertEqual(last[last.index("--resume") + 1], s["id"])  # the same conversation
         # Orbit's own skills as a Claude Code plugin, unless `orbit tools install` put the skill in ~/.claude/skills
         self.assertEqual("--plugin-dir" in last, not (Path.home() / ".claude" / "skills" / "orbit-agents").exists())
@@ -535,14 +537,25 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertEqual(claude["default_seen"], "fake-1")  # "Default" resolved, for the ⌘N dialog
         self.assertIn("claude-opus-5-5", [m["value"] for m in claude["models"]])
         self.assertIn("high", claude["efforts"])
+        runs = lambda: [json.loads(l) for l in (Path(self.tmp.name) / "projects" / "argv.log").read_text().splitlines() if s["id"] in l]
+        before = len(runs())
         code, r = self.req("POST", f"/api/sessions/{s['id']}/model", {"model": "claude-haiku-5-5", "effort": "low"})
-        self.assertEqual(code, 200)
+        self.assertEqual((code, r["model"], r["effort"]), (200, "claude-haiku-5-5", "low"))
+        ctl = [json.loads(l)["request"] for l in (Path(self.tmp.name) / "projects" / "controls.log").read_text().splitlines() if s["id"] in l]
+        self.assertIn({"subtype": "set_model", "model": "claude-haiku-5-5"}, ctl)  # (in place: no restart)
+        self.assertIn({"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}}, ctl)
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "again"})
         self.wait_card(s["id"], 2, ("completed",))
-        argv = [json.loads(l) for l in (Path(self.tmp.name) / "projects" / "argv.log").read_text().splitlines()]
-        last = [a for a in argv if s["id"] in a][-1]
-        self.assertEqual(last[last.index("--model") + 1], "claude-haiku-5-5")
-        self.assertEqual(last[last.index("--effort") + 1], "low")
+        self.assertEqual(len(runs()), before)
+        # a mode in place; bypass, which the process refuses (not allowed at launch): a restart with it
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "acceptEdits"})[1]["mode"], "acceptEdits")
+        self.assertEqual(len(runs()), before)
+        self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "bypassPermissions"})
+        t = time.time()
+        while len(runs()) <= before and time.time() - t < 10:
+            time.sleep(0.1)
+        last = runs()[-1]
+        self.assertEqual((last[last.index("--model") + 1], last[last.index("--effort") + 1]), ("claude-haiku-5-5", "low"))
 
     def test_attach_a_terminal_conversation(self):
         import uuid
@@ -592,6 +605,40 @@ class SessionsTest(test_skeleton.SkeletonTest):
 for name in [n for n in dir(test_skeleton.SkeletonTest) if n.startswith("test_")]:
     if name not in SessionsTest.__dict__:
         setattr(SessionsTest, name, None)
+
+class MessageOriginTest(test_skeleton.SkeletonTest):
+    def test_who_a_message_is_from_and_steers_now(self):
+        """Claude Code's user messages carry who they are from: the user's own words (typed, voice, aside, relayed)
+        "human"; another session's "peer" with its permission class when it is the recipient's (else none: a peer of
+        another class is held by a recipient that runs without asking); a webhook's none. A steer goes "now"."""
+        from orbit.desk.requests import msg_origin
+        from orbit.drivers.claude import ClaudeDriver
+        a, b = self.new_session("origin a"), self.new_session("origin b")
+        to = self.desk.get(a["id"])
+        self.assertEqual(msg_origin(self.desk, None, to), {"kind": "human"})
+        self.assertEqual(msg_origin(self.desk, {"label": "Voice", "data": {"live": "x"}}, to), {"kind": "human"})
+        self.assertIsNone(msg_origin(self.desk, {"label": "Slack"}, to))
+        peer = msg_origin(self.desk, {"kind": "agent", "from": {"sid": b["id"], "name": "origin b"}}, to)
+        self.assertEqual((peer["kind"], peer["fromSession"], peer["fromMode"], peer["name"]), ("peer", b["id"], "prompting", "origin b"))
+        self.desk.get(b["id"]).mode = "bypassPermissions"
+        self.assertIsNone(msg_origin(self.desk, {"kind": "agent", "from": {"sid": b["id"]}}, to))  # (another class: none)
+        self.assertIsNone(msg_origin(self.desk, {"kind": "agent", "from": {"sid": "x", "machine": "box"}}, to))
+        # a side question: answered, nothing added to the conversation
+        self.req("POST", f"/api/sessions/{a['id']}/send", {"text": "first"})
+        self.wait_card(a["id"], 1, ("completed",))
+        code, r = self.req("POST", f"/api/sessions/{a['id']}/sidequestion", {"question": "how far?"})
+        self.assertEqual((code, r.get("answer")), (200, "aside: how far?"))
+        self.assertEqual(len(self.req("GET", f"/api/sessions/{a['id']}/cards")[1]["cards"]), 1)
+        import subprocess, sys, os
+        r = subprocess.run([sys.executable, "-m", "orbit.cli.agent", "side", "origin a", "where", "now?"], capture_output=True, text=True,
+                           env={**os.environ, "ORBIT_PORT": str(self.port), "ORBIT_SESSION": ""}, timeout=60)
+        self.assertEqual(r.stdout.strip(), "aside: where now?", r.stderr)
+        d = ClaudeDriver(session_id="x", cwd=self.work, model="", mode="default", emit=lambda e: None, resume=False)
+        d.msg_origin = {"kind": "human"}
+        req, steer = json.loads(d.request_line("hi")), json.loads(d.steer_line("also"))
+        self.assertEqual((req["origin"], "priority" in req), ({"kind": "human"}, False))
+        self.assertEqual((steer["priority"], steer["message"]["content"][0]["text"]), ("now", "also"))
+
 
 class TurnOfItsOwnTest(unittest.TestCase):
     """A turn Claude Code begins itself, without a process: the engine's events, and history from a transcript."""

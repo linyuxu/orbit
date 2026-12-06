@@ -122,3 +122,6 @@
 .btn.keyrec { min-width:96px; font-family:var(--font); letter-spacing:.04em; }
 .btn.keyrec.on { border-color:var(--focus); color:var(--ink); background:var(--hover); letter-spacing:0; }
 .btn.keyreset { margin-left:6px; }
+/* ⌘⇧K: a side question and its answer (shell.js sideQuestion) */
+.dialog .sideq-q { color:var(--ink-2); font-size:var(--fs-meta); margin-bottom:8px; white-space:pre-wrap; }
+.dialog .sideq-a { max-height:50vh; overflow:auto; line-height:1.5; }

@@ -311,6 +311,9 @@ def open_rollout(th, meta):
 
 def request(msg):
     m, p, rid = msg["method"], msg.get("params") or {}, msg["id"]
+    if m == "thread/sample":  # a side question: answered, nothing added (as of the last finished turn)
+        logf("rpc.log", {"method": m, "params": p, "pid": os.getpid()})
+        return out({"id": rid, "result": {"responseId": "r1", "sourceTurnId": p.get("expectedTurnId"), "text": "sample: " + str(p.get("prompt") or "")}})
     if m in ("thread/start", "thread/resume", "thread/fork", "turn/start", "turn/steer", "turn/interrupt"):
         logf("rpc.log", {"method": m, "params": p, "pid": os.getpid()})
     if m in ("thread/start", "thread/resume", "thread/fork") and os.environ.get("FAKE_THREAD_DELAY"):

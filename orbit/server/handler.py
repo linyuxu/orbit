@@ -1369,9 +1369,14 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer)", p)
+            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer|sidequestion)", p)
             if m:
                 sid, action = m.groups()
+                if action == "sidequestion":  # {question}: a side question, answered from its conversation and kept out of it
+                    try:
+                        return self._json(self.desk.side_question(sid, str(b.get("question") or "")))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
                 if action == "voice":  # its agent shapes and feeds the voice of a call with it (orbit-agent voice)
                     from orbit.services.live import agentvoice
                     if b.get("op") in ("mirror", "applied") and not self.from_remote:

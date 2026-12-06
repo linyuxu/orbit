@@ -426,6 +426,8 @@ class Driving:
                     text = orbit_line(s) + (" " + hint if hint else "") + "\n\n" + text
                 elif hint:
                     text = ORBIT_PREFIX + hint + "\n\n" + text
+                from orbit.desk.requests import msg_origin
+                s.driver.msg_origin = msg_origin(self, nxt.get("origin"), s)
                 s.driver.send(text)
                 s.intro_pending = False
             except (RuntimeError, OSError, BrokenPipeError) as e:
@@ -440,36 +442,73 @@ class Driving:
                 "followups": [], "time": t or time.time(), "started": None, "finished": None, "compactions": 0,
                 "error": "", "activity": "", "rev": 0}
 
+    def side_question(self, sid: str, question: str) -> dict:
+        """A question for a session, answered from its conversation as it is (while it works, too) and kept out of it:
+        nothing queued, nothing interrupted, no card. {answer}."""
+        s = self.get(sid)
+        if not question.strip():
+            raise ValueError("say the question")
+        d = s.driver
+        if d is None or not d.alive():
+            raise ValueError(f"{s.name} is not running: a side question needs its agent up (send it a request first)")
+        try:
+            return {"answer": d.side_question(question.strip())}
+        except RuntimeError as e:
+            raise ValueError(str(e)) from None
+
+    def _in_place(self, s: Session, **changed) -> bool:
+        """The agent takes the change without a restart (Claude Code's control requests, Codex's next turn)."""
+        d = s.driver
+        try:
+            return bool(d and d.alive() and d.apply_settings(**changed))
+        except Exception:  # noqa: BLE001 - a restart instead
+            return False
+
     def set_model(self, sid: str, model: str, effort: str | None = None) -> dict:
-        """`/model …`: another model (or effort) for this session; the agent restarts on the same conversation."""
+        """`/model …`: another model (or effort) for this session: in place when its agent can (from its next step;
+        a request may be running), else the agent restarts on the same conversation (not while a request runs)."""
         s = self.get(sid)
         efforts = getattr(DRIVERS.get(s.harness), "efforts", ())
         if effort is not None and effort and effort not in efforts:
             raise ValueError(f"unknown effort: {effort} (one of {', '.join(efforts) or 'none'})")
-        if s.current() is not None:
-            raise ValueError("a request is running: change the model when it has finished")
         new_model = s.model if model is None else model.strip()
         new_effort = s.effort if effort is None else effort
         if (new_model, new_effort) == (s.model, s.effort):
             return s.public()
+        changed = {k: v for k, v, old in (("model", new_model, s.model), ("effort", new_effort, s.effort)) if v != old}
+        if self._in_place(s, **changed):
+            s.model, s.effort = new_model, new_effort
+            if "model" in changed:
+                s.model_seen = ""
+            self.save()
+            self._session_changed(s)
+            return s.public()
+        if s.current() is not None:
+            raise ValueError("a request is running: change the model when it has finished")
         s.model, s.effort = new_model, new_effort
         s.model_seen = ""  # until the new process reports the model it runs
         self.save()
         return self.restart(sid)
 
     def set_mode(self, sid: str, mode: str) -> dict:
-        """`/mode …` in the input: a new permission mode. The agent restarts on the same conversation (a mode is fixed
-        per process); refused while a request runs, so no work is cut off."""
+        """`/mode …` in the input: a new permission mode, in place when its agent can (Claude Code: set_permission_mode;
+        Codex: the next turn's policies); else the agent restarts on the same conversation, refused while a request
+        runs, so no work is cut off."""
         if mode not in MODES:
             raise ValueError(f"no such mode: {mode} (one of {', '.join(MODES)})")
         s = self.get(sid)
         cls = DRIVERS.get(s.harness)
         if cls is not None and mode not in cls.modes:
             raise ValueError(f"{cls.label} has no {mode} mode (it has {', '.join(cls.modes)})")
-        if s.current() is not None:
-            raise ValueError("a request is running: change the mode when it has finished")
         if s.mode == mode:
             return s.public()
+        if self._in_place(s, mode=mode):  # (from its next step: a request may be running)
+            s.mode = mode
+            self.save()
+            self._session_changed(s)
+            return s.public()
+        if s.current() is not None:
+            raise ValueError("a request is running: change the mode when it has finished")
         s.mode = mode
         self.save()
         return self.restart(sid)

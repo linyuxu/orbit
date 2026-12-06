@@ -82,6 +82,7 @@ class Requests:
                 pass
             else:
                 try:
+                    s.driver.msg_origin = msg_origin(self, origin, s)
                     s.driver.steer(text)
                 except (RuntimeError, OSError):  # the turn ended (or its process went) just now: a request instead
                     pass
@@ -308,3 +309,26 @@ class Requests:
                     f"\nMore: `orbit-agent read {src.id} --last 10`.\n\n"
                     f"Answer here. Only if {tag} needs your result, tell it with `orbit-agent mention {src.id} \"…\"`.")
         return self.send(sid, body)
+
+
+def msg_origin(desk, o: dict | None, to) -> dict | None:
+    """Who a message is from, as Claude Code's stream-json takes it (SDKMessageOrigin): the user's own words (typed,
+    said in a call, an aside, relayed) are "human"; another session's, "peer" with its permission class when it is the
+    same as the recipient's (a peer of another class, or of none declared, is held by a recipient that runs without
+    asking: then none is given, as before). A webhook's, a schedule's: none."""
+    o = o or {}
+    kind = o.get("kind")
+    if not o or kind in ("aside", "user-relay") or o.get("label") == "Voice":
+        return {"kind": "human"}
+    if kind != "agent":
+        return None
+    f = o.get("from") or {}
+    try:
+        sender = desk.get(f.get("sid") or "") if not f.get("machine") else None
+    except KeyError:
+        sender = None
+    cls = lambda s: "bypass" if s.mode == "bypassPermissions" else "prompting"
+    if sender is None or cls(sender) != cls(to):
+        return None
+    return {"kind": "peer", "from": f"orbit:{sender.id}", "name": (f.get("name") or sender.name)[:64],
+            "fromSession": sender.id, "fromMode": cls(sender)}

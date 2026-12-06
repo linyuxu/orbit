@@ -2944,6 +2944,25 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         for sid in (a, b):
             self.req("POST", f"/api/sessions/{sid}/close")
 
+    def test_a_side_question_by_its_key(self):
+        """⌘⇧K: a side question for the session in front; its answer shows in a dialog, nothing added to the
+        conversation ("Ask another" asks again)."""
+        sid = self.new_session("side q")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "first"})
+        self.wait_card(sid, 1, ("completed",))
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.keyboard.press("Meta+Shift+KeyK")
+            page.wait_for_selector(".dialog input", timeout=3000)
+            page.keyboard.type("where are you?")
+            page.keyboard.press("Enter")
+            page.wait_for_selector(".dialog .sideq-a", timeout=8000)
+            self.assertIn("aside: where are you?", page.inner_text(".dialog .sideq-a"), name)
+            page.click(".dialog [data-ok]")
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 1, name)
+        self.req("POST", f"/api/sessions/{sid}/close")
+
     def close_file_tabs(self, prefix: str):
         """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put
         back by the other's), so the next test's Groups panel is as it was."""

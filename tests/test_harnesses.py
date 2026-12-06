@@ -288,6 +288,29 @@ class CodexTest(HarnessCases, unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"{what} never happened")
 
+    def test_side_question_and_settings_in_place(self):
+        """A side question: thread/sample as of the last finished turn, nothing added (no card, no turn). The model,
+        the effort and a mode go with the next turn/start, no restart; "default" (the user's own config) restarts."""
+        s = self.new_session(mode="bypassPermissions")
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/sidequestion", {"question": "how far?"})[0], 400)  # (no turn yet)
+        self.send(s["id"], "one")
+        self.wait_card(s["id"], 1, ("completed",))
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/sidequestion", {"question": "how far?"})
+        self.assertEqual((code, r.get("answer")), (200, "sample: how far?"), r)
+        self.assertEqual(len(self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"]), 1)
+        self.assertEqual(self.rpc("thread/sample")[-1]["params"]["expectedTurnId"], self.desk.get(s["id"]).driver._last_turn)
+        procs = len(self.argv())
+        self.req("POST", f"/api/sessions/{s['id']}/model", {"model": "gpt-x", "effort": "low"})
+        self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "plan"})
+        self.send(s["id"], "two")
+        self.wait_card(s["id"], 2, ("completed",))
+        self.assertEqual(len(self.argv()), procs)  # (no restart)
+        t = self.rpc("turn/start")[-1]["params"]
+        self.assertEqual((t.get("model"), t.get("effort"), t.get("sandboxPolicy"), t.get("approvalPolicy")),
+                         ("gpt-x", "low", {"type": "readOnly"}, "never"))
+        self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "default"})
+        self.wait_for(lambda: len(self.argv()) > procs, what="the restart for default")
+
     def test_command_shape(self):
         """One `codex app-server` per session: both requests are turns on its one thread, in one process."""
         s = self.new_session(mode="bypassPermissions")

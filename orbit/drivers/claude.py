@@ -12,6 +12,7 @@ import json
 import re
 import os
 import shlex
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -303,16 +304,20 @@ class ClaudeDriver(ProcessDriver):
     def terminal_command(self) -> list[str] | None:
         return self.program() + ["--resume", self.session_id] if self.transcript() else None
 
-    @staticmethod
-    def _user(text: str) -> str:
-        return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+    def _user(self, text: str, **more: Any) -> str:
+        """A user message; its origin (who it is from: the user, or a peer session) when Orbit knows (msg_origin,
+        set by the desk for the message about to go: Claude Code reads a human's words, and a peer's, as such)."""
+        o = getattr(self, "msg_origin", None)
+        return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+                           **({"origin": o} if o else {}), **more})
 
     def request_line(self, text: str) -> str:
         return self._user(text)
 
     def steer_line(self, text: str) -> str:
-        """Mid-turn: the message joins the running turn (Claude Code folds it in at the next step)."""
-        return self._user(text)
+        """Mid-turn: the message joins the running turn now (priority "now": a command running in the foreground goes
+        to the background and the turn reads it at once, not when that step is done)."""
+        return self._user(text, priority="now")
 
     def interrupt_line(self) -> str:
         return json.dumps({"type": "control_request", "request_id": uuid.uuid4().hex, "request": {"subtype": "interrupt"}})
@@ -379,8 +384,57 @@ class ClaudeDriver(ProcessDriver):
                                       if isinstance(o, dict) and o.get("description"))},
                  answered, lambda: deny("The user gave no answer in time (Orbit)."))
 
+    def control(self, req: dict, timeout: float = 8) -> dict:
+        """A control request to the running process and its answer (RuntimeError: refused, or no answer)."""
+        p = self.proc
+        if p is None or p.poll() is not None or getattr(self, "per_request", False):
+            raise RuntimeError("no process")
+        rid = uuid.uuid4().hex
+        ev, slot = threading.Event(), {}
+        self.ctl_waits = getattr(self, "ctl_waits", {})
+        self.ctl_waits[rid] = (ev, slot)
+        try:
+            self._write(p, json.dumps({"type": "control_request", "request_id": rid, "request": req}))
+            if not ev.wait(timeout):
+                raise RuntimeError(f"{req.get('subtype')}: no answer")
+        finally:
+            self.ctl_waits.pop(rid, None)
+        r = slot.get("r") or {}
+        if r.get("subtype") != "success":
+            raise RuntimeError(str(r.get("error") or f"{req.get('subtype')} refused"))
+        return r.get("response") or {}
+
+    def side_question(self, question: str) -> str:
+        """Claude Code's side_question: answered from the conversation (the running turn too), not added to it."""
+        r = self.control({"subtype": "side_question", "question": question}, timeout=180)
+        return str(r.get("response") or "(no answer: ask it in the conversation)")
+
+    def apply_settings(self, model: str | None = None, effort: str | None = None, mode: str | None = None) -> bool:
+        """In place, with control requests (set_model, apply_flag_settings effortLevel, set_permission_mode): from
+        the next step on, mid-turn too. Refused (bypass needs a process started allowing it): restart."""
+        try:
+            if model is not None:
+                self.control({"subtype": "set_model", "model": model or "default"})
+                self.model = model
+            if effort is not None:
+                self.control({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort or None}})
+                self.effort = effort
+            if mode is not None:
+                self.control({"subtype": "set_permission_mode", "mode": mode})
+                self.mode = mode
+        except RuntimeError:
+            return False
+        return True
+
     def handle(self, msg: dict) -> None:
         t, st = msg.get("type"), msg.get("subtype")
+        if t == "control_response":  # (an answer to Orbit's own control request: control())
+            r = msg.get("response") or {}
+            w = getattr(self, "ctl_waits", {}).get(r.get("request_id"))
+            if w:
+                w[1]["r"] = r
+                w[0].set()
+            return
         if t == "control_request" and (msg.get("request") or {}).get("subtype") == "can_use_tool":
             return self._can_use_tool(msg)
         if t == "system" and st == "task_notification":  # a background subagent finished: its status and report

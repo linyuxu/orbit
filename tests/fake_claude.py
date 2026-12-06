@@ -383,7 +383,21 @@ def main():
     for line in sys.stdin:
         msg = json.loads(line)
         if msg.get("type") == "control_request":
-            interrupted.set()
+            req = msg.get("request") or {}
+            sub, rid = req.get("subtype"), msg.get("request_id")
+            if sub in ("set_model", "apply_flag_settings", "set_permission_mode"):  # in place, logged
+                with open(os.path.join(root, "controls.log"), "a") as f:
+                    f.write(json.dumps({"sid": sid, "request": req, "pid": os.getpid()}) + "\n")
+                res = {"model": req.get("model")} if sub == "set_model" else {"mode": req.get("mode")} if sub == "set_permission_mode" else None
+                if sub == "set_permission_mode" and req.get("mode") == "bypassPermissions":  # (as the CLI: not allowed at launch)
+                    out({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "bypass not allowed"}})
+                else:
+                    out({"type": "control_response", "response": {"subtype": "success", "request_id": rid, **({"response": res} if res else {})}})
+            elif sub == "side_question":  # a question aside: answered, nothing in the conversation
+                out({"type": "control_response", "response": {"subtype": "success", "request_id": rid,
+                     "response": {"response": "aside: " + str(req.get("question") or ""), "synthetic": False}}})
+            else:
+                interrupted.set()
         elif msg.get("type") == "control_response":  # the host's answer to a can_use_tool
             r = msg.get("response") or {}
             with host_got:

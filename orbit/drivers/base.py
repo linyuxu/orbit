@@ -271,6 +271,16 @@ class Driver:
     def restore(self, cp: dict[str, Any]) -> None:
         pass
 
+    def side_question(self, question: str) -> str:
+        """A question answered from the conversation as it is (a running turn too), kept out of it. RuntimeError: this
+        harness cannot."""
+        raise RuntimeError(f"{self.label} cannot answer a side question")
+
+    def apply_settings(self, model: str | None = None, effort: str | None = None, mode: str | None = None) -> bool:
+        """Model, effort or permission mode changed in place, for the next step or turn (None: unchanged). False: this
+        harness cannot: the session restarts on its conversation."""
+        return False
+
     def steer(self, text: str) -> None:
         """Add text to the request that is running (only when `steers`)."""
         raise RuntimeError(f"{self.label} cannot take a message in the middle of a request")

@@ -271,6 +271,7 @@ const SHORTCUTS = [
     ["⌘- ⌘=", "Back / forward through visited tabs", ["M:Minus", "M:Equal"], [() => histGo(-1), () => histGo(1)], ["Back (visited tabs)", "Forward (visited tabs)"]],
     ["⌘E", "Context menu of what has the keyboard (tab menu; file menu in a file tab)", "M:KeyE", contextMenu, "Context menu"],
     ["⌘K", "Quick ask: a one-off request to a Fleet agent or any session", "M:KeyK", () => quickAsk()],
+    ["⌘⇧K", "Side question: ask the session in front, even while it works, without interrupting it; its answer is not added to the conversation", "MS:KeyK", () => sideQuestion()],
     ["⌘I", "Notifications: finished requests of other tabs", "M:KeyI", notifications],
   ]],
   ["Input and conversation", [

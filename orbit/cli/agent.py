@@ -31,6 +31,7 @@
                                       pin something worth keeping to your group's home page (a decision, a
                                       conclusion, a key fact or link; not progress): the user sees it there
     orbit-agent wake WHEN TEXT               wake this session later with TEXT (WHEN: 30m, 2h, tomorrow 9am)
+    orbit-agent side SESSION QUESTION…                       a side question: answered from its conversation, nothing added
     orbit-agent notify TITLE [BODY…] [--session S] [--key K]
                                       a notification on the user's phone (lock screen), pointing at this session (or
                                       S); a tap opens it. For a finished report or a needed decision, not progress.
@@ -676,6 +677,12 @@ def _notify_line(r: dict) -> str:
     return out + "".join(f"\n  {x['sub']}: {x['outcome']} {x.get('status') or ''} {x.get('reason') or ''}".rstrip() for x in bad)
 
 
+def cmd_side(a: argparse.Namespace) -> None:
+    """A side question: SESSION answers from its conversation as it is (while it works too), nothing added to it."""
+    t = resolve(a.session)
+    print(t.call("POST", f"/api/sessions/{t.s['id']}/sidequestion", {"question": read_text(a.question)})["answer"])
+
+
 def cmd_notify(a: argparse.Namespace) -> None:
     sid = call("POST", "/api/resolve-session", {"ref": a.session})["id"] if a.session else me()
     body = read_text(a.body) if a.body else ""
@@ -967,6 +974,11 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("text", nargs="*", help="what to do then (- or none: stdin)")
     w.add_argument("--name", default="")
     w.set_defaults(func=cmd_wake)
+
+    sd = sub.add_parser("side", help="a side question: a session answers from its conversation (while it works too), nothing added to it")
+    sd.add_argument("session", help="name or id (NAME/session: another machine's)")
+    sd.add_argument("question", nargs="+", help="the question (- reads it from stdin)")
+    sd.set_defaults(func=cmd_side)
 
     nt = sub.add_parser("notify", help="a notification on the user's phone, pointing at this session")
     nt.add_argument("title")

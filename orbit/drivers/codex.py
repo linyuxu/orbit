@@ -49,6 +49,7 @@ import glob
 import json
 import os
 import shlex
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -71,6 +72,12 @@ APP_MODES = {  # app-server: thread/start · resume · fork settings (default: n
     "acceptEdits": {"sandbox": "workspace-write", "approvalPolicy": "never"},
     "plan": {"sandbox": "read-only", "approvalPolicy": "never"},
     "bypassPermissions": {"sandbox": "danger-full-access", "approvalPolicy": "never"},
+}
+# A mode changed in place: the next turn/start's own approvalPolicy and sandboxPolicy (kept for the turns after)
+TURN_MODES = {
+    "acceptEdits": {"sandboxPolicy": {"type": "workspaceWrite"}, "approvalPolicy": "never"},
+    "plan": {"sandboxPolicy": {"type": "readOnly"}, "approvalPolicy": "never"},
+    "bypassPermissions": {"sandboxPolicy": {"type": "dangerFullAccess"}, "approvalPolicy": "never"},
 }
 # Notifications Orbit does not use and would only parse (command output can be large).
 BG_AFTER_S = 5.0  # a command the model polls after this long runs in the background (shorter: a quick look)
@@ -495,9 +502,11 @@ class CodexDriver(ProcessDriver):
         if self.exec:
             return
         self._calls, self._initialized, self._thread, self._turn = {}, False, None, None
+        self._turn_settings = {}  # (a new process: its thread opens with the settings: nothing to carry)
         self._subs = {}
+        self._waits = {}  # request id → (event, slot): _rpc_wait
         self._cmds = {}  # (a new process: the old one's commands ended with it)
-        caps = {"experimentalApi": False, "requestAttestation": False, "optOutNotificationMethods": QUIET}
+        caps = {"experimentalApi": True, "requestAttestation": False, "optOutNotificationMethods": QUIET}  # (thread/sample)
         try:
             self._write(proc, self._rpc("initialize", {"clientInfo": {"name": "orbit", "title": "Orbit", "version": "1"},
                                                        "capabilities": caps}))
@@ -520,10 +529,66 @@ class CodexDriver(ProcessDriver):
             return self._rpc("thread/fork", {"threadId": src, **self._settings()})
         return self._rpc("thread/start", self._settings())
 
+    def side_question(self, question: str) -> str:
+        """thread/sample: the conversation as of its last finished turn, sampled once, nothing added to it (the
+        experimental API: on for that). Codex 0.167 samples only between turns: while one runs, it says so."""
+        th, last = self._thread, getattr(self, "_last_turn", None)
+        if self.exec or not th:
+            raise RuntimeError("Codex has no conversation to ask about yet")
+        if not last:
+            raise RuntimeError("Codex answers a side question once a request of this session has finished")
+        try:
+            r = self._rpc_wait("thread/sample", {"threadId": th, "expectedTurnId": last, "prompt": question}, 180)
+        except RuntimeError as e:
+            if self._turn:
+                raise RuntimeError("Codex answers a side question between its turns: it is working now") from e
+            raise
+        return str(r.get("text") or "(no answer: ask it in the conversation)")
+
+    def _rpc_wait(self, method: str, params: dict, timeout: float) -> dict:
+        """A request whose answer the caller waits for (RuntimeError: an error, or none in time)."""
+        ev, slot = threading.Event(), {}
+        line = self._rpc(method, params)
+        rid = json.loads(line)["id"]
+        with self.lock:
+            self._waits[rid] = (ev, slot)
+        self._send_line(line)
+        try:
+            if not ev.wait(timeout):
+                raise RuntimeError(f"Codex did not answer ({method})")
+        finally:
+            with self.lock:
+                self._waits.pop(rid, None)
+        if slot.get("error") is not None:
+            e = slot["error"]
+            raise RuntimeError(str((e or {}).get("message") if isinstance(e, dict) else e))
+        return slot.get("result") or {}
+
+    def apply_settings(self, model: str | None = None, effort: str | None = None, mode: str | None = None) -> bool:
+        """The next turn/start carries them (model, effort, approvalPolicy and sandboxPolicy are a turn's, kept for the
+        turns after): no restart, a running request finishes as it is. "default" (the user's own Codex config) cannot
+        be set back that way, nor can exec (per-request processes): restart."""
+        if self.exec or (mode is not None and mode not in TURN_MODES):
+            return False
+        if model is not None:
+            self.model = model
+            self._turn_settings = {**getattr(self, "_turn_settings", {}), "model": True}
+        if effort is not None:
+            self.effort = effort
+        if mode is not None:
+            self.mode = mode
+            self._turn_settings = {**getattr(self, "_turn_settings", {}), "mode": True}
+        return True
+
     def _turn_line(self, text: str) -> str:
         params: dict[str, Any] = {"threadId": self._thread, "input": [{"type": "text", "text": text, "text_elements": []}]}
         if self.effort:
             params["effort"] = self.effort
+        ts = getattr(self, "_turn_settings", {})
+        if ts.get("model") and self.model:
+            params["model"] = self.model
+        if ts.get("mode") and self.mode in TURN_MODES:
+            params.update(TURN_MODES[self.mode])
         return self._rpc("turn/start", params)
 
     def request_line(self, text: str) -> str:
@@ -688,6 +753,11 @@ class CodexDriver(ProcessDriver):
     def _response(self, msg: dict) -> None:
         with self.lock:
             method = self._calls.pop(msg["id"], "") if isinstance(msg.get("id"), int) else ""
+            w = getattr(self, "_waits", {}).pop(msg.get("id"), None)
+        if w:  # (someone waits for it: _rpc_wait)
+            w[1]["result"], w[1]["error"] = msg.get("result"), msg.get("error")
+            w[0].set()
+            return
         res, err = msg.get("result"), msg.get("error")
         why = str((err or {}).get("message") or err) if err is not None else ""
         if method == "initialize":
@@ -867,6 +937,8 @@ class CodexDriver(ProcessDriver):
             for iid in list(self._cmds):  # (a command outliving its turn: it runs on)
                 self._to_background(iid, 0)
             turn = p.get("turn") or {}
+            if turn.get("id"):
+                self._last_turn = str(turn["id"])  # (a side question samples the conversation as of it)
             with self.lock:
                 mine = self._turn in (None, turn.get("id"))
                 if mine:
