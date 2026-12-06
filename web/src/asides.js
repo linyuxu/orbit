@@ -151,7 +151,7 @@ function boxHtml(a) {
     (n ? `<span class="afoldbtn" data-atoggle="${esc(a.id)}">${open ? "▾" : "▸"}</span>` : "") + `</div>` +
     (open ? `<div class="athread">${threadHtml(a)}</div>` +
       `<div class="aform"><div class="aed" data-ainput="${esc(a.id)}"></div>` +
-      `${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? " (⌘⏎)" : ""}" aria-label="Send">${I("up", 14)}</button></div>` : "") +
+      `${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" data-asend="${esc(a.id)}" title="Send${ASIDE_DESK ? ` (${askSendTip()})` : ""}" aria-label="Send">${I("up", 14)}</button></div>` : "") +
     `</div>`;
 }
 /* Where a card goes: under the paragraph (list item, heading, quote) the text ends in; a code block's or a table's: under it. */
@@ -166,8 +166,14 @@ function placeBox(md, after, a) {
   if (asideOpen(a)) mountEditor(el);
   return el;
 }
-/* Its field: the input's own editor (composer.js: live preview, the Emacs keys, grows as it fills); ⌘⏎ sends (as the
-   input), ⏎ is a new line, Esc folds; the phone: its send button. What is typed outlives a redraw (ASIDE.typed). */
+/* An Ask field sends as the input does (composer.js enterSends, its ⌘⏎ / ⏎ menu): ⌘⏎ always; ⏎ too when the input's
+   ⏎ sends (⇧⏎ then a new line), else ⏎ is a new line. The phone (no such setting): its send button, ⌘⏎. */
+const askEnterSends = () => typeof enterSends === "function" && enterSends();
+const askSendTip = () => askEnterSends() ? "⏎" : "⌘⏎";
+const askSendKeys = send => [{ key: "Mod-Enter", run: () => { send(); return true; } },
+                             { key: "Enter", run: () => { if (!askEnterSends()) return false; send(); return true; } }];
+/* Its field: the input's own editor (composer.js: live preview, the Emacs keys, grows as it fills); it sends as the
+   input does (askSendKeys), Esc folds; the phone: its send button. What is typed outlives a redraw (ASIDE.typed). */
 function mountEditor(box) {
   const host = box.querySelector(".aed"), id = box.dataset.abox;
   if (!host || box._ed || typeof CM === "undefined" || !CM.createEditor) return;
@@ -179,8 +185,7 @@ function mountEditor(box) {
       ? { resolve: src => previewSrc(src, false, (s ? s.cwd : "") + "/input.md"), inline: x => md.renderInline(x) } : null,
     zoom: typeof openLightbox === "function" ? url => openLightbox(url) : null,
     onOpenLink: typeof openUrl === "function" ? url => openUrl(url) : null,
-    extraKeys: [{ key: "Mod-Enter", run: () => { asideSendFrom(id); return true; } },
-                { key: "Escape", run: () => { asideFold(id); return true; } }],
+    extraKeys: [...askSendKeys(() => asideSendFrom(id)), { key: "Escape", run: () => { asideFold(id); return true; } }],
     onChange: () => { const v = box._ed && box._ed.view; if (v) ASIDE.typed.set(id, { v: v.state.doc.toString(), focus: v.hasFocus, s: v.state.selection.main.anchor, e: v.state.selection.main.head }); },
   });
   restoreTyped(box);
@@ -437,12 +442,12 @@ function fileField(src, pos, chain) {
   el.className = "abox afield" + (chain ? " afollow" : "");
   el.innerHTML = (chain ? "" : `<div class="ahead"><span class="akind">Question</span><span class="aabout" title="${esc(src.quote)}">About “${esc(shortQ(src.quote, 70))}”</span>` +
       `<button class="ibtn sm" data-afclose title="Cancel (Esc)">${I("x", 12)}</button></div>`) +
-    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (⌘⏎): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
+    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
   const f = FILE_FIELD = { path: src.path, el, src, chain };
   f.ed = CM.createEditor({ parent: el.querySelector(".aed"), doc: "", path: "aside.md",
     composer: { placeholder: chain ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": "Ask about this text" } },
     preview: { resolve: x => previewSrc(x, false, src.path), inline: x => md.renderInline(x) },
-    extraKeys: [{ key: "Mod-Enter", run: () => { fileFieldSend(); return true; } }, { key: "Escape", run: () => { fileFieldClose(true); return true; } }] });
+    extraKeys: [...askSendKeys(fileFieldSend), { key: "Escape", run: () => { fileFieldClose(true); return true; } }] });
   el.addEventListener("mousedown", e => {
     if (e.target.closest(".asend")) { e.preventDefault(); fileFieldSend(); }
     else if (e.target.closest("[data-afclose]")) { e.preventDefault(); fileFieldClose(true); }
@@ -950,13 +955,13 @@ function asideCard(ctx, focus) {
   pop.innerHTML = `<div class="ahead"><span class="akind">Question</span><span class="aabout"></span><span class="ast"></span>` +
     `<button class="btn sm" data-apnotes hidden>Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
     `<div class="athread"></div>` +
-    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (⌘⏎): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
+    `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
   if (ctx.view) pinInPdf(pop, ctx.view, ctx.at);
   else { document.body.appendChild(pop); pop._page = ctx.fr; pop._pk = ctx.k; placeOverPage(pop, ctx.at); pagePost(ctx.fr, { orbit: "page-open", k: ctx.k }); }
   pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",
     composer: { placeholder: "Ask about this", attrs: { "aria-label": "Ask about this text" } },
     preview: { resolve: x => previewSrc(x, false, "/x.md"), inline: x => md.renderInline(x) },
-    extraKeys: [{ key: "Mod-Enter", run: () => { asideCardSend(); return true; } }, { key: "Escape", run: () => { asideCardClose(); return true; } }] });
+    extraKeys: [...askSendKeys(asideCardSend), { key: "Escape", run: () => { asideCardClose(); return true; } }] });
   pop.addEventListener("mousedown", e => { if (e.target.closest(".asend")) { e.preventDefault(); asideCardSend(); } });
   pop.addEventListener("click", e => {
     const notes = asideCardNotes(ctx), st = e.target.closest("[data-anstop]");

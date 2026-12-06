@@ -8,6 +8,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- An Ask field (in place in an answer, a file, a page or a PDF) sends as the input does: with the input's ⏎ to send,
+  ⏎ sends there too and ⇧⏎ is a new line; else ⌘⏎. Its Send button's tip says which.
 - A note card (a kept `/btw` answer, a call's transcript) can be deleted: Delete in its open body, a second click to
   confirm (`POST …/delnote`); gone on every screen and after a restart.
 - **One-step install on a Mac** (`install.sh`, first in the README): `curl -fsSL …/install.sh | sh` installs what is

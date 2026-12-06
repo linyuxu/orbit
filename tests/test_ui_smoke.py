@@ -2605,9 +2605,14 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertIn("Asked about", page.inner_text(f"#card-{n0 + 1} .aline"), name)  # (one folded line in the conversation)
             self.assertEqual(page.locator(f"#card-{n0 + 1} .ans").count(), 0, name)
             page.screenshot(path=f"/tmp/orbit-aside-{name}.png")
-            # a follow-up, in the card
-            page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and the fox?"); page.click("#card-1 .abox [data-asend]")  # (its send button)
-            self.wait_card(sid, n0 + 2, ("completed",))
+            # a follow-up, in the card, with the input's ⏎ to send: ⏎ sends there too, ⇧⏎ a new line
+            page.evaluate("LS.set('enterSend', true); renderEnterSend(); 0")
+            page.click("#card-1 .abox .aed .cm-content"); page.keyboard.type("and the"); page.keyboard.press("Shift+Enter")
+            page.keyboard.type("fox?")
+            page.keyboard.press("Enter")
+            c2 = self.wait_card(sid, n0 + 2, ("completed",))
+            page.evaluate("LS.set('enterSend', false); renderEnterSend(); 0")
+            self.assertEqual(c2["origin"]["ask"], "and the\nfox?", name)
             page.wait_for_function("() => document.querySelectorAll('#card-1 .abox .aitem').length === 2", timeout=8000)
             self.assertEqual(page.inner_text("#card-1 .abox .ast").strip(), "2 questions", name)
             self.assertEqual(len(page.evaluate("asidesMenuItems()[0].sub()")), 1, name)  # (⌘E → Asides; the first browser's was deleted at its end)
