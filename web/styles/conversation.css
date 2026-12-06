@@ -273,6 +273,9 @@ body.embed #callbtn, body.embed .callst { display:none; }
 .vnote .vhead .vt { color:var(--ink-2); font-weight:calc(500 + var(--wd)); }
 .vnote .vhead .when { margin-left:auto; font-size:calc(11px * var(--ui-k)); font-variant-numeric:tabular-nums; }
 .vnote .md { color:var(--ink-2); }
+.vnote .meta { margin-top:2px; }
+.vnote:hover .meta { opacity:1; }
+.vnote .meta .vdel.sure, .vnote .meta .vdel.sure:hover { color:var(--err); }
 #cards:has(+ #livecaps:not([hidden])) > .empty { display:none; }  /* a call in a session with no request yet: the captions alone */
 
 /* ===================================================================== the voice orb (a call, in the input's place) */
@@ -395,3 +398,20 @@ li > .abox { margin-left:-4px; }
 #dictpill .bar i { display:block; width:0; height:100%; border-radius:2px; background:var(--bg); }
 #dictpill .spin { width:10px; height:10px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:dictspin .8s linear infinite; }
 @keyframes dictspin { to { transform:rotate(360deg); } }
+/* /btw: side questions, in cards right above the input (composer.js sideAsk); not part of the conversation */
+#sidecards { display:flex; flex-direction:column; gap:6px; width:var(--col); max-width:100%; margin:0 auto 6px; }
+#sidecards[hidden] { display:none; }
+.sidecard { border:1px dashed var(--line-2, var(--line)); border-radius:10px; background:var(--surface); padding:8px 12px 10px; max-height:38vh; overflow:auto; }
+.sidecard .sch { display:flex; align-items:baseline; gap:8px; }
+.sidecard .scl { flex:none; font-size:calc(10.5px * var(--ui-k)); text-transform:uppercase; letter-spacing:.04em; color:var(--accent); }
+.sidecard .scq { flex:1; min-width:0; color:var(--ink-2); font-size:var(--fs-meta); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sidecard .sch .ibtn { flex:none; margin:-4px -6px -4px 0; }
+.sidecard .sca { margin-top:4px; line-height:1.5; }
+.sidecard .sca .md > :first-child { margin-top:0; } .sidecard .sca .md > :last-child { margin-bottom:0; }
+.sidecard.err .sca { color:var(--err); font-size:var(--fs-meta); }
+.sidecard .scwait { color:var(--ink-3); font-size:var(--fs-meta); }
+.sidecard.pending .scwait::after { content:""; display:inline-block; width:1.2em; text-align:left; animation:scdots 1.2s steps(4) infinite; }
+@keyframes scdots { 0% { content:""; } 25% { content:"."; } 50% { content:".."; } 75% { content:"..."; } }
+.sidecard .scb { display:flex; gap:6px; margin-top:8px; }
+.sidecard.old:not(.open) { cursor:pointer; padding-bottom:8px; }
+.sidecard.old:not(.open) .sca, .sidecard.old:not(.open) .scb { display:none; }  /* earlier ones: folded to their question (a click opens one) */

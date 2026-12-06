@@ -686,6 +686,7 @@ body.vcall #toast { bottom:calc(268px + var(--sab)); }  /* (over the call view, 
 .vnote { border-left:2px solid var(--line); padding-left:12px; }
 .vnote .vhead { display:flex; align-items:center; gap:6px; width:100%; min-height:48px; padding:4px 0; text-align:left; color:var(--ink-3); }
 .vnote .vhead:active { color:var(--ink); }
+.vnote .meta .vdel.sure { color:var(--err); }
 .vnote .vhead > svg:first-child { flex:none; margin-left:-3px; transition:transform .15s; }
 .vnote.open .vhead > svg:first-child { transform:rotate(90deg); }
 .vnote .vic { flex:none; display:grid; place-items:center; width:18px; color:var(--ink-3); }
@@ -930,3 +931,16 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 #foot.vdict #attach, #foot.vdict #dictbtn, #foot.vdict #callbtn { display:none; }
 #foot.vcall #dictview { display:none; }
 #dictview .dvst b { color:var(--ink-2); font-weight:600; }
+/* /btw: side questions, in cards right above the input (m-conv.js sideAsk) */
+#sidecards { display:flex; flex-direction:column; gap:6px; margin:0 12px 6px 14px; }
+#sidecards[hidden] { display:none; }
+.sidecard { border:1px dashed var(--line); border-radius:var(--r-m); background:var(--surface); padding:8px 12px 10px; max-height:40vh; overflow:auto; }
+.sidecard .sch { display:flex; align-items:center; gap:8px; }
+.sidecard .scl { flex:none; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--accent); }
+.sidecard .scq { flex:1; min-width:0; color:var(--ink-2); font-size:var(--fs-meta); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sidecard .scx { flex:none; width:32px; height:32px; margin:-8px -8px -8px 0; display:grid; place-items:center; color:var(--ink-3); }
+.sidecard .sca { margin-top:4px; }
+.sidecard.err .sca { color:var(--err); font-size:var(--fs-meta); }
+.sidecard .scwait { color:var(--ink-3); font-size:var(--fs-meta); }
+.sidecard .scb { display:flex; gap:8px; margin-top:8px; }
+.sidecard.old:not(.open) .sca, .sidecard.old:not(.open) .scb { display:none; }

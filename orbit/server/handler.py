@@ -1369,7 +1369,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer|sidequestion)", p)
+            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer|sidequestion|delnote)", p)
             if m:
                 sid, action = m.groups()
                 if action == "sidequestion":  # {question}: a side question, answered from its conversation and kept out of it
@@ -1391,6 +1391,12 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 if action == "note":  # a note card (a voice call's transcript, from the server that held the call)
                     return self._json(self.desk.add_note(sid, str(b.get("title", ""))[:200], str(b.get("text", ""))[:200_000],
                                                          origin=self._origin(b.get("origin"))))
+                if action == "delnote":  # {cid}: a note card deleted
+                    try:
+                        cid = float(b.get("cid"))
+                    except (TypeError, ValueError):
+                        return self._json({"error": "cid"}, 400)
+                    return self._json({"ok": self.desk.delete_note(sid, cid)})
                 if action == "model":
                     return self._json(self.desk.set_model(sid, b.get("model"), b.get("effort")))
                 if action == "mode":

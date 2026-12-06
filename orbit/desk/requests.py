@@ -137,6 +137,23 @@ class Requests:
         self.save()
         return snap
 
+    def delete_note(self, sid: str, cid: float) -> bool:
+        """A note card deleted (a kept /btw answer, a call's transcript): its text gone, its card hidden on every
+        screen (as a deleted request's is). Its place stays taken (a tombstone in s.notes, "gone"): a note added there
+        later gets the next id, which a screen would otherwise take for an old revision of the deleted card."""
+        s = self.get(sid)
+        self._ensure_loaded(s)
+        with self.lock:
+            c = next((x for x in s.cards if x.get("kind") == "note" and x["id"] == cid and not x.get("hidden")), None)
+            if c is None:
+                return False
+            s.notes = [{"id": x["id"], "text": x.get("text", ""), "time": x.get("time"), "gone": True}
+                       if x.get("id") == cid else x for x in s.notes]
+            c["hidden"], c["answer"] = True, ""
+            self._card_changed(c)
+        self.save()
+        return True
+
     def aside_resolve(self, sid: str, aid: str, resolved: bool) -> list[int]:
         """A question asked in place (its requests: origin kind "aside", that id) resolved, or not: on every screen."""
         s = self.get(sid)

@@ -522,7 +522,8 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             for x in s.notes:
                 s.cards.append({**self._new_card(s, x["id"], x.get("text", ""), x.get("time")), "kind": "note",
                                 "state": "note", "answer": x.get("answer", ""), "started": x.get("time"),
-                                "finished": x.get("time"), "rev": 1, **({"origin": x["origin"]} if x.get("origin") else {})})
+                                "finished": x.get("time"), "rev": 1, **({"origin": x["origin"]} if x.get("origin") else {}),
+                                **({"hidden": True} if x.get("gone") else {})})  # (deleted: its id stays taken)
             s.cards.sort(key=lambda c: c["id"])
 
     def external(self, limit: int = 40, q: str = "") -> list[dict]:

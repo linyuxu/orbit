@@ -119,6 +119,24 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertEqual([(c["id"], c.get("kind", "")) for c in s.cards], [(1, ""), (1.001, "note"), (2, ""), (3, "")])
         self.assertEqual(s.next_id(), 4)
 
+    def test_a_note_card_is_deleted(self):
+        """A note card deleted (POST …/delnote {cid}): hidden on every screen, out of the session's notes, so not back
+        when the cards are rebuilt; a request's id is not a note's."""
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work, "name": "note deleted"})[1]["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "one"})
+        self.wait_card(sid, 1, "completed")
+        n = self.req("POST", f"/api/sessions/{sid}/note", {"title": "On the side · q", "text": "**q**\n\na"})[1]
+        self.assertEqual(self.req("POST", f"/api/sessions/{sid}/delnote", {"cid": 1})[1], {"ok": False})
+        self.assertEqual(self.req("POST", f"/api/sessions/{sid}/delnote", {"cid": n["id"]})[1], {"ok": True})
+        self.assertEqual([c["id"] for c in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if not c.get("hidden")], [1])
+        n2 = self.req("POST", f"/api/sessions/{sid}/note", {"title": "On the side · r", "text": "b"})[1]
+        self.assertNotEqual(n2["id"], n["id"])  # (a screen would take a reused id for the deleted card's old revision)
+        s = self.desk.get(sid)
+        self.assertEqual([x.get("gone", False) for x in s.notes], [True, False])
+        s.cards, s.loaded = [], False
+        self.desk._ensure_loaded(s)
+        self.assertEqual([(c["id"], bool(c.get("hidden"))) for c in s.cards], [(1, False), (n["id"], True), (n2["id"], False)])
+
     def test_resume_command(self):
         """Copy resume command: cd to the folder, then the harness's own resume; none before anything was asked."""
         import shlex

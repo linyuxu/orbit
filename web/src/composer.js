@@ -175,7 +175,10 @@ function renderMention() {
     : `<div class="q">${MENTION.kind === "skill" ? "No skill matches" : MENTION.kind === "file" ? "No file matches" : "No other session matches"}</div>`);
   const sel = pop.querySelector(".row.sel"); if (sel) sel.scrollIntoView({ block: "nearest" });
 }
-function closeMention() { if (!MENTION.open) return; MENTION.open = false; MENTION.i = 0; MENTION.kind = ""; renderMention(); }
+function closeMention() {
+  updateMention.seq = (updateMention.seq || 0) + 1;  // (a list still loading does not open it after: "/btw …" sent, the popup came back)
+  if (!MENTION.open) return; MENTION.open = false; MENTION.i = 0; MENTION.kind = ""; renderMention();
+}
 function pickMention(k = MENTION.i) {
   const x = MENTION.rows[k]; if (!x) { closeMention(); return; }
   const at = input.selectionStart;
@@ -256,12 +259,14 @@ const ORBIT_CMDS = [
   { name: "mode", description: "permission mode: bypass · accept edits · plan · ask" },
   { name: "status", description: "this session: model, effort, mode, context, folder" },
   { name: "fork-session", description: "fork this session: a new one in this group continues the conversation, same settings · /fork-session NAME" },
+  { name: "btw", description: "a side question: answered from the conversation as it is, while it works too; not added to it · /btw where are you now?" },
 ];
 const clearInput = () => { input.value = ""; updateSend(); saveDraft(); closeMention(); };
 async function orbitCommand(s, text) {
-  const m = /^\s*\/(mode|model|effort|status|fork-session)(?:\s+([\s\S]*?))?\s*$/.exec(text);
+  const m = /^\s*\/(mode|model|effort|status|fork-session|btw)(?:\s+([\s\S]*?))?\s*$/.exec(text);
   if (!m) return false;
   const arg = (m[2] || "").trim();
+  if (m[1] === "btw") { if (!arg) { toast("/btw and the question: answered on the side, not added to the conversation"); return true; } clearInput(); sideAsk(s, arg); return true; }
   if (m[1] === "fork-session") { clearInput(); forkSession(s.id, arg); return true; }
   if (m[1] === "status") { clearInput(); statusDialog(s); return true; }
   if (m[1] === "mode") { if (!arg) modeMenu(s); else if (await setMode(s, arg)) clearInput(); return true; }
@@ -277,7 +282,7 @@ async function setModel(s, body) {
   try {
     const r = await api("POST", `/api/sessions/${s.id}/model`, body);
     S.sessions.set(s.id, { ...S.sessions.get(s.id), ...r }); renderStatus();
-    toast(`Now ${modelName(r.model) || "the default model"}${r.effort ? " · " + r.effort : ""} (restarted on the same conversation)`);
+    toast(`Now ${modelName(r.model) || "the default model"}${r.effort ? " · " + r.effort : ""}`);
     return true;
   } catch (e) { toast(e.message); return false; }
 }
@@ -383,3 +388,51 @@ $("#send").addEventListener("contextmenu", e => {
 });
 $("#histbtn").innerHTML = I("clock", 14);
 $("#histbtn").addEventListener("click", () => inputHistory());
+
+/* ===================================================================== /btw: a side question
+   `/btw QUESTION` in the input: the session answers from its conversation as it is (while it works too: nothing
+   queued or interrupted, nothing added; POST /api/sessions/<id>/sidequestion). The answer shows in a card right above
+   the input, not in the conversation: Keep puts it there as a note card, Ask as a request sends the question as one,
+   ✕ (or Esc in an empty input) closes it. A session's last few stay in this browser. */
+const SIDEQ = { list: LS.get("sideq", {}), seq: 0 };
+const sideList = sid => (SIDEQ.list[sid] = SIDEQ.list[sid] || []);
+const sideSave = () => { const out = {}; for (const [k, v] of Object.entries(SIDEQ.list)) { const d = v.filter(x => !x.pending).slice(-5); if (d.length) out[k] = d; } LS.set("sideq", out); };
+async function sideAsk(s, q) {
+  const it = { id: `q${Date.now().toString(36)}${++SIDEQ.seq}`, q, a: "", err: "", pending: true, t: Date.now() };
+  sideList(s.id).push(it);
+  renderSideCards();
+  try { it.a = (await api("POST", `/api/sessions/${s.id}/sidequestion`, { question: q })).answer; }
+  catch (e) { it.err = e.message; }
+  it.pending = false;
+  sideSave();
+  renderSideCards();
+}
+function renderSideCards() {
+  const box = $("#sidecards"), list = S.current ? sideList(S.current) : [];
+  box.hidden = !list.length;
+  box.innerHTML = list.map((it, i) => `<div class="sidecard${it.pending ? " pending" : ""}${it.err ? " err" : ""}${i < list.length - 1 ? " old" : ""}" data-sq="${it.id}">
+    <div class="sch"><span class="scl">On the side</span><span class="scq">${esc(it.q)}</span><button type="button" class="ibtn sm" data-sqx title="Close (Esc in an empty input)">${I("x", 11)}</button></div>
+    <div class="sca">${it.pending ? `<span class="scwait">Asking ${esc((S.sessions.get(S.current) || {}).name || "it")}…</span>` : it.err ? esc(it.err) : `<div class="md">${renderMd(it.a)}</div>`}</div>
+    ${it.pending || it.err ? "" : `<div class="scb"><button type="button" class="btn sm" data-sqkeep title="Into the conversation as a note card (not sent to the agent)">Keep</button><button type="button" class="btn sm" data-sqreq title="Send the question as a request">Ask as a request</button></div>`}
+  </div>`).join("");
+}
+$("#sidecards").addEventListener("click", async e => {
+  const card = e.target.closest("[data-sq]"); if (!card) return;
+  const sid = S.current, list = sideList(sid), it = list.find(x => x.id === card.dataset.sq); if (!it) return;
+  const drop = () => { list.splice(list.indexOf(it), 1); sideSave(); renderSideCards(); };
+  if (card.classList.contains("old") && !e.target.closest("button")) { card.classList.toggle("open"); return; }
+  if (e.target.closest("[data-sqx]")) return drop();
+  if (e.target.closest("[data-sqkeep]")) {
+    try { await api("POST", `/api/sessions/${sid}/note`, { title: `On the side · ${it.q.slice(0, 120)}`, text: `**${it.q}**\n\n${it.a}` }); drop(); }
+    catch (err) { toast(err.message); }
+  } else if (e.target.closest("[data-sqreq]")) {
+    try { const c = await api("POST", `/api/sessions/${sid}/send`, { text: it.q }); drop(); toast(`Sent as #${c.id}`); }
+    catch (err) { toast(err.message); }
+  }
+});
+function sideEsc() {  // (Esc in an empty input: the newest side card goes; keys.js handleEsc)
+  const list = S.current ? sideList(S.current) : [];
+  if (!list.length) return false;
+  list.pop(); sideSave(); renderSideCards();
+  return true;
+}

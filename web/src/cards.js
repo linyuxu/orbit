@@ -169,13 +169,36 @@ function noteHtml(c) {
   const key = `${c.sid}:${c.id}`, open = NOTE_OPEN.has(key);
   const m = /(Requests from this call: [^\n]*|No requests from this call\.)/.exec(c.answer || "");
   const turns = ((c.answer || "").match(/^\*\*(You|Voice)\*\* · /gm) || []).length;
-  return `<div class="vnote${open ? " open" : ""}"><button type="button" class="vhead" data-note="${esc(key)}" aria-expanded="${open}" title="${open ? "Fold the transcript" : "Show the transcript"}">` +
-    `${I("chev", 11)}${I("mic", 13)}<span class="vt">${esc(c.text)}</span>` +
+  return `<div class="vnote${open ? " open" : ""}"><button type="button" class="vhead" data-note="${esc(key)}" aria-expanded="${open}" title="${open ? "Fold it" : "Show it"}">` +
+    `${I("chev", 11)}${I(/^On the side · /.test(c.text || "") ? "chat" : "mic", 13)}<span class="vt">${esc(c.text)}</span>` +  // (a /btw kept: not a call)
     `<span class="vsum">${turns ? `${turns} turn${turns > 1 ? "s" : ""}` : ""}${m ? ` · ${esc(m[1].replace("Requests from this call: ", "requests "))}` : ""}</span>` +
     `<span class="when">${dayTime(c.time)}</span></button>` +
-    (open ? `<div class="md">${renderMd(c.answer || "")}</div>` : "") + `</div>`;
+    (open ? `<div class="md">${renderMd(c.answer || "")}</div>` +
+      `<div class="meta"><button type="button" data-copynote="${esc(key)}" title="Copy the note's text">${I("copy", 11)}copy</button>` +
+      `<button type="button" class="vdel" data-notedel="${esc(key)}" title="Delete this note from the conversation">${I("trash", 11)}<span>delete</span></button></div>` : "") + `</div>`;
+}
+/* A note card deleted: a first click asks ("Delete?", 3 s), the second does it (a call's transcript is not lost by a
+   slip). Gone on every screen (the server hides its card). */
+async function noteDelete(b) {
+  if (!b.classList.contains("sure")) {
+    b.classList.add("sure"); b.querySelector("span").textContent = "delete?";
+    clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("sure"); b.querySelector("span").textContent = "delete"; }, 3000);
+    return;
+  }
+  const key = b.dataset.notedel, i = key.lastIndexOf(":");
+  const r = await api("POST", `/api/sessions/${encodeURIComponent(key.slice(0, i))}/delnote`, { cid: +key.slice(i + 1) }).catch(e => ({ error: e.message }));
+  if (!r.ok) toast(`Could not delete the note${r.error ? ": " + r.error : ""}`);
 }
 document.addEventListener("click", e => {
+  const d = e.target.closest(".vnote [data-notedel]");
+  if (d) { noteDelete(d); return; }
+  const cp = e.target.closest(".vnote [data-copynote]");
+  if (cp) {
+    const key = cp.dataset.copynote, i = key.lastIndexOf(":");
+    const c = (S.cards.get(key.slice(0, i)) || []).find(x => x.id === +key.slice(i + 1));
+    if (c) copyText(c.answer || "");
+    return;
+  }
   const h = e.target.closest(".vnote .vhead[data-note]");
   if (!h) return;
   const key = h.dataset.note;
@@ -361,6 +384,7 @@ $("#agentbar").addEventListener("click", e => {
 });
 function renderConv() {
   renderAgentBar();
+  if (typeof renderSideCards === "function") renderSideCards();  // (/btw: this session's side questions)
   if (typeof renderCaps === "function") renderCaps();  // (the call button, and a voice call's captions: this session's or none)
   const box = $("#cards");
   const list = S.cards.get(S.current);

@@ -182,6 +182,21 @@ $("#cards").addEventListener("click", e => {
     return;
   }
   if (t.closest("[data-earlier]")) { showEarlier(); return; }
+  const nd = t.closest(".vnote [data-notedel]");
+  if (nd) {  // a note card deleted: a first tap asks ("Delete?", 3 s), the second does it (the desktop's noteDelete)
+    const sp = nd.querySelector("span");
+    if (!nd.classList.contains("sure")) {
+      nd.classList.add("sure"); sp.textContent = "Delete?";
+      clearTimeout(nd._t); nd._t = setTimeout(() => { nd.classList.remove("sure"); sp.textContent = "Delete"; }, 3000);
+      return;
+    }
+    const key = nd.dataset.notedel, i = key.lastIndexOf(":");
+    api("POST", `/api/sessions/${encodeURIComponent(key.slice(0, i))}/delnote`, { cid: +key.slice(i + 1) })
+      .catch(e => ({ error: e.message })).then(r => { if (!r || !r.ok) toast(`Could not delete the note${r && r.error ? ": " + r.error : ""}`); });
+    return;
+  }
+  const nc = t.closest(".vnote [data-copynote]");
+  if (nc) { const c = (S.cards.get(s.id) || []).find(x => s.id + ":" + x.id === nc.dataset.copynote); if (c) copyText(c.answer || ""); return; }
   const nb = t.closest("[data-note]");
   if (nb) {  // a voice call's note card: its transcript shown or folded
     const key = nb.dataset.note; NOTE_OPEN.has(key) ? NOTE_OPEN.delete(key) : NOTE_OPEN.add(key);
@@ -311,6 +326,7 @@ function saveDraft() {
 const SEND_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5V2.5M3.5 7L8 2.5 12.5 7"/></svg>';
 /* Idle: Send. While the agent works: Steer (a harness that steers) or Queue, and Stop. */
 function renderComposer() {
+  if (typeof renderSideCards === "function" && $("#sidecards").dataset.sid !== (S.current || "")) { $("#sidecards").dataset.sid = S.current || ""; renderSideCards(); }
   const s = S.sessions.get(S.current); if (!s) return;
   const working = s.state === "working", has = !!ta.value.trim();
   $("#stop").hidden = !(working || s.queued);
@@ -333,6 +349,12 @@ async function sendText(sid, text) {
 async function send() {
   const s = S.sessions.get(S.current), text = ta.value;
   if (!s || !text.trim()) return;
+  const btw = /^\s*\/btw(?:\s+([\s\S]*\S))?\s*$/.exec(text);  // (a side question: answered above the input, not sent)
+  if (btw) {
+    if (!btw[1]) { toast("/btw and the question: answered on the side, not added to the conversation"); return; }
+    ta.value = ""; autosize(); saveDraft(); renderComposer();
+    return sideAsk(s, btw[1]);
+  }
   ta.value = ""; autosize(); saveDraft(); renderComposer();
   try {
     if (s.state === "working" && s.steers) {
@@ -533,3 +555,40 @@ function quoteInto(q) {
 let quoteTimer = 0;
 document.addEventListener("selectionchange", () => { clearTimeout(quoteTimer); quoteTimer = setTimeout(placeQuote, 120); });
 addEventListener("scroll", () => QUOTE.el && QUOTE.q && placeQuote(), true);
+
+/* /btw QUESTION: a side question (as the desktop's, web/src/composer.js): the session answers from its conversation as
+   it is, while it works too, nothing added; the answer in a card right above the input. Keep: a note card in the
+   conversation; Ask as a request: sent as one; ✕ closes it. A session's last few stay on this phone. */
+const SIDEQ = { list: LS.get("sideq", {}), seq: 0 };
+const sideList = sid => (SIDEQ.list[sid] = SIDEQ.list[sid] || []);
+const sideSave = () => { const out = {}; for (const [k, v] of Object.entries(SIDEQ.list)) { const d = v.filter(x => !x.pending).slice(-3); if (d.length) out[k] = d; } LS.set("sideq", out); };
+async function sideAsk(s, q) {
+  const it = { id: `q${Date.now().toString(36)}${++SIDEQ.seq}`, q, a: "", err: "", pending: true };
+  sideList(s.id).push(it);
+  renderSideCards();
+  try { it.a = (await api("POST", `/api/sessions/${encodeURIComponent(s.id)}/sidequestion`, { question: q })).answer; }
+  catch (e) { if (e instanceof NotPaired) return; it.err = e.message; }
+  it.pending = false;
+  sideSave();
+  renderSideCards();
+}
+function renderSideCards() {
+  const box = $("#sidecards"), list = S.current ? sideList(S.current) : [];
+  box.hidden = !list.length;
+  box.innerHTML = list.map((it, i) => `<div class="sidecard${it.pending ? " pending" : ""}${it.err ? " err" : ""}${i < list.length - 1 ? " old" : ""}" data-sq="${it.id}">
+    <div class="sch"><span class="scl">On the side</span><span class="scq">${esc(it.q)}</span><button type="button" class="scx" data-sqx aria-label="Close">${I("x", 14)}</button></div>
+    <div class="sca">${it.pending ? `<span class="scwait">Asking…</span>` : it.err ? esc(it.err) : `<div class="md">${renderMd(it.a)}</div>`}</div>
+    ${it.pending || it.err ? "" : `<div class="scb"><button type="button" class="btn" data-sqkeep>Keep</button><button type="button" class="btn" data-sqreq>Ask as a request</button></div>`}
+  </div>`).join("");
+}
+$("#sidecards").addEventListener("click", async e => {
+  const card = e.target.closest("[data-sq]"); if (!card) return;
+  const sid = S.current, list = sideList(sid), it = list.find(x => x.id === card.dataset.sq); if (!it) return;
+  const drop = () => { list.splice(list.indexOf(it), 1); sideSave(); renderSideCards(); };
+  if (card.classList.contains("old") && !e.target.closest("button")) { card.classList.toggle("open"); return; }
+  if (e.target.closest("[data-sqx]")) return drop();
+  try {
+    if (e.target.closest("[data-sqkeep]")) { upsertCard(await api("POST", `/api/sessions/${encodeURIComponent(sid)}/note`, { title: `On the side · ${it.q.slice(0, 120)}`, text: `**${it.q}**\n\n${it.a}` })); drop(); }
+    else if (e.target.closest("[data-sqreq]")) { await sendText(sid, it.q); drop(); }
+  } catch (err) { if (!(err instanceof NotPaired)) toast(err.message); }
+});

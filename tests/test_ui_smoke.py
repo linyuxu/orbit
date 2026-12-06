@@ -2944,23 +2944,44 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         for sid in (a, b):
             self.req("POST", f"/api/sessions/{sid}/close")
 
-    def test_a_side_question_by_its_key(self):
-        """⌘⇧K: a side question for the session in front; its answer shows in a dialog, nothing added to the
-        conversation ("Ask another" asks again)."""
+    def test_a_side_question_by_btw(self):
+        """/btw QUESTION in the input: the session answers on the side; the answer shows in a card right above the
+        input, nothing added to the conversation; Keep puts it there as a note card; Esc in the empty input closes one."""
         sid = self.new_session("side q")["id"]
         self.req("POST", f"/api/sessions/{sid}/send", {"text": "first"})
         self.wait_card(sid, 1, ("completed",))
         for name, page in self.each():
             self.open(page)
+            base = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
             page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
-            page.keyboard.press("Meta+Shift+KeyK")
-            page.wait_for_selector(".dialog input", timeout=3000)
-            page.keyboard.type("where are you?")
-            page.keyboard.press("Enter")
-            page.wait_for_selector(".dialog .sideq-a", timeout=8000)
-            self.assertIn("aside: where are you?", page.inner_text(".dialog .sideq-a"), name)
-            page.click(".dialog [data-ok]")
-            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 1, name)
+            page.click("#inputhost .cm-content")
+            page.keyboard.type("/btw where are you?")
+            page.keyboard.press("Meta+Enter")
+            page.wait_for_selector("#sidecards .sidecard:not(.pending) .md", timeout=8000)
+            self.assertIn("aside: where are you?", page.inner_text("#sidecards .sidecard .md"), name)
+            self.assertEqual(page.evaluate("input.value"), "", name)
+            sc, cp = page.locator("#sidecards").bounding_box(), page.locator("#composer").bounding_box()
+            self.assertLessEqual(sc["y"] + sc["height"], cp["y"] + 1, name)  # (right above the input)
+            page.screenshot(path=f"/tmp/btw-{name}.png")
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), base, name)  # (nothing added)
+            page.click("#sidecards [data-sqkeep]")
+            page.wait_for_timeout(500)
+            cards = self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]
+            self.assertEqual((cards[-1].get("kind"), cards[-1]["text"]), ("note", "On the side · where are you?"), name)
+            self.assertTrue(page.evaluate("$('#sidecards').hidden"), name)
+            note = page.locator(".vnote", has_text="On the side · where are you?")  # the kept note deleted: two clicks
+            note.locator(".vhead").click()
+            note.locator("[data-notedel]").click()
+            self.assertEqual(note.locator("[data-notedel]").inner_text(), "delete?", name)
+            note.screenshot(path=f"/tmp/note-del-{name}.png")
+            note.locator("[data-notedel]").click()
+            note.wait_for(state="detached", timeout=4000)
+            cards = self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]
+            self.assertFalse([c for c in cards if c["text"] == "On the side · where are you?" and not c.get("hidden")], name)
+            page.click("#inputhost .cm-content"); page.keyboard.type("/btw again?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_selector("#sidecards .sidecard:not(.pending) .md", timeout=8000)
+            page.click("#inputhost .cm-content"); page.keyboard.press("Escape")
+            self.assertTrue(page.evaluate("$('#sidecards').hidden"), name)
         self.req("POST", f"/api/sessions/{sid}/close")
 
     def test_a_drag_at_the_lists_edge_scrolls_it(self):
@@ -3138,6 +3159,36 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
                 page.unroute("**/api/dictate*")
                 page.evaluate("input.value = ''; 0")
+
+    def test_a_side_question_on_the_phone(self):
+        """/btw on the phone: the answer in a card right above the input, nothing sent; Keep puts it in the
+        conversation as a note card."""
+        sid = self.new_session("phone-btw")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "first"})
+        self.wait_card(sid, 1, ("completed",))
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_function("() => typeof ta !== 'undefined' && S.current", timeout=8000)
+                base = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+                page.evaluate("ta.value = '/btw how far?'; send(); 0")
+                page.wait_for_selector("#sidecards .sidecard:not(.pending) .md", timeout=8000)
+                self.assertIn("aside: how far?", page.inner_text("#sidecards .md"), name)
+                sc, ty = page.locator("#sidecards").bounding_box(), page.evaluate("ta.getBoundingClientRect().top")
+                self.assertLess(sc["y"], ty, name)  # (above the input)
+                self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), base, name)
+                page.screenshot(path=f"/tmp/btw-phone-{name}.png")
+                page.click("#sidecards [data-sqkeep]")
+                page.wait_for_timeout(500)
+                self.assertEqual(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"][-1]["text"], "On the side · how far?", name)
+                self.assertTrue(page.evaluate("$('#sidecards').hidden"), name)
+            finally:
+                ctx.close()
+        self.req("POST", f"/api/sessions/{sid}/close")
 
     def test_dictation_on_the_phone(self):
         """The phone's input 🎤 turns the bar into voice input (no keyboard: the input is not focused): Keyboard · Talk ·

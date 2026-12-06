@@ -58,6 +58,7 @@ function handleEsc() {
   if (FIND.open) { closeFind(); return; }                                            // 3
   if (panelFocused() && S.left.tab === "files" && typeof selClear === "function" && selClear()) { renderLeft(); return; }  // 4 (the Files selection first)
   if (panelFocused()) { S.filter = ""; renderLeft(); focusMain(); return; }          // 4 (the panel stays)
+  if (document.activeElement === input && !input.value.trim() && typeof sideEsc === "function" && sideEsc()) return;  // 5 (/btw: the newest side card)
   if (document.activeElement === input) { conv.focus({ preventScroll: true }); return; } // 5
   focusMain();                                                                       // 6
 }

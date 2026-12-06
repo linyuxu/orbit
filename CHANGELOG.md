@@ -4,6 +4,12 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- **A side question is `/btw …`** in the input (the Mac and the phone): the session answers from its conversation as
+  it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
+  the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
+  stays; ⌘⇧K is gone.
+- A note card (a kept `/btw` answer, a call's transcript) can be deleted: Delete in its open body, a second click to
+  confirm (`POST …/delnote`); gone on every screen and after a restart.
 - **One-step install on a Mac** (`install.sh`, first in the README): `curl -fsSL …/install.sh | sh` installs what is
   missing (Xcode's command-line tools, uv, Rust), clones Orbit into `~/orbit`, `uv sync`, builds and installs the app,
   `orbit tools install`, opens it; run again to update.

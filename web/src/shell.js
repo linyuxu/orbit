@@ -259,23 +259,6 @@ if (!EMBED) { applyShell(); if (SH.shown) setTimeout(() => showShell(false), 0);
 /* ===================================================================== ⌘K quick ask (Fleet) */
 /* A one-off request: to a Fleet helper (a background agent in the current folder, no tab; its answer shows in the side
    tab without taking the keyboard) or to any open session. */
-/* ⌘⇧K: a side question for the session in front, answered from its conversation as it is (while it works too:
-   nothing queued or interrupted, nothing added: POST /api/sessions/<id>/sidequestion), shown here. */
-async function sideQuestion(sid = S.current) {
-  const s = sid && S.sessions.get(sid);
-  if (!s) { toast("Open a session first: a side question goes to the session in front"); return; }
-  const v = await dialog({ title: `Side question · ${s.name}`, ok: "Ask", hint: "Answered from its conversation, while it works too; nothing is added to it",
-    fields: [{ key: "q", label: "Question", placeholder: "e.g. where are you now, and what is left?" }],
-    validate: x => x.q.trim() ? null : "Type the question first" });
-  if (!v) return;
-  toast(`Asking ${s.name} on the side…`);
-  let r;
-  try { r = await api("POST", `/api/sessions/${sid}/sidequestion`, { question: v.q }); }
-  catch (e) { toast(e.message); return; }
-  const again = !(await dialog({ title: `${s.name} · on the side`, ok: "Close", cancel: "Ask another", wide: true,
-    render: f => { f.innerHTML = `<div class="sideq-q">${esc(v.q)}</div><div class="md sideq-a">${renderMd(r.answer)}</div>`; } }));
-  if (again) sideQuestion(sid);
-}
 async function quickAsk() {
   const root = ctxRoot();
   const targets = [{ value: "__fleet", label: `Fleet helper · ${root ? tilde(root) : "~"}` },

@@ -120,9 +120,11 @@ function noteHtml(c) {
   const turns = ((c.answer || "").match(/^\*\*(You|Voice)\*\* · /gm) || []).length;
   const sum = [turns ? `${turns} turn${turns > 1 ? "s" : ""}` : "", m ? m[1].replace("Requests from this call: ", "requests ").replace("No requests from this call.", "no requests") : ""].filter(Boolean).join(" · ");
   return `<div class="vnote${open ? " open" : ""}"><button type="button" class="vhead" data-note="${esc(key)}" aria-expanded="${open}">` +
-    `${I("chev", 14)}<span class="vic">${I("mic", 15)}</span><span class="vtx"><span class="vt">${esc(c.text)}</span>` +
+    `${I("chev", 14)}<span class="vic">${I(/^On the side · /.test(c.text || "") ? "chat" : "mic", 15)}</span><span class="vtx"><span class="vt">${esc(c.text)}</span>` +  // (a /btw kept: not a call)
     `<span class="vsum">${esc(sum)}${sum ? " · " : ""}${esc(dayTime(c.time))}</span></span></button>` +
-    (open ? `<div class="md">${renderMd(c.answer || "")}</div>` : "") + `</div>`;
+    (open ? `<div class="md">${renderMd(c.answer || "")}</div>` +
+      `<div class="meta"><button type="button" data-copynote="${esc(key)}">${I("copy", 12)}Copy</button>` +
+      `<button type="button" class="vdel" data-notedel="${esc(key)}">${I("trash", 12)}<span>Delete</span></button></div>` : "") + `</div>`;
 }
 /* A turn the agent took by itself (kind "auto": a background task finished and woke it): not the user's words, so no
    bubble, nothing to copy, resend or withdraw; a quiet line says so and what woke it (the desktop's autoReqHtml). */
