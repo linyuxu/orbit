@@ -518,16 +518,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             for c in s.cards:
                 if c["id"] in sent:
                     c["client_id"] = sent[c["id"]]
-            # note cards (a call's transcript …) between the requests they followed, by time: the requests are numbered
-            # from the harness's history here, which may count fewer than Orbit did live (12-05: twenty fewer, and a
-            # day's calls, numbered 655–674, sat under the next requests, 654 and on, at the foot)
-            reqs = sorted((c for c in s.cards if c.get("kind") not in ("note", "auto")), key=lambda c: c["time"] or 0)
-            per: dict[int, int] = {}
-            for x in sorted(s.notes, key=lambda x: x.get("time") or 0):
-                before = [c["id"] for c in reqs if (c["time"] or 0) <= (x.get("time") or 0)]
-                at = int(before[-1]) if before else 0
-                per[at] = per.get(at, 0) + 1
-                x["id"] = round(at + per[at] / 1000, 3)
+            place_notes(s)
             for x in s.notes:
                 s.cards.append({**self._new_card(s, x["id"], x.get("text", ""), x.get("time")), "kind": "note",
                                 "state": "note", "answer": x.get("answer", ""), "started": x.get("time"),
@@ -632,3 +623,23 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                 self.launcher.shutdown_server()
             else:
                 self.launcher.close()
+
+
+def place_notes(s: Session) -> None:
+    """A session's note cards (a call's transcript …) between the requests they followed, by time: the requests are
+    numbered from the harness's history when the cards are rebuilt (a restart), which may count fewer than Orbit did
+    live (IDE Dev, 12-05: twenty fewer, and a day's calls, numbered 655–674, sat at the foot under the next requests,
+    654 on); a hand-off's snapshot keeps the numbers it had. s.notes and its note cards get the ids."""
+    reqs = sorted((c for c in s.cards if c.get("kind") not in ("note", "auto")), key=lambda c: c.get("time") or 0)
+    cards = {(c.get("text"), c.get("time")): c for c in s.cards if c.get("kind") == "note"}
+    per: dict[int, int] = {}
+    for x in sorted(s.notes, key=lambda x: x.get("time") or 0):
+        before = [c["id"] for c in reqs if (c.get("time") or 0) <= (x.get("time") or 0)]
+        at = int(before[-1]) if before else 0
+        per[at] = per.get(at, 0) + 1
+        new = round(at + per[at] / 1000, 3)
+        c = cards.get((x.get("text"), x.get("time")))
+        if c is not None:
+            c["id"] = new
+        x["id"] = new
+    s.cards.sort(key=lambda c: c["id"])

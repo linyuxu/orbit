@@ -158,6 +158,8 @@ class Handoff:
             with self.lock:
                 s.cards = [c for c in h.get("cards") or [] if isinstance(c, dict)]
                 s.loaded, s.pending = True, []
+                from orbit.desk.desk import place_notes
+                place_notes(s)  # (notes numbered by an earlier count: by time)
                 for k in SESSION_FIELDS:
                     if k in (h.get("session") or {}):
                         setattr(s, k, h["session"][k])
