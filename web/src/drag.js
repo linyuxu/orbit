@@ -21,6 +21,34 @@
      redraw()                      draws the list again (after a cancelled drag)
    } */
 const DRAG = { active: false, pending: new Set() };
+/* Dragging near the top or bottom of the list's scroller scrolls it (faster the closer to the edge, or past it), so an
+   item goes on past what shows: every tree (Groups, Files, Notes), the reorder (dragSort) and a file's move alike. */
+const EDGE = { el: null, y: 0, raf: 0, on: null };
+function scrollerOf(el) {
+  for (let e = el; e && e !== document.body; e = e.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight) return e;
+  }
+  return null;
+}
+function edgeScroll(el, y, onScroll = null) {
+  if (!el) return;
+  EDGE.el = el; EDGE.y = y; EDGE.on = onScroll;
+  if (!EDGE.raf) EDGE.raf = requestAnimationFrame(edgeTick);
+}
+function edgeStop() { cancelAnimationFrame(EDGE.raf); EDGE.raf = 0; EDGE.el = EDGE.on = null; }
+function edgeTick() {
+  EDGE.raf = 0;
+  const el = EDGE.el; if (!el) return;
+  const r = el.getBoundingClientRect(), zone = Math.min(28, r.height / 6);  // (a thin band: a drop on the row at the very top still lands)
+  const v = EDGE.y < r.top + zone ? -Math.min(28, Math.ceil((r.top + zone - EDGE.y) / zone * 12))
+    : EDGE.y > r.bottom - zone ? Math.min(28, Math.ceil((EDGE.y - (r.bottom - zone)) / zone * 12)) : 0;
+  if (!v) return;
+  const before = el.scrollTop;
+  el.scrollTop += v;
+  if (el.scrollTop === before) return;  // (at the top or the end)
+  if (EDGE.on) EDGE.on();
+  EDGE.raf = requestAnimationFrame(edgeTick);
+}
 function dragSort(o) {
   o.box.addEventListener("mousedown", e => {
     if (e.button !== 0 || e.target.closest("[data-close], [data-closefile], .fold, [data-resume], button.x, .rsm")) return;
@@ -77,15 +105,18 @@ function dragSort(o) {
         el.style.transition = ""; el.style.transform = "";  // (…to its place, by the CSS transition)
       }
     };
+    let last = null;
+    const track = ev => { follow(ev); const i = wanted(ev); if (i !== slot) { slot = i; place(i); follow(ev); } };
     const move = ev => {
       if (!on && (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5 || !start(ev))) return;
       ev.preventDefault();  // (the pointer passing over text selects none of it)
-      follow(ev);
-      const i = wanted(ev);
-      if (i !== slot) { slot = i; place(i); follow(ev); }
+      last = ev;
+      track(ev);
+      if (o.axis === "y") edgeScroll(scrollerOf(o.box), ev.clientY, () => track(last));  // (at an edge: the list scrolls under it)
     };
     const finish = drop => {
       document.removeEventListener("mousemove", move, true); document.removeEventListener("mouseup", up, true); removeEventListener("keydown", esc, true);
+      edgeStop();
       if (!on) return;
       const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };  // the click a drag ends with does nothing
       document.addEventListener("click", swallow, true); setTimeout(() => document.removeEventListener("click", swallow, true), 0);

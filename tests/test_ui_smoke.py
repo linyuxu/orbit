@@ -2963,6 +2963,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), 1, name)
         self.req("POST", f"/api/sessions/{sid}/close")
 
+    def test_a_drag_at_the_lists_edge_scrolls_it(self):
+        """Dragging a session in the Groups panel to its top (or past it): the list scrolls under it, faster the
+        closer, so it can go on past what shows; the same for the bottom."""
+        g = self.group("Edge scroll")
+        ids = [self.session_in(g, f"edge {i:02d}") for i in range(14)]
+        for name, page in self.each():
+            page.set_viewport_size({"width": 1280, "height": 420})
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('sessions'); focusPanel()")
+            page.wait_for_timeout(300)
+            box = page.locator("#plist")
+            sc = page.evaluate("(() => { const p = $('#plist'); const s = scrollerOf(p) || p; s.scrollTop = s.scrollHeight; return s.scrollTop; })()")
+            self.assertGreater(sc, 0, name)
+            row = page.locator(f"#plist .prow[data-k$={json.dumps(ids[-1])}]").first
+            rb, bb = row.bounding_box(), box.bounding_box()
+            page.mouse.move(rb["x"] + 40, rb["y"] + rb["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(rb["x"] + 40, rb["y"] - 10, steps=4)
+            page.mouse.move(rb["x"] + 40, bb["y"] + 2, steps=8)  # (at the top edge: held there)
+            page.wait_for_timeout(700)
+            now = page.evaluate("(() => { const p = $('#plist'); return (scrollerOf(p) || p).scrollTop; })()")
+            self.assertLess(now, sc - 40, (name, sc, now))
+            page.keyboard.press("Escape")
+            page.mouse.up()
+        for sid in ids:
+            self.req("POST", f"/api/sessions/{sid}/close")
+
     def close_file_tabs(self, prefix: str):
         """Close this test's file tabs on every page (a group's tabs are every screen's: one page's close alone is put
         back by the other's), so the next test's Groups panel is as it was."""

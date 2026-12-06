@@ -157,6 +157,7 @@ plist.addEventListener("dragstart", e => {
   }
 });
 plist.addEventListener("dragover", e => {
+  edgeScroll(scrollerOf(plist) || plist, e.clientY);  // (near the top or bottom: the tree scrolls, drag.js)
   if (S.left.tab !== "files") return;
   const types = [...(e.dataTransfer.types || [])];
   if (!types.includes("application/x-orbit-path")) FDRAG.path = "";  // (not a row of this tree: Finder's files, or nothing)
@@ -182,6 +183,7 @@ plist.addEventListener("dragover", e => {
   }
 });
 plist.addEventListener("dragleave", e => { if (!plist.contains(e.relatedTarget)) opsClearOver(); });
+for (const ev of ["drop", "dragend", "dragleave"]) plist.addEventListener(ev, e => { if (ev !== "dragleave" || !plist.contains(e.relatedTarget)) edgeStop(); });
 plist.addEventListener("drop", async e => {
   if (S.left.tab !== "files") return;
   const r = opsRowAt(e.target), dir = opsFolder(r);
