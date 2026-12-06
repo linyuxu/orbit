@@ -518,7 +518,17 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             for c in s.cards:
                 if c["id"] in sent:
                     c["client_id"] = sent[c["id"]]
-            for x in s.notes:  # note cards between the requests they followed
+            # note cards (a call's transcript …) between the requests they followed, by time: the requests are numbered
+            # from the harness's history here, which may count fewer than Orbit did live (12-05: twenty fewer, and a
+            # day's calls, numbered 655–674, sat under the next requests, 654 and on, at the foot)
+            reqs = sorted((c for c in s.cards if c.get("kind") not in ("note", "auto")), key=lambda c: c["time"] or 0)
+            per: dict[int, int] = {}
+            for x in sorted(s.notes, key=lambda x: x.get("time") or 0):
+                before = [c["id"] for c in reqs if (c["time"] or 0) <= (x.get("time") or 0)]
+                at = int(before[-1]) if before else 0
+                per[at] = per.get(at, 0) + 1
+                x["id"] = round(at + per[at] / 1000, 3)
+            for x in s.notes:
                 s.cards.append({**self._new_card(s, x["id"], x.get("text", ""), x.get("time")), "kind": "note",
                                 "state": "note", "answer": x.get("answer", ""), "started": x.get("time"),
                                 "finished": x.get("time"), "rev": 1, **({"origin": x["origin"]} if x.get("origin") else {})})

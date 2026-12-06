@@ -102,6 +102,23 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertEqual([x.get("name") or x.get("text") for x in h["sub"]], ["Looking for the parser.", "Grep", "Found it in a.py."])
         self.assertIn("returns early on empty input", h["result"])
 
+    def test_notes_sit_by_time_when_the_cards_are_rebuilt(self):
+        """Rebuilt from the harness's history (a restart), the requests may be numbered short of what Orbit numbered
+        live; a call's note card goes after the request it followed in time, not by its old number (12-05: a day's
+        calls at the foot, under the next requests)."""
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work, "name": "notes by time"})[1]["id"]
+        for i, t in enumerate(("one", "two", "three"), 1):
+            self.req("POST", f"/api/sessions/{sid}/send", {"text": t})
+            self.wait_card(sid, i, "completed")
+            time.sleep(1.1)
+        s = self.desk.get(sid)
+        t1, t2 = s.cards[0]["time"], s.cards[1]["time"]
+        s.notes = [{"id": 9.001, "text": "Voice call · late number", "time": (t1 + t2) / 2, "answer": ""}]
+        s.cards, s.loaded = [], False
+        self.desk._ensure_loaded(s)
+        self.assertEqual([(c["id"], c.get("kind", "")) for c in s.cards], [(1, ""), (1.001, "note"), (2, ""), (3, "")])
+        self.assertEqual(s.next_id(), 4)
+
     def test_resume_command(self):
         """Copy resume command: cd to the folder, then the harness's own resume; none before anything was asked."""
         import shlex
