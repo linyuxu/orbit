@@ -117,8 +117,8 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         if o.get("kind") == "aside":  # a question asked in place (web/src/asides.js): in an answer (card) or a file (path)
             a = {"kind": "aside", "id": str(o.get("id") or "")[:40],
                  **{k: str(o.get(k) or "")[:n] for k, n in (("quote", 2000), ("prefix", 80), ("suffix", 80), ("ask", 8000))}}
-            if isinstance(o.get("card"), int):
-                a["card"] = o["card"]
+            if isinstance(o.get("card"), (int, float)) and not isinstance(o["card"], bool) and 0 < o["card"] < 1e9:
+                a["card"] = o["card"]  # (a turn the agent took by itself is numbered between requests: 168.504)
             elif isinstance(o.get("path"), str) and o["path"].startswith("/") and len(o["path"]) <= 1000:
                 a["path"], a["lines"] = o["path"], str(o.get("lines") or "")[:20]  # (asidefile.py writes the answer there)
                 if isinstance(o.get("pdf"), str) and o["pdf"]:  # (asked in a PDF: kept in its notes, that path)

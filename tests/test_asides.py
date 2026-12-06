@@ -56,6 +56,9 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         ok = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "t", "origin": {**bad, "path": "/tmp/x.md", "lines": "4-6"}})[1]
         self.assertEqual((ok["origin"]["path"], ok["origin"]["lines"]), ("/tmp/x.md", "4-6"))
         self.assertNotIn("card", ok["origin"])
+        auto = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "t", "origin": {**bad, "card": 168.504}})  # (in a turn of its own)
+        self.assertEqual((auto[0], auto[1]["origin"]["card"]), (200, 168.504), auto)
+        self.assertEqual(self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "t", "origin": {**bad, "card": True}})[0], 400)
 
     def test_an_aside_is_deleted(self):
         """Deleted: its requests hidden (kept so over restarts: the session's hidden list); refused while one runs."""
