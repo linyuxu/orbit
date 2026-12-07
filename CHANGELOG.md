@@ -13,7 +13,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   off or another app in front; its notification: the session, the time, End, Mute (Speaker on a phone). The same
   bridge as the iPhone app's (`window.webkit.messageHandlers.orbit`, by a document-start script): the page is
   unchanged. Pairing: scan Tablet… (or Phone…); the device downloads the APK from Settings → Machines → Android app…
-  (`GET /android/Orbit.apk`); signed with the Mac's debug key, no expiry. Tried in the emulator (Android 15, a tablet):
+  (`GET /android/Orbit.apk`); signed with the Mac's debug key, no expiry. Full screen (the status bar, the navigation
+  bar and Samsung's taskbar hidden: a swipe in from the edge shows them for a moment); each build a newer versionCode. Tried in the emulator (Android 15, a tablet):
   a call from the page, 75 s with the screen off (still connected), End from the notification (`close_requested`).
 - Settings → Machines: **Phone…** and **Tablet…** (were iPhone…, iPad…), their steps Safari's and Chrome's: an Android
   phone gets the phone's app, an Android tablet (a Galaxy Tab) the whole of Orbit made for touch, as an iPad.

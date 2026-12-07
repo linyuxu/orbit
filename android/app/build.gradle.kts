@@ -10,7 +10,8 @@ android {
         applicationId = "dev.orbit.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
+        // each build newer than the last (minutes since 2026), so the installer takes it as an update
+        versionCode = ((System.currentTimeMillis() / 60_000L) - 29_455_200L).toInt()
         versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }  // (a Galaxy Tab, any phone of these years, the Mac's emulator: WebRTC's other ABIs are 40 MB)
     }

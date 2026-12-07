@@ -56,7 +56,9 @@ class MainActivity : Activity() {
         root.addView(web)
         setContentView(root)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor("#F9F9F8")))
-        // edge to edge (targetSdk 35): the bars and the keyboard are padding, so the page is never under them
+        // full screen: the status bar, the navigation bar and Samsung's taskbar hidden (a swipe in from the edge shows
+        // them for a moment); what still takes room (the keyboard, a cutout, a bar swiped in) is padding, so the page
+        // is never under it
         root.setOnApplyWindowInsetsListener { v, ins ->
             val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom)
@@ -80,6 +82,7 @@ class MainActivity : Activity() {
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         NativeCall.emit = { ev -> runOnUiThread { web.evaluateJavascript("window.__orbitNative && window.__orbitNative($ev)", null) } }
+        fullScreen()
         askPermissions()
         val given = intent?.takeIf { it.action == ACTION_LINK }?.getStringExtra("link")
         val link = prefs.getString("link", null)
@@ -88,6 +91,19 @@ class MainActivity : Activity() {
             link != null && intent?.action != ACTION_LINK -> web.loadUrl(link)
             else -> askLink()
         }
+    }
+
+    private fun fullScreen() {
+        window.insetsController?.apply {
+            hide(WindowInsets.Type.systemBars())
+            systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** Back in front, or a dialog or the keyboard gone: the bars hide again. */
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has) fullScreen()
     }
 
     override fun onNewIntent(i: Intent) {
