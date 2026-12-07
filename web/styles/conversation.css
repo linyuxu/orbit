@@ -289,6 +289,8 @@ body.embed #callbtn, body.embed .callst { display:none; }
 #voiceorb .vorbst { font-size:calc(12px * var(--ui-k)); color:var(--ink-2); min-height:16px; }
 #voiceorb.call-standby .vorbst, #voiceorb.call-ended .vorbst { color:var(--ink-3); }
 #voiceorb .vtype { position:absolute; top:6px; right:4px; }
+#voiceorb .vmute { position:absolute; top:6px; right:calc(8px + 28px * var(--ui-k)); }  /* (beside Type: a tablet has no ⌘⇧A) */
+#voiceorb.muted .vmute { color:var(--err); background:color-mix(in srgb, var(--err) 12%, transparent); }
 .callst.back { cursor:default; text-decoration:underline dotted; text-underline-offset:3px; }
 #voiceorb.muted .vorb { filter:saturate(.2) opacity(.7); }
 #voiceorb.muted .vorbst { color:var(--err); }

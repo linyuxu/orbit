@@ -43,8 +43,13 @@ function renderCallBtn() {
   GYRO.run(orb);
   ob.className = on ? "call-" + VOICE.phase : "";
   $("#inputhost").style.display = orb ? "none" : "";
-  ob.querySelector(".vorbst").textContent = orb ? VOICE_WORD[VOICE.phase] + (VOICE.muted && voiceLive() ? " · muted (⌘⇧A)" : VOICE.phase === "standby" ? " · speak to wake it" : "") : "";
+  ob.querySelector(".vorbst").textContent = orb ? VOICE_WORD[VOICE.phase] + (VOICE.muted && voiceLive() ? (document.body.classList.contains("touch") ? " · muted" : " · muted (⌘⇧A)") : VOICE.phase === "standby" ? " · speak to wake it" : "") : "";
   ob.classList.toggle("muted", VOICE.muted);
+  const mb = ob.querySelector(".vmute"), live = voiceLive();
+  mb.hidden = !live;
+  mb.innerHTML = I(VOICE.muted ? "micoff" : "mic", 15);
+  mb.setAttribute("aria-pressed", String(!!VOICE.muted));
+  mb.title = VOICE.muted ? "Unmute the microphone (⌘⇧A)" : "Mute the microphone (⌘⇧A): the call goes on, it hears nothing";
   renderCallPill(name);
   // the state under the input: only the session in the call (after "切到 X" it moves there; another device's too)
   const awayHere = away && VOICE.away.sid === S.current;
@@ -84,6 +89,8 @@ $("#callpill").addEventListener("click", () => {
   ], { anchor: $("#callpill") });
 });
 $("#voiceorb .vtype").innerHTML = I("keyboard", 15);
+$("#voiceorb .vmute").addEventListener("mousedown", e => e.preventDefault());
+$("#voiceorb .vmute").addEventListener("click", () => voiceMute());
 $("#voiceorb .vtype").addEventListener("click", () => { VOICE.typing = true; renderCallBtn(); input.focus(); });
 $("#callst").addEventListener("click", () => { if (VOICE.typing && VOICE.phase !== "idle") { VOICE.typing = false; renderCallBtn(); } });
 function renderCaps() {
