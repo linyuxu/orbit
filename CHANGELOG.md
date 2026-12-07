@@ -8,6 +8,12 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- **The Android app updates itself**: `android/install.sh` builds the APK and tells the server, which tells the pages
+  (`android_build`); the app downloads it (`GET /android/version`, `/android/Orbit.apk`) and installs it with
+  PackageInstaller, never during a call (after the hang-up); it also looks when it comes to the front. The first
+  update asks once (Android: allow Orbit to install apps, then Update); from then on the app is its own installer and
+  updates go in silently (USER_ACTION_NOT_REQUIRED, UPDATE_PACKAGES_WITHOUT_USER_ACTION); a notification opens the
+  new version. Tried in the emulator: a build installed with no question.
 - A voice call's orb has a Mute button, worded, under its state: a tap mutes the microphone (Mute), another unmutes
   (Unmute, red) — a tablet has no ⌘⇧A, and a bare microphone would read as dictation's.
 - **The Orbit app for Android** (`android/`, `android/install.sh`): the page in a WebView, the voice call's audio native

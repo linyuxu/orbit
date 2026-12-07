@@ -481,6 +481,11 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if m:  # another machine's shell: its stream comes through
             name, shid = federation.split(m.group(1))
             return self._proxy(name, f"/api/shell/{shid}/stream", "")
+        if p == "/android/version":  # the built APK's version (dist/Orbit.json, android/install.sh): the app updates itself to it
+            try:
+                return self._json(json.loads(APK.with_suffix(".json").read_text()))
+            except (OSError, ValueError):
+                return self._json({"versionCode": 0})
         if p == "/android/Orbit.apk":  # the Android app (android/install.sh builds it into dist/): Settings → Machines → Android app…
             if not APK.is_file():
                 return self._json({"error": "not built yet: run android/install.sh on the Mac"}, 404)
@@ -1144,6 +1149,15 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p == "/api/pdfnotes/append":  # {path, text}: a placeholder callout at the end of a PDF's notes
                 from orbit.desk import asidefile
                 return self._json(asidefile.pdf_notes_append(str(b.get("path") or ""), str(b.get("text") or "")))
+            if p == "/api/android/built":  # android/install.sh built a new APK: the apps on Android update (the pages tell them)
+                if self.from_remote:
+                    return self._json({"error": "only on the server's own machine"}, 403)
+                try:
+                    v = json.loads(APK.with_suffix(".json").read_text())
+                except (OSError, ValueError):
+                    v = {}
+                self.desk.broadcast({"t": "android_build", "versionCode": int(v.get("versionCode") or 0)})
+                return self._json({"ok": True, **v})
             if p == "/api/notes/today":
                 return self._json(notes.append_today(str(b.get("text", "")), str(b.get("source", ""))))
             if p == "/api/stats":

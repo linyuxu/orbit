@@ -48,6 +48,7 @@ object NativeCall {
 
     /** The page (MainActivity sets it); logs from before it ran wait in `pending`. */
     var emit: (JSONObject) -> Unit = {}
+    var onEnded: () -> Unit = {}  // (an app update that waited for the hang-up)
     private val pending = ArrayList<JSONObject>()
     var pageReady = false
         set(v) { field = v; if (v) { val p = ArrayList(pending); pending.clear(); p.forEach { emit(it) } } }
@@ -200,6 +201,7 @@ object NativeCall {
         val chimed = chimedStart
         callId = ""; muted = false; phase = "Connecting…"; chimedStart = false
         CallService.stop(app)
+        main.postDelayed({ if (!live) onEnded() }, 1500)
         if (chimed && audioUp) {  // (the end sound, then the audio goes: unless a new call has it by then)
             chime(false)
             val gen = audioGen

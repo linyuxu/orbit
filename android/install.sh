@@ -48,7 +48,12 @@ t0=$(date +%s)
 (cd "$HERE" && ./gradlew assembleDebug -q)
 mkdir -p "$ROOT/dist"
 cp "$HERE/app/build/outputs/apk/debug/app-debug.apk" "$ROOT/dist/Orbit.apk"
-say "built dist/Orbit.apk ($(du -h "$ROOT/dist/Orbit.apk" | cut -f1 | tr -d ' '), $(( $(date +%s) - t0 ))s): on the device, Settings → Machines → Android app…"
+# its version, for the apps to update themselves to (GET /android/version), and the word to them (the pages pass it on)
+"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$ROOT/dist/Orbit.apk" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*versionName='\([^']*\)'.*/{\"versionCode\": \1, \"versionName\": \"\2\"}/p" > "$ROOT/dist/Orbit.json"
+curl -fsS -X POST "http://127.0.0.1:${ORBIT_PORT:-8770}/api/android/built" >/dev/null 2>&1 && TOLD=1 || TOLD=0
+say "built dist/Orbit.apk ($(du -h "$ROOT/dist/Orbit.apk" | cut -f1 | tr -d ' '), $(( $(date +%s) - t0 ))s, $(cat "$ROOT/dist/Orbit.json"))"
+[ "$TOLD" = 1 ] && say "the apps installed update themselves now (after a call, if one is on)" || say "the server is not running: the apps update when they next come to the front"
+say "a first install: on the device, Settings → Machines → Android app…"
 
 [ "$ADB_INSTALL" = 1 ] || exit 0
 ADB="$ANDROID_HOME/platform-tools/adb"

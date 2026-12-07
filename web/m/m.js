@@ -99,6 +99,8 @@ function onEvent(m) {
     for (const [id, s] of S.sessions) if (!next.has(id)) next.set(id, s);
     S.sessions = next;
     if (!S.current) renderList();
+  } else if (m.t === "android_build") {
+    appUpdate();
   } else if (m.t === "groups") {
     S.groups = m.groups; if (!S.current) renderList();
   } else if (m.t === "machines") {

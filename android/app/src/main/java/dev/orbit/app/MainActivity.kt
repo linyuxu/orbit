@@ -82,6 +82,7 @@ class MainActivity : Activity() {
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         NativeCall.emit = { ev -> runOnUiThread { web.evaluateJavascript("window.__orbitNative && window.__orbitNative($ev)", null) } }
+        NativeCall.onEnded = { Updater.afterCall(this, server(), linkToken()) }
         fullScreen()
         askPermissions()
         val given = intent?.takeIf { it.action == ACTION_LINK }?.getStringExtra("link")
@@ -91,6 +92,18 @@ class MainActivity : Activity() {
             link != null && intent?.action != ACTION_LINK -> web.loadUrl(link)
             else -> askLink()
         }
+    }
+
+    /** Back in front: a newer build of the app? (at most every 10 minutes; the server's word: at once, op "update") */
+    override fun onResume() {
+        super.onResume()
+        Updater.look(this, server(), linkToken())
+    }
+
+    /** The server of the link (scheme://host:port), where the app's own requests go. */
+    private fun server(): String {
+        val u = Uri.parse(prefs.getString("link", "") ?: "")
+        return if (u.scheme == null || u.host == null) "" else "${u.scheme}://${u.host}" + (if (u.port > 0) ":${u.port}" else "")
     }
 
     private fun fullScreen() {
@@ -204,6 +217,7 @@ class MainActivity : Activity() {
             "ready" -> NativeCall.pageReady = true
             "close" -> NativeCall.closePeer()
             "end" -> NativeCall.end()
+            "update" -> Updater.look(this, server(), linkToken(), force = true)
         }
     }
 

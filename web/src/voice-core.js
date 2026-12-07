@@ -419,6 +419,9 @@ window.__orbitNative = ev => {  // (the app → this page)
     if (voiceLive()) { setVoicePhase("ended"); endMedia(); VOICE_UI.render(); }
   }
 };
+/* A new build of the Android app (android/install.sh, the server's android_build): the app downloads and installs it
+   (after the call, if one is on). */
+function appUpdate() { if (window.OrbitNative && window.OrbitNative.app === "android" && nativeCall()) nativeSay("update"); }
 /* A call the app started without this page (the Action button, Siri): this page takes it over as its own. */
 function nativeAdopt(ev) {
   if (!ev.call || VOICE.call === ev.call) return;

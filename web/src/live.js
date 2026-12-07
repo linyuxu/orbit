@@ -52,6 +52,8 @@ function connect() {
       for (const [id, s] of S.sessions) if (!next.has(id)) next.set(id, s);
       S.sessions = next;
       renderTabs(); renderLeft();
+    } else if (m.t === "android_build") {
+      appUpdate();
     } else if (m.t === "groups") {
       S.groups = m.groups;
       if (EMBED) return;

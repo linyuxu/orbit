@@ -77,7 +77,7 @@ orbit https status    # or off
 ```
 
 **Settings → Machines** (⌘,) does both sides in the app: **This server** turns HTTPS on and shows its URL to Copy, and
-**Phone…** a QR code that opens the phone's app (Safari: Share → Add to Home Screen; Chrome on Android: ⋮ → Add to home screen), **Tablet…** the same for the whole of Orbit, made for touch (an iPad, an Android tablet); **Android app…** a QR code that downloads the Android app (`android/install.sh` builds it into `dist/Orbit.apk`): the page in a WebView, its voice calls native, going on with the screen off (a notification: End, Mute); **Plain HTTP on the
+**Phone…** a QR code that opens the phone's app (Safari: Share → Add to Home Screen; Chrome on Android: ⋮ → Add to home screen), **Tablet…** the same for the whole of Orbit, made for touch (an iPad, an Android tablet); **Android app…** a QR code that downloads the Android app (`android/install.sh` builds it into `dist/Orbit.apk`): the page in a WebView, its voice calls native, going on with the screen off (a notification: End, Mute); it updates itself when `android/install.sh` builds again (the first update asks once, then silently, never during a call); **Plain HTTP on the
 network** listens on the Tailscale address, else the LAN's (for a machine without Tailscale's certificates);
 **Other machines** lists the servers this one reaches (reachable, sessions), each with an on / off switch (off: kept,
 not reached, its section gone), Rename and Remove, and Add (paste a URL; any name: letters of any case, spaces, any
