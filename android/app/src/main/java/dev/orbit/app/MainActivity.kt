@@ -71,7 +71,7 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
-            userAgentString = "$userAgentString OrbitAndroid/1"
+            userAgentString = "$userAgentString OrbitAndroid/${Updater.installed(this@MainActivity)}"  // (the build, in the server's logs)
         }
         CookieManager.getInstance().setAcceptCookie(true)
         WebView.setWebContentsDebuggingEnabled(true)  // (chrome://inspect on the Mac, over USB)
