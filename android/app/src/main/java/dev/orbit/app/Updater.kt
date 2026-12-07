@@ -16,7 +16,7 @@ import java.net.URL
 /**
  * The app updates itself from the Mac: android/install.sh builds dist/Orbit.apk and tells the server, which tells the
  * pages ({t: "android_build"}); the page here tells the app (op "update"). The app also looks when it comes to the
- * front (at most every 10 minutes). Newer than this build (GET /android/version): the APK is downloaded and installed
+ * front (at most once a minute). Newer than this build (GET /android/version): the APK is downloaded and installed
  * by PackageInstaller, without a question where Android allows it (an app updating itself, USER_ACTION_NOT_REQUIRED),
  * else with the system's one tap. Never during a call: it waits for the hang-up. The app closes as it is replaced;
  * a notification opens the new one (UpdatedReceiver).
@@ -29,11 +29,11 @@ object Updater {
 
     fun installed(ctx: Context): Long = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
 
-    /** Look for a newer build; `force`: now (the server said so), else at most every 10 minutes. */
+    /** Look for a newer build; `force`: now (the server said so), else at most once a minute (a tiny GET). */
     fun look(act: Activity, base: String, token: String, force: Boolean = false) {
         if (busy || base.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastLook < 10 * 60_000L) return
+        if (!force && now - lastLook < 60_000L) return  // (a push missed while it was away, the screen off: caught when it is back)
         lastLook = now
         busy = true
         Thread {

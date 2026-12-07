@@ -84,6 +84,7 @@ class MainActivity : Activity() {
         NativeCall.emit = { ev -> runOnUiThread { web.evaluateJavascript("window.__orbitNative && window.__orbitNative($ev)", null) } }
         NativeCall.onEnded = { Updater.afterCall(this, server(), linkToken()) }
         fullScreen()
+        NativeCall.log("app open", mapOf("build" to Updater.installed(this)))  // (which build a device runs: the server's page.log)
         askPermissions()
         val given = intent?.takeIf { it.action == ACTION_LINK }?.getStringExtra("link")
         val link = prefs.getString("link", null)
@@ -94,7 +95,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Back in front: a newer build of the app? (at most every 10 minutes; the server's word: at once, op "update") */
+    /** Back in front: a newer build of the app? (at most once a minute; the server's word: at once, op "update") */
     override fun onResume() {
         super.onResume()
         Updater.look(this, server(), linkToken())
