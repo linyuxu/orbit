@@ -8,8 +8,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
-- A voice call's orb has a Mute button (beside Type): a tap mutes the microphone, another unmutes (a tablet has no
-  ⌘⇧A); muted, it is red, and so is the state under the orb.
+- A voice call's orb has a Mute button, worded, under its state: a tap mutes the microphone (Mute), another unmutes
+  (Unmute, red) — a tablet has no ⌘⇧A, and a bare microphone would read as dictation's.
 - **The Orbit app for Android** (`android/`, `android/install.sh`): the page in a WebView, the voice call's audio native
   (WebRTC in a foreground service of type microphone, a wake lock and a Wi-Fi lock), so a call goes on with the screen
   off or another app in front; its notification: the session, the time, End, Mute (Speaker on a phone). The same

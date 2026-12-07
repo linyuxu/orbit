@@ -47,7 +47,7 @@ function renderCallBtn() {
   ob.classList.toggle("muted", VOICE.muted);
   const mb = ob.querySelector(".vmute"), live = voiceLive();
   mb.hidden = !live;
-  mb.innerHTML = I(VOICE.muted ? "micoff" : "mic", 15);
+  mb.innerHTML = VOICE.muted ? `${I("mic", 13)}<span>Unmute</span>` : `${I("micoff", 13)}<span>Mute</span>`;
   mb.setAttribute("aria-pressed", String(!!VOICE.muted));
   mb.title = VOICE.muted ? "Unmute the microphone (⌘⇧A)" : "Mute the microphone (⌘⇧A): the call goes on, it hears nothing";
   renderCallPill(name);
