@@ -288,7 +288,7 @@ const SHORTCUTS = [
   ]],
   ["Panels", [
     ["⌘1", "Left panel (three-state toggle)", "M:Digit1", toggleLeft],
-    ["⌘J", "Shell in the session's folder (three-state toggle); Esc Esc back to the input", "M:KeyJ", toggleShell, "Shell"],
+    ["⌘J", "Shell in the session's folder (three-state toggle); Esc Esc back to the input. A session in a side tab with the keyboard: its own shell, under it (⌘T and ⌘⇧V go to it too)", "M:KeyJ", toggleShell, "Shell"],
     ["⌃X 1", "Close every panel beside the main one"],
     ["⌘⇧O", "Keyboard: main panel ⇄ side tab", "MS:KeyO", toggleSideFocus, "Main panel ⇄ side tab"],
     ["⌘\\", "Hide the side panel (its tabs are kept), or show it again", "M:Backslash", toggleSidePanel, "Hide / show the side panel"],

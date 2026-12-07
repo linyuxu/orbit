@@ -63,7 +63,8 @@ function handleEsc() {
   focusMain();                                                                       // 6
 }
 /* In a side tab, the keys it owns stay; other ⌘ shortcuts go to the main page. */
-const EMBED_OWN = new Set(["MS:KeyD", "M:Enter", "MS:Enter", "M:KeyS", "M:KeyL", "M:KeyE", "M:KeyC", "M:KeyV", "M:KeyX", "M:KeyA", "M:KeyZ", "MS:KeyZ", "M:KeyF", "M:KeyG", "MS:KeyG"]);
+const EMBED_OWN = new Set(["MS:KeyD", "M:Enter", "MS:Enter", "M:KeyS", "M:KeyL", "M:KeyE", "M:KeyC", "M:KeyV", "M:KeyX", "M:KeyA", "M:KeyZ", "MS:KeyZ", "M:KeyF", "M:KeyG", "MS:KeyG",
+  ...(EMBED && EMBED.kind === "session" ? ["M:KeyJ", "M:KeyT"] : [])]);  // (a session beside: its own shell, under it)
 const isCmd = c => /^M[CAS]*:/.test(c);  // a ⌘ combination ("M:…", "MS:…"), not a key named M… (Minus)
 let ctrlX = 0;  // ⌃X prefix (Emacs): the next key within 1.5 s completes it
 /* ⌥F ⌥B ⌥D ⌥⌫ are Emacs keys (a word forward, back, killed), never a character: macOS types ƒ ∫ ∂ for them, and with
@@ -168,6 +169,7 @@ function onKey(e) {
   if (combo === "Escape" && xKind() === "calendar" && inXView() && !XN.editing && !EMBED && S.side) { consume(); focusSide(); return; }  // the list → the session beside
   if (combo === "Escape" && typeof H !== "undefined" && H.editing && homeOn()) { consume(); leaveHomeEditor(); return; }  // a note on a group's home
   if (combo === "Escape") { consume(); handleEsc(); return; }
+  if (EMBED && SH.shown && (combo === "CA:KeyK" || combo === "CA:KeyJ")) { consume(); nudgeShell(combo === "CA:KeyK" ? 24 : -24); return; }  // (its own shell's edge)
   if (EMBED && ((isCmd(combo) && !EMBED_OWN.has(combo)) || /^CA:Key[HJKL]$/.test(combo) || /^AS:Bracket(Left|Right)$/.test(combo))) {
     consume(); window.parent.postMessage({ orbit: "key", combo }, location.origin); return;
   }

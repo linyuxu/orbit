@@ -17,6 +17,7 @@ const xKind = () => EMBED_X ? EMBED.kind : (typeof S !== "undefined" && isView(S
 const xOn = () => !!xKind();
 const inXView = () => EMBED_X || !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#xview"));
 if (EMBED) document.body.classList.add("embed");
+if (EMBED && EMBED.kind === "session") document.body.classList.add("embed-session");  // (a session beside: its own ⌘J shell, under it)
 
 /* ===================================================================== helpers */
 const $ = (s, el = document) => el.querySelector(s);

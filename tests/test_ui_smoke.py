@@ -2642,6 +2642,39 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue(all(x.get("hidden") for x in cards if (x.get("origin") or {}).get("id") == c["origin"]["id"]), name)
             page.evaluate("getSelection().removeAllRanges(); 0")
 
+    def test_a_session_beside_has_its_own_shell_under_it(self):
+        """A session in a side tab with the keyboard: ⌘J opens its own shell (its folder), under it and as wide as the side
+        panel, not across both panes; the main page's shell stays as it was. ⌘⇧V there calls that session."""
+        g = self.group("Side shell")
+        main, beside = self.session_in(g, "shell main"), self.session_in(g, "shell beside")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(main)}); closeAllSides(); if (SH.shown) hideShell(); 0")
+            page.evaluate(f"openSide({{kind: 'session', sid: {json.dumps(beside)}}}, {{focus: true}})")
+            page.wait_for_function("() => { const f = sideFrame(); return f && f.contentWindow && f.contentDocument && f.contentDocument.querySelector('#inputhost .cm-content') && f.contentWindow.eval('typeof SH') !== 'undefined'; }", timeout=10000)
+            page.wait_for_function("() => /Nothing asked yet/.test(sideFrame().contentDocument.body.innerText)", timeout=8000)  # (not "closed")
+            page.evaluate("sideFrame().focus(); sideFrame().contentWindow.focusMain(); 0"); page.wait_for_timeout(200)
+            page.keyboard.press("Meta+KeyJ")
+            fr = page.frame(url=lambda u: "embedtab" in u)
+            fr.wait_for_selector("#term .xterm-screen", timeout=10000); page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("SH.shown"), False, name)  # (the main page's shell: as it was)
+            self.assertEqual(fr.evaluate("[SH.shown, SH.key]"), [True, beside], name)  # (the session beside's own)
+            side, shell = page.evaluate("""(() => { const s = $('#side').getBoundingClientRect(), f = sideFrame().getBoundingClientRect(),
+              t = sideFrame().contentDocument.querySelector('#shell').getBoundingClientRect(), c = sideFrame().contentDocument.querySelector('#conv').getBoundingClientRect();
+              return [[s.left, s.right], [f.left + t.left, f.left + t.right, f.top + t.top, f.top + c.bottom]]; })()""")
+            self.assertGreaterEqual(shell[0], side[0] - 1, (name, side, shell))  # (within the side panel's width)
+            self.assertLessEqual(shell[1], side[1] + 1, (name, side, shell))
+            self.assertGreaterEqual(shell[2], shell[3] - 1, (name, side, shell))  # (under its conversation)
+            page.screenshot(path=f"/tmp/orbit-side-shell-{name}.png")
+            # ⌘⇧V with the session beside in front: a call with it (startCall stubbed: no call)
+            page.evaluate("window.__called = null; window.__sc0 = startCall; startCall = sid => { __called = sid; }; 0")
+            page.evaluate("sideFrame().focus(); sideFrame().contentWindow.focusMain(); 0"); page.wait_for_timeout(100)
+            page.keyboard.press("Meta+Shift+KeyV"); page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("__called"), beside, name)
+            page.evaluate("startCall = __sc0; closeAllSides(); 0")
+        for sid in (main, beside):
+            self.req("POST", f"/api/sessions/{sid}/close")
+
     def test_the_shell_fits_its_panel(self):
         """The shell (⌘J) fits its panel at any zoom: its last row above the status bar, its last column inside the panel
         (xterm's fit reads the panel's size: its padding is the terminal's own, and the page's zoom is undone)."""

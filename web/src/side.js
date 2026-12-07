@@ -475,6 +475,7 @@ addEventListener("message", e => {
   const m = e.data;
   if (EMBED) {
     if (m.orbit === "focus") focusMain();
+    else if (m.orbit === "do" && EMBED.kind === "session") { if (m.what === "shell") toggleShell(); else if (m.what === "terminal") toggleTerminal(); }
     else if (m.orbit === "zoom") setZoom(m.z, false);
     else if (m.orbit === "prefs") applyPrefs(m.p, false);
     else if (m.orbit === "reveal" && EMBED.kind === "file" && m.path === EMBED.path) { S.reveal = { path: m.path, line: m.line }; applyReveal(m.path); }

@@ -252,7 +252,7 @@ function cardHtml0(c) {
     </div>`;
 }
 function emptyHtml() {
-  if (EMBED) return `<div class="empty"><h2>This session is closed</h2>Close the side tab with <kbd>⌘W</kbd>.</div>`;
+  if (EMBED && !cur()) return `<div class="empty"><h2>This session is closed</h2>Close the side tab with <kbd>⌘W</kbd>.</div>`;  // (one beside with nothing asked yet: as in the main pane)
   if (!S.sessions.size) return `<div class="empty"><h2>No session yet</h2>Press <kbd>⌘N</kbd> to start an agent session in a folder, or <kbd>⌘P</kbd> to reopen one.</div>`;
   if (!S.current) return `<div class="empty"><h2>No session in ${esc(groupPath(S.group))}</h2>Press <kbd>⌘N</kbd> to start one here, or <kbd>⌘\`</kbd> for every group.</div>`;
   const s = cur(), model = s && (s.model_seen || s.model);

@@ -24,7 +24,13 @@ VOICE_UI.failed = e => {
 };
 
 /* ⌘⇧V and the button: with a call on anywhere, hang it up (never a second one); else a call with this session. */
-function toggleCall() { if (voiceBusy()) voiceStop(); else if (!voiceLive()) { const s = cur(); if (s) startCall(s.id); } }
+function toggleCall() {
+  if (voiceBusy()) { voiceStop(); return; }
+  if (voiceLive()) return;
+  const c = typeof focusCtx === "function" && !EMBED ? focusCtx() : null;  // (the keyboard on a session beside: a call with it)
+  const s = c && c.side && c.sid ? S.sessions.get(c.sid) : cur();
+  if (s) startCall(s.id);
+}
 /* The button and the captions (also from renderConv: a switch to another session hides this call's captions). */
 function renderCallBtn() {
   const b = $("#callbtn"), st = $("#callst"), s = cur();

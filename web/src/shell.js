@@ -2,10 +2,12 @@
 /* ===================================================================== ⌘J shell (a pty the server owns) */
 /* One login shell per session, in its folder. The pane follows the current session; the shell outlives the page.
    Keys go to the terminal except ⌘ shortcuts and ⌃⌥HJKL; Esc goes to the shell, Esc Esc leaves it. */
-const SH = { shown: LS.get("shellShown", false), h: LS.get("shellH", 0.38), term: null, fit: null, id: null, key: null, mode: "shell",
+/* A session in a side tab has its own (the embedded page: under it, its width, its own height; hidden when it loads). */
+const SH_LS = EMBED ? "sideShell" : "shell";
+const SH = { shown: EMBED ? false : LS.get("shellShown", false), h: LS.get(SH_LS + "H", 0.38), term: null, fit: null, id: null, key: null, mode: "shell",
              es: null, dead: false, escAt: 0, out: Promise.resolve(), loading: null, info: null };
 const shellEl = $("#shell");
-const shellFocused = () => !EMBED && SH.shown && shellEl.contains(document.activeElement);
+const shellFocused = () => (!EMBED || EMBED.kind === "session") && SH.shown && shellEl.contains(document.activeElement);
 function loadXterm() {
   if (window.Terminal && window.FitAddon) return Promise.resolve();
   if (SH.loading) return SH.loading;
@@ -125,7 +127,8 @@ async function shellLost() {
 function applyShell() {
   shellEl.hidden = $("#hsplit").hidden = !SH.shown;
   document.documentElement.style.setProperty("--shellh", Math.round(SH.h * 1000) / 10 + "%");
-  LS.set("shellShown", SH.shown); LS.set("shellH", SH.h);
+  if (!EMBED) LS.set("shellShown", SH.shown);
+  LS.set(SH_LS + "H", SH.h);
   if (SH.shown) requestAnimationFrame(fitShell);
 }
 function shellTitle() {
@@ -152,7 +155,16 @@ function hideShell() {
   SH.shown = false; applyShell();
   if (had) focusMain();
 }
+/* The main page, with the keyboard on a session beside (or last there: the palette's Shell): its own shell, under it. */
+function sideShellDo(what) {
+  if (EMBED) return false;
+  const c = focusCtx(), fr = c.side && c.sid && sideFrame();
+  if (!fr) return false;
+  fr.contentWindow.postMessage({ orbit: "do", what }, location.origin);
+  return true;
+}
 function toggleShell() {  // three states: hidden → show + focus; shown, not focused → focus; focused → hide
+  if (sideShellDo("shell")) return;
   if (SH.mode === "term") { SH.mode = "shell"; return showShell(true); }  // the agent's terminal was shown: the shell instead
   if (!SH.shown) return showShell(true);
   if (!shellFocused()) { if (SH.key !== S.current) return showShell(true); SH.term ? SH.term.focus() : showShell(true); return; }
@@ -161,6 +173,7 @@ function toggleShell() {  // three states: hidden → show + focus; shown, not f
 /* ⌘T: the agent's own terminal (a harness that declares one, Harness Protocol 1.1) in the same pane, attached on a pty
    the server owns. Closing the pane only detaches; the agent runs on. Same three states as ⌘J. */
 function toggleTerminal() {
+  if (sideShellDo("terminal")) return;
   const s = cur();
   if (!s) { toast("Open a session first"); return; }
   if (!s.terminal) { toast(`${s.name}'s agent has no terminal (⌘J is a shell in its folder)`); return; }
@@ -255,6 +268,7 @@ $("#shkill").addEventListener("click", killShell);
 $("#shterm").addEventListener("click", shellInTerminal);
 $("#shclose").addEventListener("click", hideShell);
 if (!EMBED) { applyShell(); if (SH.shown) setTimeout(() => showShell(false), 0); }
+else if (EMBED.kind === "session") applyShell();
 
 /* ===================================================================== ⌘K quick ask (Fleet) */
 /* A one-off request: to a Fleet helper (a background agent in the current folder, no tab; its answer shows in the side
