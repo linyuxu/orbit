@@ -543,6 +543,29 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertIn('session named "delta-box"', self.fake.bodies[n]["session"]["instructions"])
         self.assertIsNone(self.desk.live.carry_take(st["transfer"]["carry"], b["id"]))  # (taken: once)
 
+    def test_the_phone_calls_the_last_calls_session_and_hears_its_name(self):
+        """The session a call ended with (after a switch: the new one) is kept (GET /api/live → last, over restarts):
+        the phone's side button calls it next. A call started there (announce) is told to say first which session."""
+        a, b, r = self.switch_call("Kappa", "lambda-box")
+        self.assertEqual(self.req("POST", "/api/live/switch", {"sid": b["id"]})[1]["mode"], "hot")
+        self.req("POST", "/api/live/stop", {"call": r["call"]})
+        self.assertTrue(wait(lambda: self.live_state().get("phase") == "ended", 12))
+        last = self.live_state()["last"]
+        self.assertEqual((last["sid"], last["name"]), (b["id"], "lambda-box"))  # (the session it ended with)
+        self.assertEqual(json.loads((Path(self.state) / "live" / "last-call.json").read_text())["sid"], b["id"])
+        n = len(self.fake.bodies)
+        code, r2 = self.req("POST", "/api/live/start", {"sid": b["id"], "sdp": "v=0 offer", "announce": True})
+        self.assertEqual(code, 200, r2)
+        inp = [i["content"][0]["text"] for i in self.fake.bodies[n]["session"]["input"]]
+        said = [t for t in inp if "which session they are talking to" in t]
+        self.assertTrue(said and '"lambda-box"' in said[0], inp)
+        self.req("POST", "/api/live/stop", {"call": r2["call"]})
+        self.assertTrue(wait(lambda: self.live_state().get("phase") == "ended", 12))
+        n = len(self.fake.bodies)  # (no announce: nothing of the kind)
+        r3 = self.req("POST", "/api/live/start", {"sid": b["id"], "sdp": "v=0 offer"})[1]
+        self.assertFalse([i for i in self.fake.bodies[n]["session"]["input"] if "which session they are talking to" in i["content"][0]["text"]])
+        self.req("POST", "/api/live/stop", {"call": r3["call"]})
+
     def test_switches_stay_hot_until_the_appends_pile_up(self):
         """However many switches, the call goes on (a handover is small); only appended instructions past INSTR_MAX make
         the next one a transfer."""

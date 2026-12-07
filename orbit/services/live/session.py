@@ -871,6 +871,7 @@ class Call:
         self.cfg = config.current(self.desk.settings)
         body = session_body(self.desk, s, sdp, self.model, self.cfg)
         self._carry_in(body["session"])
+        self._announce_in(body["session"])
         self.log("create", sid=self.sid, model=self.model, input=len(body["session"]["input"]),
                  instructions_tokens=est_tokens(body["session"]["instructions"]), offer_bytes=len(sdp))
         data = json.dumps(body).encode()
@@ -1871,6 +1872,22 @@ class Call:
                         pass
 
     # ------------------------------------------------------------------ switching the bound session (§13)
+    def _announce_in(self, sess: dict) -> None:
+        """A call started with no screen to look at (the phone's side button, Siri: announce): as it connects, the
+        voice first says which session it is, in a few words, then listens."""
+        if not getattr(self, "announce", False):
+            return
+        try:
+            name = self.target.info().get("name") or ""
+        except Exception:  # noqa: BLE001 - a session another machine holds that does not answer: its id
+            name = ""
+        sess["input"].append(_msg("developer", (
+            f'This call was started from the phone (its side button or Siri), with no screen to show where it went. As '
+            f'soon as the call connects, tell the user in a few words, in their language, which session they are '
+            f'talking to: "{name or self.sid[:8]}" (e.g. "This is {name or "this session"}." / "我是 {name or "这个 session"}。"), '
+            f'then listen. Say nothing more until they speak.')))
+        self.log("announce", name=name)
+
     def _carry_in(self, sess: dict) -> None:
         """A transfer's carry (Live.carry): the last call's latest turns go into this call's startup input, and with
         its first request."""
@@ -2172,6 +2189,7 @@ class Call:
             self.reason = self.reason or reason
             self.error = self.error or error
         self.stop_ev.set()
+        self.live.remember_last(self.sid, self.name)  # (the phone's side button calls it next: its last call's session; its name for the log)
         threading.Thread(target=self._mirror, args=(True,), daemon=True).start()
         ws = self.ws
         if ws is not None:
@@ -2305,7 +2323,7 @@ class Live:
     def model(self) -> str:
         return config.current(self.desk.settings)["live_model"]
 
-    def start(self, sid: str, sdp: str, carry: str = "") -> dict:
+    def start(self, sid: str, sdp: str, carry: str = "", announce: bool = False) -> dict:
         if not isinstance(sdp, str) or not sdp.strip():
             raise ValueError("an SDP offer is needed")
         Target(self.desk, sid)  # (KeyError: no such session, here or on a machine this server reaches)
@@ -2316,6 +2334,7 @@ class Live:
                 raise Busy(self.call)
             new = self.call = Call(self, sid, self.model())
         new.carry_in = self.carry_take(carry, sid) if carry else None  # (a transfer: the last call's latest turns)
+        new.announce = announce  # (started from the phone's side button or Siri: it says first which session it is)
         return new.create(sdp)
 
     def start_watch(self, sid: str) -> dict:
@@ -2391,7 +2410,23 @@ class Live:
 
     def state(self) -> dict:
         c = self.call
-        return {"call": None} if c is None else c.state()
+        return {**({"call": None} if c is None else c.state()), "last": self.last()}
+
+    def remember_last(self, sid: str, name: str) -> None:
+        """The session the last call ended with (after any switch), kept over restarts: the phone's side button and
+        Siri call it next (ios/Orbit/NativeCall.swift pickSession)."""
+        try:
+            p = self.desk.state_dir / "live" / "last-call.json"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({"sid": sid, "name": name, "time": time.time()}))
+        except OSError:
+            pass
+
+    def last(self) -> dict:
+        try:
+            return json.loads((self.desk.state_dir / "live" / "last-call.json").read_text())
+        except (OSError, ValueError):
+            return {}
 
     def shutdown(self) -> None:
         c = self.call

@@ -570,7 +570,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         rq.httpMethod = "POST"
         rq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !token.isEmpty { rq.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        rq.httpBody = try JSONSerialization.data(withJSONObject: ["sid": sid, "sdp": sdp])
+        rq.httpBody = try JSONSerialization.data(withJSONObject: ["sid": sid, "sdp": sdp, "announce": true])  // (it says first which session it is: no screen)
         let r: [String: Any]
         do {
             let (data, resp) = try await URLSession.shared.data(for: rq)
@@ -598,9 +598,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         }
     }
 
-    /// Whom the Action button and Siri call: the Assistant first (the sessions of the group named Assistant and its
-    /// subgroups, else a session named so or in a folder named so): the one last called there, else the one last at
-    /// work there; no Assistant: the session last called; else the one last at work; else any (Fleet helpers aside).
+    /// Whom the Action button and Siri call: the session of the last voice call, wherever it was made (the server
+    /// keeps it: GET /api/live → last, the session the call ended with), while it is still open. Else the Assistant
+    /// (the sessions of the group named Assistant and its subgroups, else a session named so or in a folder named
+    /// so): the one last called there, else the one last at work there; no Assistant: the session last called here;
+    /// else the one last at work; else any (Fleet helpers aside).
     private func pickSession(base: String, token: String) async throws -> (String, String) {
         guard let u = URL(string: base + "/api/sessions") else { throw CallError(name: "NativeError", message: "no server") }
         var rq = URLRequest(url: u, timeoutInterval: 15)
@@ -610,6 +612,17 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         let all = top["sessions"] as? [[String: Any]] ?? [], groups = top["groups"] as? [[String: Any]] ?? []
         let xs = all.filter { ($0["fleet"] as? Bool) != true && ($0["closed"] as? Bool) != true && $0["id"] is String }
         guard !xs.isEmpty else { throw CallError(name: "NoSession", message: "no session to call") }
+        if let lu = URL(string: base + "/api/live") {  // the last call's session, still open: that one
+            var lr = URLRequest(url: lu, timeoutInterval: 10)
+            if !token.isEmpty { lr.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+            if let (ld, _) = try? await URLSession.shared.data(for: lr),
+               let live = (try? JSONSerialization.jsonObject(with: ld)) as? [String: Any],
+               let last = live["last"] as? [String: Any], let lsid = last["sid"] as? String,
+               let hit = xs.first(where: { ($0["id"] as? String) == lsid }) {
+                log("picked a session", ["sid": lsid, "why": "the last call's"])
+                return (lsid, hit["name"] as? String ?? "Orbit")
+            }
+        }
         let calls = UserDefaults.standard.dictionary(forKey: "orbit.calls") as? [String: Double] ?? [:]
         func id(_ x: [String: Any]) -> String { x["id"] as? String ?? "" }
         func called(_ x: [String: Any]) -> Double { calls[id(x)] ?? 0 }

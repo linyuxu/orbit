@@ -8,6 +8,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- The phone's side button (and Siri) calls the session of the last voice call, wherever it was made (the server keeps
+  the session it ended with: `GET /api/live` → `last`), while it is open; else the earlier rule (the Assistant …). As
+  it connects, the voice first says which session it is (`announce`), the phone having no screen to show it.
 - Each pane has its own ⌘J shell under it: the main pane's is as wide as the main pane (it no longer runs under the
   side panel too), and a session in a side tab takes the session keys when it has the keyboard: ⌘J opens its own
   shell (its folder), under it and as wide as the side panel; ⌘T its agent's terminal; ⌘⇧V calls it; the

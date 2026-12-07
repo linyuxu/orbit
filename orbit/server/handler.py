@@ -1026,7 +1026,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     except KeyError:
                         return self._json({"error": "no such call"}, 404)
                 try:
-                    return self._json(self.desk.live.start(str(b.get("sid", "")), b.get("sdp"), str(b.get("carry") or "")))
+                    return self._json(self.desk.live.start(str(b.get("sid", "")), b.get("sdp"), str(b.get("carry") or ""),
+                                                           announce=b.get("announce") is True))
                 except NoKey as e:
                     return self._json({"error": str(e), "need": "openai-key"}, 400)
                 except Busy as e:
