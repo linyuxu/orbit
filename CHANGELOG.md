@@ -8,6 +8,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- Dictation on a tablet (the full page on a touch screen) leaves the keyboard down, as on the phone: the 🎤 focuses
+  nothing, an open keyboard goes when it listens, the words go in without bringing it back.
 - **The Android app updates itself**: `android/install.sh` builds the APK and tells the server, which tells the pages
   (`android_build`); the app downloads it (`GET /android/version`, `/android/Orbit.apk`) and installs it with
   PackageInstaller, never during a call (after the hang-up); it also looks when it comes to the front. The first

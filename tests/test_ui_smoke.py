@@ -2662,6 +2662,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertGreaterEqual(got[2], -0.5, (name, z, got))  # (above the status bar)
             page.evaluate("setZoom(1, false); 0")
 
+    def test_dictation_on_a_tablet_leaves_the_keyboard_down(self):
+        """On a touch screen (a tablet: the full page, body.touch) the 🎤 focuses nothing, as on the phone: an open
+        keyboard goes when it starts listening, and the words go in without bringing it back."""
+        sid = self.new_session("dictation tablet")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.route("**/api/dictate*", lambda route, request: route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"raw": "hello there", "text": "Hello there.", "level": "light"})))
+            page.evaluate(mic)
+            page.evaluate("document.body.classList.add('touch'); 0")
+            page.click("#inputhost .cm-content")  # (the keyboard is up: the input has the focus)
+            self.assertTrue(page.evaluate("document.activeElement === input"), name)
+            page.click("#dictbtn")
+            page.wait_for_selector("#dictbtn.rec", timeout=5000)
+            self.assertFalse(page.evaluate("$('#inputhost').contains(document.activeElement)"), name)  # (it went down)
+            page.wait_for_timeout(600)
+            page.click("#dictbtn")
+            page.wait_for_function("() => input.value.includes('Hello there.')", timeout=8000)
+            self.assertFalse(page.evaluate("$('#inputhost').contains(document.activeElement)"), name)  # (not back up)
+            page.evaluate("document.body.classList.remove('touch'); input.value = ''; 0")
+            page.unroute("**/api/dictate*")
+        self.req("POST", f"/api/sessions/{sid}/close")
+
     def test_dictation_into_the_input(self):
         """Dictation: the 🎤 tapped listens until tapped again (red, a pill with the time); ⌥Space held listens while it is
         down; the recording goes to /api/dictate with the session; the cleaned text goes in at the cursor, nothing is

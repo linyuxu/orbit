@@ -50,6 +50,9 @@ function dictSound(kind, soft = false) {
 const DICT = { rec: null, stream: null, chunks: [], view: null, btn: null, t0: 0, held: false, cancel: false, busy: false, tick: 0 };
 const HOLD_MS = 350;
 const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page: Esc; the phone's: a tap on the pill)  // down longer than this: held (let go: done); shorter: a tap (listens until the next)
+/* The desktop's editor takes the keyboard back for typing on; a touch screen's would bring its keyboard up (a tablet:
+   the full page, body.touch), so there, as on the phone, nothing is focused and an open keyboard goes. */
+const dictFocus = () => DICT_DESK && !document.body.classList.contains("touch");
 
 const dictOk = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && typeof CM !== "undefined");
 /* The editor to dictate into: the one of that 🎤's field, else the one focused, else the main input. */
@@ -112,7 +115,8 @@ async function dictStart(btn, held) {
   dictSoundUnlock();  // (still in the tap or the key)
   const view = dictView(btn); if (!view) return;
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
-  if (DICT_DESK) view.focus();  // (the phone: no keyboard comes up)
+  if (dictFocus()) view.focus();  // (the phone, a tablet: no keyboard comes up)
+  else if (DICT_DESK && document.activeElement && view.dom.contains(document.activeElement)) document.activeElement.blur();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (e) { toast("Dictation: no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
@@ -170,7 +174,7 @@ async function dictDone(rec) {
     if (view && view.dom.isConnected) {
       if (dictMode()) view.dispatch({ selection: { anchor: view.state.doc.length } });  // (voice input: after what is there)
       CM.dictated(view, d.raw || d.text, d.text || d.raw);
-      if (DICT_DESK) view.focus();
+      if (dictFocus()) view.focus();
     }
     else { copyText(d.text || d.raw); toast("Dictated text copied (its field was closed)"); }
     if (d.polish_error) toast("Dictation: as said (the cleanup failed)");
