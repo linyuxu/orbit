@@ -16,6 +16,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   update asks once (Android: allow Orbit to install apps, then Update); from then on the app is its own installer and
   updates go in silently (USER_ACTION_NOT_REQUIRED, UPDATE_PACKAGES_WITHOUT_USER_ACTION); a notification opens the
   new version. Tried in the emulator: a build installed with no question.
+  A Galaxy refuses an app's own session ("Self update is blocked by unknown source package": One UI, its Auto
+  Blocker): the APK then goes to the system installer, one tap (Update), and the app remembers to go there at once.
 - A voice call's orb has a Mute button, worded, under its state: a tap mutes the microphone (Mute), another unmutes
   (Unmute, red) — a tablet has no ⌘⇧A, and a bare microphone would read as dictation's.
 - **The Orbit app for Android** (`android/`, `android/install.sh`): the page in a WebView, the voice call's audio native

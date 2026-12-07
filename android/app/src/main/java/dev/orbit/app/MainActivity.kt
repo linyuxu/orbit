@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     /** Back in front: a newer build of the app? (at most once a minute; the server's word: at once, op "update") */
     override fun onResume() {
         super.onResume()
+        Updater.front = this
         Updater.backFromSettings(this, server(), linkToken())
         Updater.look(this, server(), linkToken())
     }
@@ -308,6 +309,8 @@ class MainActivity : Activity() {
         }
         fileCb?.onReceiveValue(uris); fileCb = null
     }
+
+    override fun onPause() { super.onPause(); if (Updater.front === this) Updater.front = null }
 
     override fun onDestroy() {
         NativeCall.emit = {}

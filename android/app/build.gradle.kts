@@ -30,5 +30,6 @@ android {
 dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.09")              // the call's media (org.webrtc)
     implementation("androidx.webkit:webkit:1.12.1")                         // document-start script: the page's bridge
+    implementation("androidx.core:core:1.13.1")                             // FileProvider: an update handed to the system installer
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")  // pairing: the Tablet… QR code
 }
