@@ -8,8 +8,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
-- A session in a side tab takes the session keys when it has the keyboard: ⌘J opens its own shell (its folder),
-  under it and as wide as the side panel, not across both panes; ⌘T its agent's terminal; ⌘⇧V calls it; the
+- Each pane has its own ⌘J shell under it: the main pane's is as wide as the main pane (it no longer runs under the
+  side panel too), and a session in a side tab takes the session keys when it has the keyboard: ⌘J opens its own
+  shell (its folder), under it and as wide as the side panel; ⌘T its agent's terminal; ⌘⇧V calls it; the
   palette's Shell does the same when the keyboard was last there. A side session with nothing asked yet no longer says
   it is closed.
 - Dictation on a tablet (the full page on a touch screen) leaves the keyboard down, as on the phone: the 🎤 focuses

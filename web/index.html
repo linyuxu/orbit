@@ -68,6 +68,7 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
     <div class="vsplit" id="lsplit" hidden title="Drag to resize (⌃⌥H ⌃⌥L)"></div>
     <div id="work">
     <main id="main">
+      <div id="maincol">  <!-- the main pane and its own ⌘J shell under it (the side panel beside, its own) -->
       <div id="pane">
         <div id="findbar" hidden><input id="findq" placeholder="Find" spellcheck="false" autocomplete="off"><span id="findn"></span>
           <button class="ibtn sm" data-f="-1" title="Previous (⇧⏎ · ⌘⇧G)"></button><button class="ibtn sm" data-f="1" title="Next (⏎ · ⌘G)"></button>
@@ -118,6 +119,15 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
           <div class="xfoot" id="xfoot"></div>
         </div>
       </div>
+      <div class="hsplit" id="hsplit" hidden title="Drag to resize (⌃⌥K ⌃⌥J)"></div>
+      <section id="shell" hidden>
+        <div class="shhead"><span class="t" id="shtitle"></span><span class="shkeys" id="shkeys"></span>
+          <button class="qbtn" id="shkill" title="Kill the shell (it restarts on ⏎)"></button>
+          <button class="qbtn" id="shterm" title="Open the folder in iTerm"></button>
+          <button class="ibtn sm" id="shclose" title="Hide the shell (⌘J)"></button></div>
+        <div id="term"></div>
+      </section>
+      </div>
       <div class="vsplit" id="ssplit" hidden title="Drag to resize (⌃⌥H ⌃⌥L)"></div>
       <section id="side" hidden>
         <div class="shead"><div id="sidetabs" role="tablist"></div>
@@ -130,14 +140,6 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
       <button id="sidepeek" hidden></button>
     </main>
   <button id="quotebtn" title="Quote the selection into the input (⌘E: more)"></button>
-    <div class="hsplit" id="hsplit" hidden title="Drag to resize (⌃⌥K ⌃⌥J)"></div>
-    <section id="shell" hidden>
-      <div class="shhead"><span class="t" id="shtitle"></span><span class="shkeys" id="shkeys"></span>
-        <button class="qbtn" id="shkill" title="Kill the shell (it restarts on ⏎)"></button>
-        <button class="qbtn" id="shterm" title="Open the folder in iTerm"></button>
-        <button class="ibtn sm" id="shclose" title="Hide the shell (⌘J)"></button></div>
-      <div id="term"></div>
-    </section>
     <footer id="statusbar">
       <button class="callpill" id="callpill" hidden aria-haspopup="menu"></button>
       <span class="seg" id="sb-state"></span>

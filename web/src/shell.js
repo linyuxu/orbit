@@ -242,14 +242,14 @@ async function shellInTerminal() {
 }
 function nudgeShell(d) {  // ⌃⌥K / ⌃⌥J: the shell's top edge up / down
   if (!SH.shown) return false;
-  const col = $("#work").clientHeight || 600;
+  const col = $("#maincol").clientHeight || 600;
   SH.h = Math.max(0.05, Math.min(0.95, SH.h + d / col)); applyShell();
   return true;
 }
 $("#hsplit").addEventListener("mousedown", e => {
   e.preventDefault();
-  const r = $("#work").getBoundingClientRect(), sb = $("#statusbar").getBoundingClientRect().height;  // (the status bar is under the shell)
-  const mv = ev => { SH.h = Math.max(0.05, Math.min(0.95, (r.bottom - sb - ev.clientY) / r.height)); applyShell(); };
+  const r = $("#maincol").getBoundingClientRect();  // (the main pane's column: the shell is under it, the status bar below both)
+  const mv = ev => { SH.h = Math.max(0.05, Math.min(0.95, (r.bottom - ev.clientY) / r.height)); applyShell(); };
   const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
   document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
 });
