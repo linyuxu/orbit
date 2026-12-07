@@ -26,6 +26,7 @@ object Updater {
     private var busy = false
     private var lastLook = 0L
     var waiting = false; private set  // (a newer build found during a call: after the hang-up)
+    var asked = false; private set    // (sent to Android's "Install unknown apps" for Orbit: back from it, look again at once)
 
     fun installed(ctx: Context): Long = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
 
@@ -43,11 +44,36 @@ object Updater {
                 if (code <= installed(act)) { busy = false; return@Thread }
                 main.post {
                     if (NativeCall.live) { waiting = true; busy = false; NativeCall.log("update waits for the hang-up", mapOf("build" to code)); return@post }
+                    // Orbit may not install apps yet: Android 16 refuses a self-update then, with no question
+                    // ("Self update is blocked by unknown source package", the tablet 20:03); its switch, once
+                    if (!act.packageManager.canRequestPackageInstalls()) { busy = false; askPermission(act, code); return@post }
                     NativeCall.log("updating", mapOf("from" to installed(act), "to" to code))
                     Thread { download(act, base, token, code) }.start()
                 }
             } catch (e: Exception) { busy = false }
         }.start()
+    }
+
+    private fun askPermission(act: Activity, code: Long) {
+        if (act.isFinishing) return
+        NativeCall.log("update needs the install permission", mapOf("build" to code))
+        android.app.AlertDialog.Builder(act)
+            .setTitle("Orbit can update itself")
+            .setMessage("A new version is ready. Allow Orbit to install apps (once): Android's switch opens; turn it on and come back.")
+            .setPositiveButton("Allow") { _, _ ->
+                asked = true
+                act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${act.packageName}")))
+            }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    /** Back from Android's switch: on, the update goes now. */
+    fun backFromSettings(act: Activity, base: String, token: String) {
+        if (!asked) return
+        asked = false
+        if (act.packageManager.canRequestPackageInstalls()) look(act, base, token, force = true)
     }
 
     /** The call ended: an update that waited for it goes now. */

@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     /** Back in front: a newer build of the app? (at most once a minute; the server's word: at once, op "update") */
     override fun onResume() {
         super.onResume()
+        Updater.backFromSettings(this, server(), linkToken())
         Updater.look(this, server(), linkToken())
     }
 
