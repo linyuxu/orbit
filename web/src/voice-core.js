@@ -407,7 +407,10 @@ window.__orbitNative = ev => {  // (the app → this page)
     if (!w) return;
     APPCALL.waits.delete(ev.id);
     if (ev.ok) w.res(ev); else w.rej(Object.assign(new Error(ev.error || "the app could not do it"), { name: ev.name || "NativeError" }));
-  } else if (ev.t === "state" && APPCALL.pc) APPCALL.pc._state(ev.state);
+  } else if (ev.t === "state" && APPCALL.pc) {
+    APPCALL.pc._state(ev.state);
+    api("POST", "/api/log", { kind: "app call", what: "media " + ev.state, call: VOICE.call || "" }).catch(() => {});  // (the app's WebRTC: page.log)
+  }
   else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
   else if (ev.t === "adopt") nativeAdopt(ev);
@@ -452,7 +455,12 @@ class NativePC extends EventTarget {
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }
-  async setRemoteDescription(d) { await nativeReq("answer", { sdp: d.sdp, call: VOICE.call || "" }); }
+  async setRemoteDescription(d) {
+    await nativeReq("answer", { sdp: d.sdp, call: VOICE.call || "" });
+    const me = this;  // (the media not connected 8 s on: said in page.log, the reason a call is silent)
+    setTimeout(() => { if (APPCALL.pc === me && me.connectionState !== "connected")
+      api("POST", "/api/log", { kind: "app call", what: "media not connected after 8 s", state: me.connectionState, call: VOICE.call || "" }).catch(() => {}); }, 8000);
+  }
   close() { if (APPCALL.pc === this) { APPCALL.pc = null; nativeSay("close"); } }
   _state(s) { this.connectionState = s; this.dispatchEvent(new Event("connectionstatechange")); }
   _dc(data) { this.channel.dispatchEvent(new MessageEvent("message", { data })); }

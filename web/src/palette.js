@@ -41,6 +41,7 @@ function paletteCommands() {
     }
   }
   if (!EMBED) add("Panels", "Close every panel beside the main one", "", "⌃X 1", onlyMain);
+  if (!EMBED && onPhone()) add("App", "Phone layout", "back to the phone's own page (this one is the desktop's, chosen there)", "", phoneLayout);
   for (const it of moreItems()) if (it && it.run && !it.disabled && !it.sub) add("More", it.label, "", it.key || "", it.run);
   return out;
 }

@@ -7,6 +7,16 @@ $("#tbopen").innerHTML = I("search", 14) + "<span>Open</span>";  // (a touch scr
 $("#tbopen").addEventListener("click", () => openFinder());
 $("#tbcmds").innerHTML = I("cmd", 14) + "<span>Commands</span>";
 $("#tbcmds").addEventListener("click", () => commandPalette());
+/* A phone that chose the desktop's page (its Settings → Desktop layout): the way back, in the title bar and Commands. */
+const onPhone = () => matchMedia("(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)").matches;
+function phoneLayout() { try { localStorage.removeItem("orbit.forceDesktop"); } catch {} location.href = "/m/"; }
+if (!EMBED && onPhone()) {
+  const b = document.createElement("button");
+  b.className = "btn sm quiet"; b.id = "tbphone"; b.title = "Back to the phone layout";
+  b.innerHTML = I("phone", 14) + "<span>Phone</span>";
+  b.addEventListener("click", phoneLayout);
+  $("#tbtools").prepend(b);
+}
 $("#morebtn").addEventListener("click", moreMenu);
 $("#bellbtn").innerHTML = I("bell", 14) + '<span class="badge"></span>';
 $("#bellbtn").addEventListener("click", notifications);

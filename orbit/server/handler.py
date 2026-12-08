@@ -611,9 +611,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._json(self.desk.settings)
         if p == "/api/asides":  # ?path=: which of a file's questions asked in place became requests (asides.js)
             return self._json({"asides": self.desk.asides_in(parse_qs(u.query).get("path", [""])[0])})
-        if p == "/api/keys":  # Orbit's own API keys: whether each is set and its last four characters (this machine only)
-            if self.from_remote:
-                return self._json({"error": "only on the server's own machine"}, 403)
+        if p == "/api/keys":  # Orbit's own API keys: whether each is set and its last four characters (the phone too:
+            # no key in it, only "sk-…abcd"; adding, removing or giving a key's value stays this machine's)
             from orbit.services import keys
             return self._json({"keys": keys.status(self.desk.state_dir)})
         if p == "/api/live/preview":  # Settings → Voice: a voice saying hello (made once, then kept; this machine only)
@@ -1039,8 +1038,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p in ("/api/keys", "/api/keys/check"):  # {"name", "op": add|update|remove|move, "id", "value", "label",
                 # "to"} edits the keys (tried in order); {"name", "value"} alone: that key first (null / "": forgets
                 # them all); check (one "id", else the first) asks the provider
-                if self.from_remote:
-                    return self._json({"error": "only on the server's own machine"}, 403)
+                # (the phone, in the desktop layout: the order, a key's name and a check; a key's value stays here)
+                if self.from_remote and not (p == "/api/keys/check" or b.get("op") in ("move", "update") and b.get("value") is None):
+                    return self._json({"error": "only on the server's own machine: adding, removing or giving a key"}, 403)
                 from orbit.services import keys
                 name = str(b.get("name", ""))
                 if p == "/api/keys/check":

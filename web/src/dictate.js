@@ -109,9 +109,14 @@ if (!DICT_DESK && $("#dictview")) {
   $("#inputhost").addEventListener("focusin", () => { if (dictMode()) dictModeSet(false); });  // (a tap in the text: typing)
   if (LS.get("dictMode", false) && dictOk()) dictModeSet(true);
 }
+/* A failure: said on the screen, and written to the server's page.log (a phone's reason is seen there, not only on it). */
+function dictFail(why) {
+  toast("Dictation: " + why);
+  try { api("POST", "/api/log", { kind: "dictation", what: "failed", why: String(why).slice(0, 300), ua: navigator.userAgent.slice(-60) }).catch(() => {}); } catch {}
+}
 async function dictStart(btn, held) {
   if (DICT.rec || DICT.busy) return;
-  if (!dictOk()) { toast("Dictation: this browser cannot record"); return; }
+  if (!dictOk()) { dictFail("this browser cannot record"); return; }
   dictSoundUnlock();  // (still in the tap or the key)
   const view = dictView(btn); if (!view) return;
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
@@ -119,7 +124,7 @@ async function dictStart(btn, held) {
   else if (DICT_DESK && document.activeElement && view.dom.contains(document.activeElement)) document.activeElement.blur();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch (e) { toast("Dictation: no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
+  catch (e) { dictFail("no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
   const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
   let rec;
   try {
@@ -130,7 +135,7 @@ async function dictStart(btn, held) {
     rec.start(250);
   } catch (e) {
     stream.getTracks().forEach(t => t.stop()); DICT.view = null;
-    toast("Dictation: cannot record (" + (e.name || e.message) + ")"); return;
+    dictFail("cannot record (" + (e.name || e.message) + ")"); return;
   }
   DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now();
   dictSound("start");
@@ -178,7 +183,7 @@ async function dictDone(rec) {
     }
     else { copyText(d.text || d.raw); toast("Dictated text copied (its field was closed)"); }
     if (d.polish_error) toast("Dictation: as said (the cleanup failed)");
-  } catch (e) { toast("Dictation: " + e.message); }
+  } catch (e) { dictFail(e.message); }
   finally { DICT.busy = false; dictState(""); dictPill(""); }
 }
 /* The 🎤: down starts; let go after HOLD_MS (held) finishes; a tap leaves it listening until the next tap. */

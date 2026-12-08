@@ -256,7 +256,15 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("POST", "/api/live/stop", {}, headers=net)[0], 200)
         bare = {"Host": f"100.64.0.9:{self.port}"}
         self.assertEqual(self.req("POST", "/api/live/start", {"sid": s["id"], "sdp": "v=0"}, headers=bare)[0], 401)
-        self.assertEqual(self.req("GET", "/api/keys", headers=net)[0], 403)  # (the key itself: this machine only)
+        # the phone sees the keys' names and hints (never a key), may order, rename and check them; a key's value stays here
+        code, st = self.req("GET", "/api/keys", headers=net)
+        self.assertEqual(code, 200)
+        self.assertNotIn(fake_live.KEY, json.dumps(st))
+        kid = st["keys"]["openai"]["keys"][0]["id"]
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "op": "move", "id": kid, "to": 0}, headers=net)[0], 200)
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "op": "add", "value": "sk-x" * 10}, headers=net)[0], 403)
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "value": "sk-y" * 10}, headers=net)[0], 403)
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "op": "update", "id": kid, "value": "sk-z" * 10}, headers=net)[0], 403)
         self.assertEqual(len(self.fake.bodies), 1)  # (the phone's call only)
 
     def test_several_keys_one_refused_the_next(self):
