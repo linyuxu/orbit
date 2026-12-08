@@ -257,7 +257,8 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         words = dictate.words_for(self.desk.state_dir, words)  # (and the speaker's own, learned: Typeless's dictionary)
         level = (q.get("level") or [""])[0] or str(self.desk.settings.get("live_dictate") or "light")
         try:
-            return self._json(dictate.dictate(self.desk.state_dir, bytes(audio), self.headers.get("Content-Type") or "", level, words))
+            return self._json(dictate.dictate(self.desk.state_dir, bytes(audio), self.headers.get("Content-Type") or "", level, words,
+                                              via=(q.get("via") or [""])[0][:40]))
         except ValueError as e:
             return self._json({"error": str(e)}, 502 if str(e).startswith("OpenAI") else 400)
 

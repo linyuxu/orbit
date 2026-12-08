@@ -16,7 +16,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()
         let ucc = WKUserContentController()
-        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, version: 2, app: 'ios'};",
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""  // (each build its own: install.sh)
+        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, version: 2, app: 'ios', build: '\(build)'};",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(self, name: "orbit")
         cfg.userContentController = ucc

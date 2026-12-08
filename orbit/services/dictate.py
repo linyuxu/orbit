@@ -127,7 +127,7 @@ def polish(state, raw: str, level: str, words: list[str]) -> str:
     return str(((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip() or raw
 
 
-def dictate(state, audio: bytes, ctype: str, level: str, words: list[str]) -> dict[str, Any]:
+def dictate(state, audio: bytes, ctype: str, level: str, words: list[str], via: str = "") -> dict[str, Any]:
     """{raw, text, level, ms: {transcribe, polish}, polish_error?}: the transcript and the text for the input."""
     if not audio:
         raise ValueError("no audio")
@@ -154,7 +154,7 @@ def dictate(state, audio: bytes, ctype: str, level: str, words: list[str]) -> di
         except OSError:
             pass
     record(state, {"raw": raw, "text": out["text"], "level": level, "keywords": len(words), "ms": out["ms"],
-                   "bytes": len(audio), "type": ctype.split(";")[0],
+                   "bytes": len(audio), "type": ctype.split(";")[0], **({"via": via} if via else {}),
                    **({"polish_error": out["polish_error"]} if "polish_error" in out else {})})
     return out
 

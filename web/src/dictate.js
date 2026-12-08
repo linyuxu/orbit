@@ -202,7 +202,8 @@ async function dictDone(rec) {
     const sid = (typeof S !== "undefined" && S.current) || "";
     const headers = { "Content-Type": (blob.type || "audio/webm").split(";")[0], ...(typeof TOKEN !== "undefined" && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) };
     const ac = new AbortController(), late = setTimeout(() => ac.abort(), 90000);  // (a request that never comes back: said)
-    const r = await fetch(`/api/dictate?sid=${encodeURIComponent(sid)}`, { method: "POST", credentials: "same-origin", headers, body: blob, signal: ac.signal })
+    const via = (rec.native ? "app" : "page") + (window.OrbitNative ? `:${window.OrbitNative.app || ""}${window.OrbitNative.build || window.OrbitNative.version || ""}` : "");  // (history.jsonl: who recorded)
+    const r = await fetch(`/api/dictate?sid=${encodeURIComponent(sid)}&via=${encodeURIComponent(via)}`, { method: "POST", credentials: "same-origin", headers, body: blob, signal: ac.signal })
       .catch(e => { throw new Error(e.name === "AbortError" ? `the server did not answer in 90 s (${Math.round(blob.size / 1024)} KB sent)` : `could not reach the server: ${e.message}`); })
       .finally(() => clearTimeout(late));
     const d = await r.json().catch(() => ({}));

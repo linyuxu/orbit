@@ -99,7 +99,7 @@ locked() {  # (passcodeRequired: locked now)
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --quiet
 xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Release -destination 'generic/platform=iOS' \
-  -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" build -quiet
+  -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$(date +%y%m%d%H%M)" build -quiet
 APP=build/Build/Products/Release-iphoneos/Orbit.app
 if [ "$MODE" = "--ota" ]; then  # (Payload/Orbit.app zipped, and what the manifest says: the server's /ios/manifest.plist)
   P=$(mktemp -d); mkdir "$P/Payload"; cp -R "$APP" "$P/Payload/"
