@@ -591,6 +591,26 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertTrue(wait(lambda: [x for x in self.cards(s["id"]) if x.get("kind") == "note" and "ended by itself" in (x.get("answer") or "")], 10))
         self.assertEqual(self.req("POST", "/api/settings", {"live_hangup_min": 500})[0], 400)  # (1–120, or 0)
 
+    def test_coughs_and_noise_do_not_keep_a_quiet_call_on(self):
+        """The idle clock counts what the user meant to say: a cough, a noise GPT Live tagged, a filler alone (嗯, uh)
+        and the voice's own answer to them do not start it again; words do."""
+        from orbit.services.live.session import Call
+        for t in ("[clear throat]", "[clear throat", "嗯", "嗯嗯", "[mouth noise]嗯。", "OK", "Hmm.", "uh huh"):
+            self.assertFalse(Call.meant(t), t)
+        for t in ("好的", "可以", "yes", "我们继续吧", "[sniff] 切换到 A2"):
+            self.assertTrue(Call.meant(t), t)
+        time.sleep(3.2)  # (past the fake's replay window)
+        s, r = self.start_call("noisy call")
+        c = self.desk.live.call
+        self.fake.emit(t_in("我们先看一下", 300, 900, "m1"))
+        self.assertTrue(wait(lambda: len(self.live_state().get("transcript") or []) == 1))
+        c.cfg = {**c.cfg, "live_hangup_min": 0.03}  # (1.8 s)
+        for k, noise in enumerate(("[clear throat]", "嗯", "[sniff")):  # (every 0.5 s: none counts)
+            time.sleep(0.5)
+            self.fake.emit(t_in(noise, 1000 + k * 500, 1200 + k * 500, f"n{k}"), t_out("嗯？", 1300 + k * 500, 1400 + k * 500, f"v{k}"))
+        st = wait(lambda: (lambda x: x if x.get("phase") == "ended" else None)(self.live_state()), 8)
+        self.assertEqual(st["reason"], "idle")
+
     def test_switches_stay_hot_until_the_appends_pile_up(self):
         """However many switches, the call goes on (a handover is small); only appended instructions past INSTR_MAX make
         the next one a transfer."""

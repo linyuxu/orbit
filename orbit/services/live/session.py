@@ -32,6 +32,8 @@ from orbit.services.live import config
 from orbit.services.live import switch
 from orbit.services.live import ws as wsock
 
+IDLE_FILLERS = {"嗯", "啊", "呃", "哦", "噢", "唔", "哈", "诶", "欸", "额", "um", "uh", "uhm", "hmm", "hm", "mm", "mhm",
+                "ah", "oh", "er", "eh", "huh"}  # (alone, they say nothing: the idle clock goes on)
 ACK_DELAY_MS = 800  # time to cancel the automatic spoken acknowledgement with an empty thinking append (§5)
 GRACE_S = 0.4  # after a delegation, late transcript fragments still join its request
 # GPT Live delegates on its own (no turn-detection setting) and often while the user is still talking: in 258 real
@@ -1220,7 +1222,12 @@ class Call:
             if who == "voice":
                 self.last_voice = time.time()
             else:
-                self.last_user = time.time()
+                self.last_user = now = time.time()
+                # a turn's words so far (pieces 3 s apart or less): said something, the idle clock starts again
+                ut = getattr(self, "uturn", "") if now - getattr(self, "uturn_at", 0) <= 3 else ""
+                self.uturn, self.uturn_at = ut + f["text"], now
+                if self.meant(self.uturn):
+                    self.last_meant = now
         self.log("transcript", who=who, event_id=f["key"], start_ms=f["start"], end_ms=f["end"], text=f["text"])
         self._tell("caption", caption=self._cap(f))
         if who == "voice":
@@ -1843,6 +1850,16 @@ class Call:
             self._out(h["evs"], h["result"], int((time.time() - h["at"]) * 1000))
 
     # ------------------------------------------------------------------ the clock
+    @staticmethod
+    def meant(text: str) -> bool:
+        """Words that say something: not a cough or a noise GPT Live tagged ([clear throat], [sniff …), not a filler
+        alone (嗯, 啊, uh, hmm): two words or characters at least, or one English word of three letters or more. A
+        noise heard as speech, a cough, keeps no call on."""
+        t = re.sub(r"\[[^\[\]]*\]?", " ", text or "").lower()
+        words = re.findall(r"[a-z0-9']+|[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]", t)
+        content = [w for w in words if w not in IDLE_FILLERS]
+        return len(content) >= 2 or any(len(w) >= 3 and w.isascii() for w in content)
+
     def _idle_tick(self) -> None:
         """A call left on (the phone in a pocket, the Mac's tab behind): nothing said either way for live_hangup_min
         minutes, it hangs up (standby still costs $0.02 a minute). Not while a request of the call runs (a result the
@@ -1852,7 +1869,8 @@ class Call:
         if not mins or self.closing or self.ended or self.phase == "connecting":
             return
         now = time.time()
-        quiet_since = max(self.t0, getattr(self, "last_user", 0) or 0, getattr(self, "last_voice", 0) or 0, self.said_at or 0)
+        # (what the user meant to say, and what Orbit had the voice say: a result; not the voice's own answer to a noise)
+        quiet_since = max(self.t0, getattr(self, "last_meant", 0) or 0, self.said_at or 0)
         if now - quiet_since < mins * 60:
             return
         with self.lock:

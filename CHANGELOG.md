@@ -10,7 +10,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   stays; ⌘⇧K is gone.
 - A voice call left quiet hangs up by itself: nothing said either way for 10 minutes (Settings → Voice → Hang up
   after: 3–60 minutes, or never), not while a request it started is still running; its note says why. A call left on
-  by mistake (the phone in a pocket) cost $1.20 an hour in standby until the voice session expired.
+  by mistake (the phone in a pocket) cost $1.20 an hour in standby until the voice session expired. Only what the
+  user meant to say starts the clock again: a cough, a noise GPT Live tagged ([clear throat] …), a filler alone (嗯, uh)
+  and the voice's own answer to them do not; a result the voice was given to say does.
 - The phone's side button (and Siri) calls the session of the last voice call, wherever it was made (the server keeps
   the session it ended with: `GET /api/live` → `last`), while it is open; else the earlier rule (the Assistant …). As
   it connects, the voice first says which session it is (`announce`), the phone having no screen to show it.
