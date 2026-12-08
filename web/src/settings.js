@@ -463,6 +463,10 @@ async function settingsVoice(pane, keys) {
     value: String(st().live_idle_s ?? 30), onChange: v => put("live_idle_s", +v),
     options: [10, 20, 30, 45, 60].map(n => ({ value: String(n), label: `${n} seconds${n === 30 ? " (default)" : ""}` }))
       .concat([{ value: "0", label: "Never (always active)" }]) }));
+  keys.push(dropdown(setRow(pane, "Hang up after", "With nothing said either way for this long, the call ends by itself: one left on by mistake (the phone in a pocket) costs $1.20 an hour in standby. Not while a request it started is still running."), {
+    value: String(st().live_hangup_min ?? 10), onChange: v => put("live_hangup_min", +v),
+    options: [3, 5, 10, 15, 30, 60].map(n => ({ value: String(n), label: `${n} minutes${n === 10 ? " (default)" : ""}` }))
+      .concat([{ value: "0", label: "Never" }]) }));
   keys.push(dropdown(setRow(pane, "End of what you say", "A pause this long ends your request: it goes to the agent then, with everything you said until then. The voice model may hand a task over at a shorter pause; Orbit waits this long. Longer: room to think mid-sentence; shorter: the agent starts sooner."), {
     value: String(st().live_turn_pause ?? 1.5), onChange: v => put("live_turn_pause", +v),
     options: [0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4].map(n => ({ value: String(n), label: `${n} s${n === 1.5 ? " (default)" : ""}` })) }));

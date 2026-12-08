@@ -566,6 +566,31 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertFalse([i for i in self.fake.bodies[n]["session"]["input"] if "which session they are talking to" in i["content"][0]["text"]])
         self.req("POST", "/api/live/stop", {"call": r3["call"]})
 
+    def test_a_call_left_quiet_hangs_up_by_itself(self):
+        """Nothing said either way for live_hangup_min: the call hangs up (reason idle, said in its note); not while a
+        request it started is still running; 0: never."""
+        s0, r0 = self.start_call("never idle")  # (first: the fake replays a call's last 3 s to the next one)
+        c0 = self.desk.live.call
+        c0.cfg = {**c0.cfg, "live_hangup_min": 0}
+        time.sleep(1.0)
+        self.assertNotEqual(self.live_state().get("phase"), "ended")
+        self.req("POST", "/api/live/stop", {"call": r0["call"]})
+        self.assertTrue(wait(lambda: self.live_state().get("phase") == "ended", 12))
+        time.sleep(3.2)  # (past the fake's replay window)
+        s, r = self.start_call("idle call")
+        c = self.desk.live.call
+        self.fake.emit(t_in("are you there", 300, 900, "i1"))  # (something said: a note is made when it ends)
+        self.assertTrue(wait(lambda: len(self.live_state().get("transcript") or []) == 1))
+        c.dels["d-run"] = {"offset": 0, "at": time.time(), "cid": 1, "done": False}  # (a request it started, running)
+        c.cfg = {**c.cfg, "live_hangup_min": 0.01}  # (0.6 s)
+        time.sleep(1.5)
+        self.assertNotEqual(self.live_state().get("phase"), "ended")  # (held by the running request)
+        c.dels["d-run"]["done"] = True
+        st = wait(lambda: (lambda x: x if x.get("phase") == "ended" else None)(self.live_state()), 12)
+        self.assertEqual(st["reason"], "idle")
+        self.assertTrue(wait(lambda: [x for x in self.cards(s["id"]) if x.get("kind") == "note" and "ended by itself" in (x.get("answer") or "")], 10))
+        self.assertEqual(self.req("POST", "/api/settings", {"live_hangup_min": 500})[0], 400)  # (1–120, or 0)
+
     def test_switches_stay_hot_until_the_appends_pile_up(self):
         """However many switches, the call goes on (a handover is small); only appended instructions past INSTR_MAX make
         the next one a transfer."""

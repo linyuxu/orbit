@@ -1198,7 +1198,7 @@ class Call:
                 self.log("context_window", usage_ratio=round(r, 3))
         elif typ == "session.closed":
             with self.lock:
-                self.reason = self.reason if self.reason == "transfer" else str(ev.get("reason") or "closed")
+                self.reason = self.reason if self.reason in ("transfer", "idle") else str(ev.get("reason") or "closed")  # (Orbit's own why kept)
                 self.usage = ev.get("usage") or self.usage
             self.closed_ev.set()
             if not self.closing:  # it ended over there (expired, the page went, a safety filter): finish here
@@ -1843,6 +1843,26 @@ class Call:
             self._out(h["evs"], h["result"], int((time.time() - h["at"]) * 1000))
 
     # ------------------------------------------------------------------ the clock
+    def _idle_tick(self) -> None:
+        """A call left on (the phone in a pocket, the Mac's tab behind): nothing said either way for live_hangup_min
+        minutes, it hangs up (standby still costs $0.02 a minute). Not while a request of the call runs (a result the
+        user waits for: the voice says it, and the clock starts again then); a request older than an hour no longer
+        holds it."""
+        mins = float(self.cfg.get("live_hangup_min", 10) or 0) if self.cfg else 0
+        if not mins or self.closing or self.ended or self.phase == "connecting":
+            return
+        now = time.time()
+        quiet_since = max(self.t0, getattr(self, "last_user", 0) or 0, getattr(self, "last_voice", 0) or 0, self.said_at or 0)
+        if now - quiet_since < mins * 60:
+            return
+        with self.lock:
+            busy = any(d.get("cid") and not d.get("done") and now - d.get("at", now) < 3600 for d in self.dels.values())
+        if busy:
+            return
+        self.reason = "idle"
+        self.log("idle_hangup", minutes=mins, quiet_s=round(now - quiet_since))
+        threading.Thread(target=self.hang_up, daemon=True, name="live idle hang-up").start()
+
     def _tick(self) -> None:
         n = 0
         while not self.stop_ev.wait(0.25):
@@ -1861,6 +1881,7 @@ class Call:
                 self._snapshot()
                 self._switch_tick()
                 self._bye_tick()
+                self._idle_tick()
             except Exception as e:  # noqa: BLE001 - the clock goes on (it also ends an expired call)
                 self.log("tick_error", error=f"{type(e).__name__}: {e}"[:300])
             if n % 100 == 0:  # every 25 s a ping keeps the sideband honest
@@ -2238,6 +2259,7 @@ class Call:
         tail = ("Requests from this call: " + " · ".join(f"#{c}" for c in made)) if made else "No requests from this call."
         why = {"close_requested": "", "expired": " It ended: the voice session's time ran out.",
                "remote_hangup": " It ended: the page's connection closed.", "connection_lost": " It ended: the connection was lost.",
+               "idle": " It ended by itself: nothing was said for a while (Settings → Voice → Hang up after).",
                "content": " It ended: a safety filter stopped it."}.get(self.reason, f" It ended ({self.reason})." if self.reason else "")
         if switched_to:
             why = f' The call went on with the session "{switched_to}".'
