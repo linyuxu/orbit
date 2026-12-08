@@ -38,15 +38,20 @@ function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
     el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; el._open = true; }).catch(() => { el.muted = false; });
   } catch {}
 }
-function dictSound(kind, soft = false) {
-  if (!dictSoundOn()) return;
+function dictSound(kind, soft = false) {  // → a promise: the sound over (at most 600 ms), or none
+  if (!dictSoundOn()) return Promise.resolve();
   try {
     if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
     const el = DSND.el;
     el.src = chimeUrl(kind, "dict", DICT_SOUND, soft ? 0.35 : null); el.muted = false; el.currentTime = 0;
     el.play().catch(() => setTimeout(() => el.play().catch(() => {}), 150));  // (the tap's unlock may come just after)
-  } catch {}
-}  // (Settings is taking a key: no dictation by it)
+    return new Promise(ok => { const t = setTimeout(ok, 600); el.addEventListener("ended", () => { clearTimeout(t); ok(); }, { once: true }); });
+  } catch { return Promise.resolve(); }
+}
+/* iOS (the phone's app, Safari): a sound played while the microphone records takes the audio session from it, and
+   the recording stops after about a second, silent (2026-12-08: 1.1 s of a 5 s dictation, at −85 dB). There the
+   start sound plays before recording, the end sound after it. */
+const DICT_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);  // (Settings is taking a key: no dictation by it)
 const DICT = { rec: null, stream: null, chunks: [], view: null, btn: null, t0: 0, held: false, cancel: false, busy: false, tick: 0 };
 const HOLD_MS = 350;
 const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page: Esc; the phone's: a tap on the pill)  // down longer than this: held (let go: done); shorter: a tap (listens until the next)
@@ -122,6 +127,9 @@ async function dictStart(btn, held) {
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
   if (dictFocus()) view.focus();  // (the phone, a tablet: no keyboard comes up)
   else if (DICT_DESK && document.activeElement && view.dom.contains(document.activeElement)) document.activeElement.blur();
+  DICT.busy = true;  // (while the start sound plays first: no second start)
+  if (DICT_IOS) await dictSound("start");
+  DICT.busy = false;
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (e) { dictFail("no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
@@ -137,8 +145,10 @@ async function dictStart(btn, held) {
     stream.getTracks().forEach(t => t.stop()); DICT.view = null;
     dictFail("cannot record (" + (e.name || e.message) + ")"); return;
   }
-  DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now();
-  dictSound("start");
+  DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now(); DICT.ev = [];
+  const tr0 = stream.getAudioTracks()[0];  // (what happens to the microphone while it records: said if it comes back empty)
+  if (tr0) for (const k of ["mute", "unmute", "ended"]) tr0.addEventListener(k, () => DICT.ev.push(`${k} ${((Date.now() - DICT.t0) / 1000).toFixed(1)}s`));
+  if (!DICT_IOS) dictSound("start");
   dictState("rec");
   const show = () => {
     const s = Math.round((Date.now() - DICT.t0) / 1000);
@@ -149,16 +159,17 @@ async function dictStart(btn, held) {
 function dictStop(cancel = false) {
   const rec = DICT.rec; if (!rec) return;
   DICT.cancel = cancel;
-  dictSound("end", cancel);
+  if (!DICT_IOS) dictSound("end", cancel);
   clearInterval(DICT.tick);
   try { rec.stop(); } catch { dictDone(rec); }
+  if (DICT_IOS) setTimeout(() => dictSound("end", cancel), 120);  // (after the recording)
 }
 async function dictDone(rec) {
   if (DICT.rec !== rec) return;
   DICT.rec = null;
   const tr = DICT.stream && DICT.stream.getAudioTracks()[0];
   const dur = ((Date.now() - DICT.t0) / 1000).toFixed(1);
-  const track = tr ? `track ${tr.readyState}${tr.muted ? ", muted" : ""}${tr.enabled ? "" : ", disabled"}` : "no track";
+  const track = (tr ? `track ${tr.readyState}${tr.muted ? ", muted" : ""}${tr.enabled ? "" : ", disabled"}` : "no track") + ((DICT.ev || []).length ? `; ${DICT.ev.join(", ")}` : "");
   if (DICT.stream) DICT.stream.getTracks().forEach(t => t.stop());
   DICT.stream = null;
   const blob = new Blob(DICT.chunks, { type: rec.mimeType || "audio/webm" }), view = DICT.view;
