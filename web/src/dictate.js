@@ -157,6 +157,7 @@ async function dictDone(rec) {
   if (DICT.rec !== rec) return;
   DICT.rec = null;
   const tr = DICT.stream && DICT.stream.getAudioTracks()[0];
+  const dur = ((Date.now() - DICT.t0) / 1000).toFixed(1);
   const track = tr ? `track ${tr.readyState}${tr.muted ? ", muted" : ""}${tr.enabled ? "" : ", disabled"}` : "no track";
   if (DICT.stream) DICT.stream.getTracks().forEach(t => t.stop());
   DICT.stream = null;
@@ -181,7 +182,7 @@ async function dictDone(rec) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
     await fill();
-    if (!d.text && !d.raw) { toast("Dictation: no words heard"); return; }
+    if (!d.text && !d.raw) { dictFail(`no words heard (${dur} s recorded, ${Math.round(blob.size / 1024)} KB, ${blob.type || "no type"}, ${track})`); return; }
     if (view && view.dom.isConnected) {
       if (dictMode()) view.dispatch({ selection: { anchor: view.state.doc.length } });  // (voice input: after what is there)
       CM.dictated(view, d.raw || d.text, d.text || d.raw);

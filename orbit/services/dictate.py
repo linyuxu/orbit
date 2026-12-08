@@ -143,7 +143,18 @@ def dictate(state, audio: bytes, ctype: str, level: str, words: list[str]) -> di
     except ValueError as e:  # (the transcript, as it is)
         out["polish_error"] = str(e)[:300]
     out["ms"] = {"transcribe": round((t1 - t0) * 1000), "polish": round((time.time() - t1) * 1000)}
+    if not raw.strip():  # (heard nothing: the recording kept, the last 5, to see why: silence, cut short …)
+        try:
+            d = _dir(state) / "empty"
+            d.mkdir(exist_ok=True)
+            ext = "mp4" if "mp4" in ctype or "m4a" in ctype else "webm"
+            (d / f"{int(time.time())}.{ext}").write_bytes(audio)
+            for old in sorted(d.iterdir())[:-5]:
+                old.unlink()
+        except OSError:
+            pass
     record(state, {"raw": raw, "text": out["text"], "level": level, "keywords": len(words), "ms": out["ms"],
+                   "bytes": len(audio), "type": ctype.split(";")[0],
                    **({"polish_error": out["polish_error"]} if "polish_error" in out else {})})
     return out
 
