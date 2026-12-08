@@ -43,6 +43,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var muted = false
     private var ending = false
     private var audioUp = false      // the audio session, by hand (no CallKit)
+    /// A call has the audio (its peer connection, its session, its CallKit call): dictation waits (NativeDictate).
+    var busy: Bool { pc != nil || audioUp || uuid != nil }
     private let useCallKit = UserDefaults.standard.bool(forKey: "orbit.callkit")
     private var activity: Activity<CallAttributes>?
     private var phase = "Connecting…"

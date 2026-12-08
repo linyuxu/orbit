@@ -3375,6 +3375,44 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_dictation_in_the_ios_app(self):
+        """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
+        recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to
+        /api/dictate as audio/mp4 and the text into the input. The page plays no sound and opens no microphone."""
+        sid = self.new_session("ios-dictation")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            ctx.add_init_script("""window.OrbitNative = { call: true, dictate: true, version: 2, app: 'ios' }; window.__msgs = [];
+              window.webkit = { messageHandlers: { orbit: { postMessage(m) { __msgs.push(m);
+                const more = m.op === 'dictStop' && !m.cancel ? { audio: btoa('fake aac from the app') } : {};
+                if (m.id) setTimeout(() => window.__orbitNative({ t: 'reply', id: m.id, ok: true, ...more }), 50); } } } };
+              Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: async () => { window.__gum = 1; throw new Error('no'); } });
+              window.__played = 0; HTMLMediaElement.prototype.play = function () { window.__played++; return Promise.resolve(); };""")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate("LS.set('dictMode', false); 0")
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_selector("#dictbtn:not([hidden])", timeout=8000)
+                sent = []
+                page.route("**/api/dictate*", lambda route, req: (sent.append({"type": req.headers.get("content-type", ""), "body": req.post_data_buffer or b""}), route.fulfill(
+                    status=200, content_type="application/json", body=json.dumps({"raw": "明天 ten am 开会", "text": "明天 10 点开会。", "level": "light"}))))
+                page.evaluate("window.__played = 0; 0")
+                page.tap("#dictbtn")
+                page.wait_for_selector("#dvtalk.rec", timeout=5000)
+                page.wait_for_timeout(500)
+                page.tap("#dvtalk")
+                page.wait_for_function("() => ta.value === '明天 10 点开会。'", timeout=8000)
+                ops = page.evaluate("__msgs.map(m => m.op)")
+                self.assertEqual([o for o in ops if o.startswith("dict")], ["dictStart", "dictStop"], name)
+                self.assertTrue(page.evaluate("__msgs.find(m => m.op === 'dictStart').sound"), name)
+                self.assertEqual(len(sent), 1, name)
+                self.assertTrue(sent[0]["type"].startswith("audio/mp4"), sent[0]["type"])
+                self.assertEqual(page.evaluate("[window.__gum || 0, window.__played]"), [0, 0], name)  # (no page microphone, no page sound)
+            finally:
+                ctx.close()
+
     def restart_same_port(self):
         """The test server stopped and started again on its port (the page stays): its desk anew, from the state."""
         import threading

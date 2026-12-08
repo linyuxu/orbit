@@ -28,7 +28,7 @@ let KEY_RECORDING = false;
 const DICT_SOUND = { notes: [880.0, 1318.5], gap: 0.055, peak: 0.3, attack: 0.002, decay: 0.16, lp: 7000,
                      partials: [[1, 1, 1], [2, 0.22, 0.6], [3, 0.06, 0.4]] };
 const DSND = { el: null };
-const dictSoundOn = () => typeof chimeUrl === "function" && !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false);
+const dictSoundOn = () => typeof chimeUrl === "function" && !DICT_IOS && !dictNative() && !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false);
 function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
   if (!dictSoundOn()) return;
   try {
@@ -38,20 +38,20 @@ function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
     el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; el._open = true; }).catch(() => { el.muted = false; });
   } catch {}
 }
-function dictSound(kind, soft = false) {  // → a promise: the sound over (at most 600 ms), or none
-  if (!dictSoundOn()) return Promise.resolve();
+function dictSound(kind, soft = false) {
+  if (!dictSoundOn()) return;
   try {
     if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
     const el = DSND.el;
     el.src = chimeUrl(kind, "dict", DICT_SOUND, soft ? 0.35 : null); el.muted = false; el.currentTime = 0;
     el.play().catch(() => setTimeout(() => el.play().catch(() => {}), 150));  // (the tap's unlock may come just after)
-    return new Promise(ok => { const t = setTimeout(ok, 600); el.addEventListener("ended", () => { clearTimeout(t); ok(); }, { once: true }); });
-  } catch { return Promise.resolve(); }
+  } catch {}
 }
-/* iOS (the phone's app, Safari): a sound played while the microphone records takes the audio session from it, and
-   the recording stops after about a second, silent (2026-12-08: 1.1 s of a 5 s dictation, at −85 dB). There the
-   start sound plays before recording, the end sound after it. */
-const DICT_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);  // (Settings is taking a key: no dictation by it)
+/* iOS (the phone's app, Safari): a page's sound stops the page's recording: played with it, the recording ends after
+   about a second (2026-12-08: 1.1 s of a 5 s dictation, silent); played just before it, after half a second. So no
+   sounds there; the iOS app (OrbitNative.dictate) records itself, its sounds in its own audio session, as its calls. */
+const DICT_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const dictNative = () => !!(window.OrbitNative && window.OrbitNative.dictate && typeof nativeCall === "function" && nativeCall());  // (Settings is taking a key: no dictation by it)
 const DICT = { rec: null, stream: null, chunks: [], view: null, btn: null, t0: 0, held: false, cancel: false, busy: false, tick: 0 };
 const HOLD_MS = 350;
 const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page: Esc; the phone's: a tap on the pill)  // down longer than this: held (let go: done); shorter: a tap (listens until the next)
@@ -59,7 +59,7 @@ const DICT_DESK = !!document.getElementById("quotebtn");  // (the desktop's page
    the full page, body.touch), so there, as on the phone, nothing is focused and an open keyboard goes. */
 const dictFocus = () => DICT_DESK && !document.body.classList.contains("touch");
 
-const dictOk = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && typeof CM !== "undefined");
+const dictOk = () => (typeof dictNative === "function" && dictNative() && typeof CM !== "undefined") || !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && typeof CM !== "undefined");
 /* The editor to dictate into: the one of that 🎤's field, else the one focused, else the main input. */
 function dictView(btn) {
   const host = btn && btn.closest(".aform, .composer, .cfield");
@@ -127,9 +127,7 @@ async function dictStart(btn, held) {
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
   if (dictFocus()) view.focus();  // (the phone, a tablet: no keyboard comes up)
   else if (DICT_DESK && document.activeElement && view.dom.contains(document.activeElement)) document.activeElement.blur();
-  DICT.busy = true;  // (while the start sound plays first: no second start)
-  if (DICT_IOS) await dictSound("start");
-  DICT.busy = false;
+  if (dictNative()) return dictStartNative();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (e) { dictFail("no microphone (" + (e.name || e.message) + ")"); DICT.view = null; return; }
@@ -148,7 +146,25 @@ async function dictStart(btn, held) {
   DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now(); DICT.ev = [];
   const tr0 = stream.getAudioTracks()[0];  // (what happens to the microphone while it records: said if it comes back empty)
   if (tr0) for (const k of ["mute", "unmute", "ended"]) tr0.addEventListener(k, () => DICT.ev.push(`${k} ${((Date.now() - DICT.t0) / 1000).toFixed(1)}s`));
-  if (!DICT_IOS) dictSound("start");
+  dictSound("start");
+  dictRecording();
+}
+/* The iOS app records (NativeDictate.swift: AAC, its sounds): stop gives the recording, as a MediaRecorder's chunks. */
+async function dictStartNative() {
+  DICT.busy = true;
+  try { await nativeReq("dictStart", { sound: !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false) }); }
+  catch (e) { DICT.busy = false; DICT.view = null; dictFail("the app could not record (" + e.message + ")"); return; }
+  DICT.busy = false;
+  const rec = { native: true, mimeType: "audio/mp4", stop() {
+    nativeReq("dictStop", { cancel: !!DICT.cancel })
+      .then(r => { DICT.chunks = r.audio ? [new Blob([Uint8Array.from(atob(r.audio), c => c.charCodeAt(0))], { type: "audio/mp4" })] : []; })
+      .catch(e => { DICT.chunks = []; if (!DICT.cancel) dictFail("the app's recording: " + e.message); })
+      .finally(() => dictDone(rec));
+  } };
+  DICT.chunks = []; DICT.rec = rec; DICT.stream = null; DICT.t0 = Date.now(); DICT.ev = [];
+  dictRecording();
+}
+function dictRecording() {
   dictState("rec");
   const show = () => {
     const s = Math.round((Date.now() - DICT.t0) / 1000);
@@ -159,10 +175,9 @@ async function dictStart(btn, held) {
 function dictStop(cancel = false) {
   const rec = DICT.rec; if (!rec) return;
   DICT.cancel = cancel;
-  if (!DICT_IOS) dictSound("end", cancel);
+  dictSound("end", cancel);
   clearInterval(DICT.tick);
   try { rec.stop(); } catch { dictDone(rec); }
-  if (DICT_IOS) setTimeout(() => dictSound("end", cancel), 120);  // (after the recording)
 }
 async function dictDone(rec) {
   if (DICT.rec !== rec) return;

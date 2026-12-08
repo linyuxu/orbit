@@ -16,7 +16,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()
         let ucc = WKUserContentController()
-        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, version: 1, app: 'ios'};",
+        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, version: 2, app: 'ios'};",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(self, name: "orbit")
         cfg.userContentController = ucc
@@ -92,6 +92,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         case "ready": call.pageReady = true; call.offerAdopt()
         case "close": call.closePeer()
         case "end": call.end()
+        case "dictStart":  // (dictate.js: the app records, its sounds with it)
+            do { try NativeDictate.shared.start(sound: m["sound"] as? Bool ?? true); reply(id) } catch { reply(id, error: error) }
+        case "dictStop":
+            let d = NativeDictate.shared.stop(cancel: m["cancel"] as? Bool ?? false)
+            reply(id, d.map { ["audio": $0.base64EncodedString()] } ?? [:])
         default: break
         }
     }
