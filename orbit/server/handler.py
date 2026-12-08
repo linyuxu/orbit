@@ -259,6 +259,33 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json({"error": str(e)}, 502 if str(e).startswith("OpenAI") else 400)
 
+    def _place(self, q: dict) -> None:
+        """POST /api/files/place?path=&force=: the body (a tar of one file or folder) placed at that path, as cp does
+        (transfer.place: a file already there refused unless force=1; modes kept)."""
+        import tempfile
+        from orbit.workspace import transfer
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > transfer.MAX_PACK:
+            return self._json({"error": "a tar body, 20 GB at most"}, 400)
+        tmp = tempfile.SpooledTemporaryFile(max_size=transfer.SPOOL)
+        left = n
+        while left > 0:
+            got = self.rfile.read(min(left, 1024 * 1024))
+            if not got:
+                break
+            tmp.write(got)
+            left -= len(got)
+        tmp.seek(0)
+        try:
+            r = transfer.place(tmp, q.get("path", [""])[0], force=q.get("force", ["0"])[0] == "1")
+        except FileExistsError as e:
+            return self._json({"error": str(e)}, 409)
+        except (ValueError, OSError, tarfile.TarError) as e:
+            return self._json({"error": str(e)}, 400)
+        finally:
+            tmp.close()
+        self._json(r)
+
     def _unpack(self, q: dict, one: bool = False) -> None:
         """POST /api/files/unpack?dir=&name=&copy=: the body (a tar of one file or folder) into that folder; one (put):
         the body is the file itself (dir may be another machine's)."""
@@ -918,6 +945,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return
         if p == "/api/files/unpack":  # a tar (another server's file or folder) into a folder here: a raw body, not JSON
             return self._unpack(parse_qs(u.query))
+        if p == "/api/files/place":  # orbit-agent cp: a tar (another server's file or folder) at a path here, as cp does
+            return self._place(parse_qs(u.query))
         if p == "/api/files/put":  # one file dropped from Finder on the page, into a folder here or another machine's
             return self._unpack(parse_qs(u.query), one=True)
         if p == "/api/dictate":  # the input's 🎤: the recording is the body (services/dictate.py)
@@ -929,6 +958,19 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if m:
             return self._remote_shell(m.group(1), m.group(2), b)
         try:
+            if p == "/api/files/copy":  # orbit-agent cp SRC DST [--force]: across machines, through their servers
+                if self.from_remote:
+                    return self._json({"error": "only on the server's own machine"}, 403)
+                from orbit.workspace import transfer
+                try:
+                    return self._json(transfer.copy_to(self.desk.state_dir, str(b.get("src") or ""), str(b.get("dst") or ""),
+                                                       force=b.get("force") is True))
+                except FileExistsError as e:
+                    return self._json({"error": str(e)}, 409)
+                except FileNotFoundError as e:
+                    return self._json({"error": f"no such file or folder: {e}"}, 404)
+                except (ValueError, OSError, tarfile.TarError) as e:
+                    return self._json({"error": str(e)}, 400)
             if p == "/api/harness-server/restart":  # Restart Harness Server: every agent process ends, a new one starts
                 if self.from_remote:
                     return self._json({"error": "only on the server's own machine"}, 403)

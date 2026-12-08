@@ -152,6 +152,50 @@ class RemoteTest(test_skeleton.SkeletonTest):
         mode = (self.rdesk.state_dir / "token").stat().st_mode & 0o777
         self.assertEqual(mode, 0o600)
 
+    def test_cp_copies_files_and_folders_across_machines(self):
+        """orbit-agent cp NAME:PATH PATH (and back): a folder's contents into a folder, modes kept (a key's 0600), a file
+        already there refused (nothing written) unless --force, a file into a folder ending with /; the contents never
+        printed; an unknown machine named."""
+        from orbit.machines.federation import wait_for
+        url = f"http://127.0.0.1:{self.rport}/?token={self.token}"
+        self.assertEqual(self.req("POST", "/api/remotes", {"name": "cpbox", "url": url})[0], 200)
+        self.assertTrue(wait_for(lambda: any(m["name"] == "cpbox" and m["ok"] for m in self.req("GET", "/api/sessions")[1]["machines"])))
+        there = Path(self.rwork) / "cfg"
+        (there / "sub").mkdir(parents=True)
+        (there / "auth.json").write_text('{"key": "sk-SECRET-123"}'); os.chmod(there / "auth.json", 0o600)
+        (there / "sub" / "a.txt").write_text("a")
+        here = Path(self.work) / "cp-here" / "cfg"
+        r = self.agent("cp", f"cpbox:{there}/", f"{here}/")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("SECRET", r.stdout + r.stderr)  # (the contents never printed)
+        self.assertIn("copied 2 files", r.stdout)
+        self.assertEqual((here / "auth.json").read_text(), '{"key": "sk-SECRET-123"}')
+        self.assertEqual((here / "auth.json").stat().st_mode & 0o777, 0o600)
+        self.assertEqual((here / "sub" / "a.txt").read_text(), "a")
+        # already there: refused, nothing written; --force overwrites
+        (there / "auth.json").write_text('{"key": "sk-NEW"}')
+        r = self.agent("cp", f"cpbox:{there}/", f"{here}/")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--force", r.stderr)
+        self.assertIn("SECRET", (here / "auth.json").read_text())
+        r = self.agent("cp", f"cpbox:{there}/", f"{here}/", "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("2 overwritten", r.stdout)
+        self.assertIn("sk-NEW", (here / "auth.json").read_text())
+        # a file into a folder (ending with /); and back to the other machine
+        r = self.agent("cp", f"cpbox:{there}/auth.json", f"{Path(self.work) / 'cp-one'}/")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((Path(self.work) / "cp-one" / "auth.json").stat().st_mode & 0o777, 0o600)
+        mine = Path(self.work) / "mine"; mine.mkdir(); (mine / "notes.md").write_text("n")
+        r = self.agent("cp", str(mine), f"cpbox:{Path(self.rwork) / 'from-here'}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((Path(self.rwork) / "from-here" / "notes.md").read_text(), "n")
+        r = self.agent("cp", "nobox:/tmp/x", str(Path(self.work) / "y"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no machine called 'nobox'", r.stderr)
+        self.assertIn("cpbox", r.stderr)
+        self.req("POST", "/api/remotes/cpbox/delete")  # (the other tests list every remote)
+
     def test_federation_other_machine_sessions_are_ours(self):
         """The local server lists the remote's sessions as box~ID and its groups as box~GID (as they are there, kept in
         step both ways), relays their events, and does what its clients ask of them over there."""

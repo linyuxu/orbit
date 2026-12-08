@@ -52,6 +52,12 @@
     orbit-agent schedule journal ID|NAME      the job's journal (every run reads it first and appends to it)
     orbit-agent schedule rm|run|pause|resume ID|NAME
     orbit-agent calendar [--days N] [--json] the user's meetings from today (when Calendar is on in Orbit's Settings)
+    orbit-agent cp SRC DST [--force]         copy a file or folder between machines on this Orbit (and here): NAME:PATH
+                                      is that machine's (`orbit-agent sessions` names them; ~ is its home), a bare
+                                      path this one's. A folder's contents go into folder DST (made or merged); a file
+                                      to DST, or into it when DST ends with / or is a folder. Modes kept (0600 stays);
+                                      a file already there is refused unless --force. Through Orbit's own channel (no
+                                      SSH); only names and sizes are printed, never the contents
     orbit-agent stats [--since DATE|7d] [--until DATE] [--session S] [--group G] [--machine all|here|NAME] [--json]
                                       every request in a time (read-only, for a retrospective): session, harness,
                                       asked / started / finished (epoch s), state, source (you voice agents schedule
@@ -833,6 +839,39 @@ def cmd_wake(a: argparse.Namespace) -> None:
 
 
 # ------------------------------------------------------------------ calendar
+def cmd_cp(a: argparse.Namespace) -> None:
+    """Copy across machines: each side NAME:PATH (another machine's, as its server knows it) or a path here; the bytes
+    go server to server (POST /api/files/copy), and nothing of them is printed (a key file stays out of transcripts)."""
+    import re as _re
+    import socket
+    names = {r["name"] for r in call("GET", "/api/remotes").get("remotes", []) if r.get("name")}
+    me_names = {"local", "here", socket.gethostname().split(".")[0].lower()}
+
+    def side(x: str) -> str:
+        m = _re.fullmatch(r"([A-Za-z0-9_-]+):(.*)", x)
+        if m and m.group(1) in names:
+            p = m.group(2) or "~"
+            return "/@" + m.group(1) + (p if p.startswith("/") else "/" + p)
+        if m and m.group(1).lower() in me_names:
+            x = m.group(2) or "~"
+        elif m and not os.path.exists(x):
+            sys.exit(f"orbit-agent: no machine called {m.group(1)!r} on this Orbit (known: {', '.join(sorted(names)) or 'none'};"
+                     " `orbit-agent sessions` lists them)")
+        full = os.path.abspath(os.path.expanduser(x))
+        return full + ("/" if x.endswith("/") and full != "/" else "")
+
+    src, dst = side(a.src), side(a.dst)
+    t0 = time.time()
+    r = call("POST", "/api/files/copy", {"src": src, "dst": dst, "force": bool(a.force)}, timeout=900)
+    size = r.get("bytes", 0)
+    human = f"{size} B" if size < 1024 else f"{size / 1024:.1f} KB" if size < 1024 ** 2 else f"{size / 1024 ** 2:.1f} MB"
+    where = r.get("path", "")
+    if where.startswith("/@"):
+        where = where[2:].replace("/", ":/", 1)
+    print(f"copied {r.get('files', 0)} file{'s' if r.get('files') != 1 else ''} ({human}"
+          f"{', ' + str(r['overwrote']) + ' overwritten' if r.get('overwrote') else ''}) → {where} in {time.time() - t0:.1f}s")
+
+
 def cmd_calendar(a: argparse.Namespace) -> None:
     t = time.localtime()
     start = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
@@ -1033,6 +1072,12 @@ def main(argv: list[str] | None = None) -> None:
                     "(out of the Groups; still in the history and stats)")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(func=cmd_schedule)
+
+    cp = sub.add_parser("cp", help="copy a file or folder between machines on this Orbit: NAME:PATH or a path here; modes kept; --force overwrites")
+    cp.add_argument("src", help="NAME:PATH (another machine's; ~ is its home) or a path here")
+    cp.add_argument("dst", help="NAME:PATH or a path here (a folder's contents go into it; a file into it when it ends with /)")
+    cp.add_argument("--force", action="store_true", help="overwrite files already there (refused by default, nothing written)")
+    cp.set_defaults(func=cmd_cp)
 
     ca = sub.add_parser("calendar", help="the user's meetings (read-only)")
     ca.add_argument("--days", type=int, default=1, help="how many days from today (default 1)")

@@ -8,6 +8,10 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- **`orbit-agent cp SRC DST [--force]`**: a file or folder between machines on one Orbit (`macbook:~/.config/opencode/
+  ~/.config/opencode/`, and back), through the servers (`/api/files/pack` there, `/api/files/place` where it goes; no
+  SSH). A folder's contents go into folder DST (made or merged), a file into DST when it ends with `/`; modes kept (a
+  key's 0600); a file already there refused, nothing written, unless `--force`; only names and sizes printed.
 - A voice call left quiet hangs up by itself: nothing said either way for 10 minutes (Settings → Voice → Hang up
   after: 3–60 minutes, or never), not while a request it started is still running; its note says why. A call left on
   by mistake (the phone in a pocket) cost $1.20 an hour in standby until the voice session expired. Only what the

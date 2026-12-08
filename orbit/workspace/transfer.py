@@ -106,6 +106,80 @@ def unpack(data: IO[bytes], dir: str, name: str = "", copy: bool = True) -> dict
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ------------------------------------------------------------------ cp (orbit-agent cp): copy across machines
+def _here(path: str) -> str:
+    """A path as its machine takes it: /@NAME/~/x (the other machine's home) arrives as /~/x, meant as ~/x."""
+    return path[1:] if path.startswith("/~") else path
+
+
+def place(data: IO[bytes], dst: str, force: bool = False) -> dict:
+    """A pack (one file or folder, as pack() makes it) at dst, as cp does: a folder's contents go into folder dst
+    (made, or merged into the one there); a file goes to dst, or into it when dst ends with / or is a folder. A file
+    already there is refused (all of them listed, nothing written) unless force. Modes kept (a key's 0600)."""
+    want_dir = dst.endswith("/")
+    target = files._abs(_here(dst).rstrip("/") or "/")
+    parent = target if target.is_dir() else target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=".orbit-cp-", dir=parent))
+    try:
+        with tarfile.open(fileobj=data, mode="r:*") as tar:
+            tar.extractall(tmp, filter="data")
+        top = [p for p in tmp.iterdir()]
+        if len(top) != 1:
+            raise ValueError("the pack holds no single file or folder")
+        src = top[0]
+        if src.is_dir() and not src.is_symlink():
+            if target.exists() and not target.is_dir():
+                raise ValueError(f"{target} is a file: a folder cannot go there")
+            pairs = [(f, target / f.relative_to(src)) for f in sorted(src.rglob("*")) if not f.is_dir() or f.is_symlink()]
+        else:
+            dest = target / src.name if (want_dir or target.is_dir()) else target
+            pairs = [(src, dest)]
+        taken = [str(d) for _, d in pairs if d.exists() or d.is_symlink()]
+        if taken and not force:
+            more = f" (and {len(taken) - 10} more)" if len(taken) > 10 else ""
+            raise FileExistsError(f"already there (--force to overwrite): {', '.join(taken[:10])}{more}")
+        if src.is_dir() and not src.is_symlink():
+            for d in sorted(x for x in src.rglob("*") if x.is_dir() and not x.is_symlink()):
+                t = target / d.relative_to(src)
+                if not t.exists():
+                    t.mkdir(parents=True)
+                    os.chmod(t, d.stat().st_mode & 0o7777)
+            if not target.exists():
+                target.mkdir(parents=True)
+            os.chmod(target, src.stat().st_mode & 0o7777)
+        size = 0
+        for f, d in pairs:
+            d.parent.mkdir(parents=True, exist_ok=True)
+            if d.is_dir() and not d.is_symlink():
+                raise ValueError(f"{d} is a folder: a file cannot replace it")
+            size += f.lstat().st_size
+            os.replace(f, d)  # (atomic, its mode kept)
+        return {"path": str(target if src.is_dir() else pairs[0][1]), "files": len(pairs), "bytes": size,
+                "overwrote": len(taken), "folder": src.is_dir()}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def copy_to(state: Path, src: str, dst: str, force: bool = False) -> dict:
+    """orbit-agent cp: src (a file or folder, here or /@NAME/… another machine's) to dst (the same), as place() does;
+    the bytes go through the machines' servers (their tokens), never into a conversation."""
+    ms, md = federation.machine_of(src), federation.machine_of(dst)
+    if ms:
+        data = tempfile.SpooledTemporaryFile(max_size=SPOOL)
+        _call(state, ms[0], "GET", "/api/files/pack", {"path": _here(ms[1].rstrip("/") or "/")}, out=data)
+        data.seek(0)
+    else:
+        data = pack(_here(src).rstrip("/") or "/")
+    try:
+        if md:
+            r = _call(state, md[0], "POST", "/api/files/place", {"path": md[1], "force": "1" if force else "0"}, body=data)
+            return {**r, "path": federation.ours(md[0], r.get("path", ""))}
+        return place(data, dst, force)
+    finally:
+        data.close()
+
+
 # ------------------------------------------------------------------ another machine
 def _info(state: Path, name: str) -> dict:
     info = remote.load(state).get(name)
