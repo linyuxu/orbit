@@ -8,7 +8,8 @@
 #   ./install.sh --watch     --refresh for that watch: prints nothing when all is well, one event line when it failed
 #   ./install.sh --ota       build and pack it into dist/Orbit.ipa for an install from a link, the phone anywhere on
 #                            the tailnet: Safari on it opens https://<this Mac>.ts.net:8443/ios/install?token=… (its
-#                            profile names the phone; it is signed for 7 days from the build, as an install by cable)
+#                            profile names the phone; it is signed for 7 days from the build, as an install by cable).
+#                            Signed by a free Apple ID, iOS refused it (2026-12-08: the icon greyed, then went back)
 #
 # Once: Xcode → Settings → Accounts: add your Apple ID (free is enough); open ios/Orbit.xcodeproj once, target Orbit →
 # Signing & Capabilities → Team: your Personal Team. Connect the iPhone by cable, trust this Mac, turn on Settings →
