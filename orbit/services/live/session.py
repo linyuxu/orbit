@@ -238,6 +238,47 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def candidates(sdp: str) -> dict:
+    """An SDP's ICE candidates counted by kind ("host udp v4": 2 …; no addresses): which paths a call could take."""
+    out: dict = {}
+    for line in sdp.splitlines():
+        f = line.split()
+        if not line.startswith("a=candidate:") or len(f) < 8:
+            continue
+        k = f"{f[7]} {f[2].lower()} {'v6' if ':' in f[4] else 'v4'}"
+        out[k] = out.get(k, 0) + 1
+    out["end-of-candidates"] = "a=end-of-candidates" in sdp
+    return out
+
+
+NAT64 = 0x0064FF9B << 96  # 64:ff9b::/96, the well-known prefix (T-Mobile US's)
+
+
+def nat64(offer: str, answer: str) -> str:
+    """A phone on an IPv6-only network (T-Mobile's cellular: NAT64 to the IPv4 internet) offers IPv6 candidates only,
+    and OpenAI answers with IPv4 ones: the app's WebRTC (libwebrtc, no NAT64 synthesis for a literal address) never
+    reaches them, and the call stays "connecting". Then each IPv4 candidate gets a copy at its 64:ff9b:: address,
+    a little lower in priority; any other offer: the answer as it is."""
+    import ipaddress
+    c = candidates(offer)
+    if not any(k.endswith(" v6") for k in c) or any(k.endswith(" v4") for k in c):
+        return answer
+    out = []
+    for line in answer.split("\r\n" if "\r\n" in answer else "\n"):
+        out.append(line)
+        f = line.split(" ")
+        if line.startswith("a=candidate:") and len(f) >= 8 and ":" not in f[4]:
+            try:
+                v6 = ipaddress.IPv6Address(NAT64 | int(ipaddress.IPv4Address(f[4]))).compressed
+            except ValueError:
+                continue
+            f[0] = f[0] + "64"
+            f[3] = str(max(1, int(f[3]) - 1000)) if f[3].isdigit() else f[3]
+            f[4] = v6
+            out.append(" ".join(f))
+    return ("\r\n" if "\r\n" in answer else "\n").join(out)
+
+
 def est_tokens(text: str) -> int:
     """A rough token count: a CJK character is about one, other text about four characters to one."""
     n = len(CJK.findall(text))
@@ -875,7 +916,8 @@ class Call:
         self._carry_in(body["session"])
         self._announce_in(body["session"])
         self.log("create", sid=self.sid, model=self.model, input=len(body["session"]["input"]),
-                 instructions_tokens=est_tokens(body["session"]["instructions"]), offer_bytes=len(sdp))
+                 instructions_tokens=est_tokens(body["session"]["instructions"]), offer_bytes=len(sdp),
+                 offer_candidates=candidates(sdp))
         data = json.dumps(body).encode()
         for i, k in enumerate(ks):  # the keys in order: one refused (bad, no quota, rate-limited), the next
             req = urllib.request.Request(f"{http_base()}/v1/live/sessions", data=data, method="POST",
@@ -911,8 +953,10 @@ class Call:
         if not self.live_id or not answer:
             self.log("create_failed", status=status, error="no session id or SDP answer")
             self._fail("OpenAI's answer had no session id or SDP answer")
+        given = answer
+        answer = nat64(sdp, answer)
         self.log("created", status=status, ms_create=int((time.time() - t) * 1000), answer_bytes=len(answer),
-                 key=self.key_label)
+                 answer_candidates=candidates(given), key=self.key_label, **({"nat64": True} if answer != given else {}))
         self.q = self.desk.subscribe()
         for fn in (self._sideband, self._follow_cards, self._tick):
             threading.Thread(target=fn, daemon=True, name=f"live-{fn.__name__}").start()

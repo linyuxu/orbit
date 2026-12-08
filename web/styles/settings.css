@@ -117,3 +117,15 @@
 .set-row.machine .mtoggle { display:inline-flex; align-items:center; margin-right:6px; }
 .set-row.machine.moff .set-label { color:var(--ink-3); }
 .set-row.machine .mren { width:220px; }
+/* Voice → Dictation → Your words (settings.js dictWords) */
+.set-ctl.dictwords { display:flex; flex-direction:column; align-items:stretch; gap:6px; text-align:left; }
+.dictwords .dwmanual { width:100%; box-sizing:border-box; font:inherit; font-size:12.5px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); resize:vertical; }
+.dictwords .dwsub { font-size:12px; color:var(--ink-3); display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.dictwords .dwfixes { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12.5px; }
+.dictwords .dwfix { display:inline-flex; align-items:center; gap:3px; }
+.dictwords .dwx { border:0; background:none; color:var(--ink-3); cursor:pointer; padding:0 2px; font-size:13px; }
+.dictwords .dwx:hover { color:var(--ink); }
+.dictwords .dwforget.sure { color:var(--err); }
+.dictwords .dwrecent summary { font-size:12px; color:var(--ink-3); cursor:pointer; }
+.dictwords .dwrec { padding:5px 0; border-top:1px solid var(--line); font-size:12.5px; }
+.dictwords .dwheard { color:var(--ink-3); }

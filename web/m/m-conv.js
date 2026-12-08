@@ -362,6 +362,7 @@ async function send() {
       setAtEnd(true); upsertCard(c);
       toast(c.steered ? `Steered #${c.id}: it joins the running request` : `Sent as #${c.id}`);
     } else await sendText(s.id, text);
+    if (typeof dictLearn === "function") dictLearn(text);
   } catch (e) {  // never lose input: back into the box (or that session's draft)
     if (S.current === s.id) { if (!ta.value) { ta.value = text; autosize(); saveDraft(); renderComposer(); } }
     else { S.drafts[s.id] = text + (S.drafts[s.id] ? "\n\n" + S.drafts[s.id] : ""); LS.set("drafts", S.drafts); }

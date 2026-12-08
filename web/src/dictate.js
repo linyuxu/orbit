@@ -156,9 +156,12 @@ function dictStop(cancel = false) {
 async function dictDone(rec) {
   if (DICT.rec !== rec) return;
   DICT.rec = null;
+  const tr = DICT.stream && DICT.stream.getAudioTracks()[0];
+  const track = tr ? `track ${tr.readyState}${tr.muted ? ", muted" : ""}${tr.enabled ? "" : ", disabled"}` : "no track";
   if (DICT.stream) DICT.stream.getTracks().forEach(t => t.stop());
   DICT.stream = null;
   const blob = new Blob(DICT.chunks, { type: rec.mimeType || "audio/webm" }), view = DICT.view;
+  if (!DICT.cancel && !blob.size && Date.now() - DICT.t0 >= 400) { dictState(""); dictPill(""); dictFail(`nothing was recorded (${track}, ${rec.mimeType || "no type"})`); return; }
   if (DICT.cancel || !blob.size || Date.now() - DICT.t0 < 400) { dictState(""); dictPill(""); if (DICT.cancel) toast("Dictation cancelled"); return; }
   DICT.busy = true; dictState("busy");
   // Thinking: a bar that runs over the time it should take (the transcript, then the clean-up: about 2 s, more for a
@@ -171,7 +174,10 @@ async function dictDone(rec) {
   try {
     const sid = (typeof S !== "undefined" && S.current) || "";
     const headers = { "Content-Type": (blob.type || "audio/webm").split(";")[0], ...(typeof TOKEN !== "undefined" && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) };
-    const r = await fetch(`/api/dictate?sid=${encodeURIComponent(sid)}`, { method: "POST", credentials: "same-origin", headers, body: blob });
+    const ac = new AbortController(), late = setTimeout(() => ac.abort(), 90000);  // (a request that never comes back: said)
+    const r = await fetch(`/api/dictate?sid=${encodeURIComponent(sid)}`, { method: "POST", credentials: "same-origin", headers, body: blob, signal: ac.signal })
+      .catch(e => { throw new Error(e.name === "AbortError" ? `the server did not answer in 90 s (${Math.round(blob.size / 1024)} KB sent)` : `could not reach the server: ${e.message}`); })
+      .finally(() => clearTimeout(late));
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
     await fill();
@@ -179,6 +185,7 @@ async function dictDone(rec) {
     if (view && view.dom.isConnected) {
       if (dictMode()) view.dispatch({ selection: { anchor: view.state.doc.length } });  // (voice input: after what is there)
       CM.dictated(view, d.raw || d.text, d.text || d.raw);
+      DICT.last = { dom: view.dom, text: view.state.doc.toString(), t: Date.now() };  // (what was dictated: dictLearn)
       if (dictFocus()) view.focus();
     }
     else { copyText(d.text || d.raw); toast("Dictated text copied (its field was closed)"); }
@@ -265,6 +272,15 @@ addEventListener("keyup", e => {
   if (modsOf(e) === "") { CHORD.hit = ""; CHORD.down = false; CHORD.other = false; CHORD.upAt = 0; }
 }, true);
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
+/* A message sent from the input: the server's dictionary learns its technical words, and, when it was dictated there
+   (in the last hour) and edited before it was sent, the speaker's corrections (services/dictate.py learn). */
+function dictLearn(sent) {
+  const a = DICT.last, box = $("#composer");
+  const dictated = a && box && box.contains(a.dom) && Date.now() - a.t < 3600e3 ? a.text : "";
+  if (dictated) DICT.last = null;
+  if (!sent || !sent.trim()) return;
+  api("POST", "/api/dictate/learn", { sent, dictated }).catch(() => {});
+}
 function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }
 /* A 🎤 for a field: its button (asides.js puts one in each Ask box and follow-up field). */
 const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (${keyLabel(customKey("dictate"))})" aria-label="Dictate">${I("mic", 14)}</button>` : "";

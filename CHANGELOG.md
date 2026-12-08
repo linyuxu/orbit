@@ -4,6 +4,16 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
 
 ## 0.2.0 (unreleased)
 
+- **Dictation learns your words** (as Typeless): every message sent teaches its technical words, and a dictated text
+  you edit before sending teaches the fix (heard → meant). The transcriber gets your words as keywords, ahead of the
+  session's; the clean-up gets your fixes. It also writes a word spelled letter by letter whole (that spelling
+  corrects the word said just before it), and makes a list at the Clean level when you list things. Settings → Voice →
+  Dictation → Your words: words given by hand, the fixes learned (each can be removed), the words learned, and the
+  last dictations as heard and as written (`<state>/dictate/`, this Mac only).
+- A voice call from a phone on an IPv6-only network (T-Mobile's cellular) connects: OpenAI answers with IPv4
+  candidates only, which the app's WebRTC cannot reach through NAT64, so the call sat at "connecting". The answer now
+  gets their 64:ff9b:: copies. A call's log lists the offer's and the answer's candidate kinds. A dictation that
+  recorded nothing, or whose upload got no answer in 90 s, is said and logged; before, it ended silently.
 - **A side question is `/btw …`** in the input (the Mac and the phone): the session answers from its conversation as
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`

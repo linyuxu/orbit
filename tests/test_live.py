@@ -689,6 +689,50 @@ class LiveTest(test_skeleton.SkeletonTest):
             f.polish_status = 0
         self.assertEqual(self.dictate(b"")[0], 400)
 
+    def test_ipv6_only_phone_gets_nat64_candidates(self):
+        """A phone on T-Mobile's cellular offers IPv6 candidates only; OpenAI answers IPv4 ones (ice-lite): the answer
+        gets each at its 64:ff9b:: address too (lower priority). An offer with IPv4: the answer as OpenAI gave it."""
+        ans = ("v=0\r\na=ice-lite\r\na=candidate:41 1 udp 2130706431 172.214.228.42 3478 typ host ufrag x\r\n"
+               "a=candidate:3 1 tcp 1671430143 172.214.228.42 443 typ host tcptype passive ufrag x\r\na=end-of-candidates\r\n")
+        v6 = "a=candidate:1 1 udp 2122262783 2607:fb90:1::5 50000 typ host generation 0\r\n"
+        r = live.nat64(v6, ans)
+        self.assertIn("a=candidate:4164 1 udp 2130705431 64:ff9b::acd6:e42a 3478 typ host ufrag x\r\n", r)
+        self.assertIn("64:ff9b::acd6:e42a 443 typ host tcptype passive", r)
+        self.assertTrue(r.startswith(ans.split("a=end")[0][:30]) and r.endswith("a=end-of-candidates\r\n"))
+        both = v6 + "a=candidate:2 1 udp 2122194687 192.168.1.5 50001 typ host generation 0\r\n"
+        self.assertEqual(live.nat64(both, ans), ans)
+        self.assertEqual(live.nat64("v=0\r\n", ans), ans)  # (no candidates: a browser's, gathered later)
+
+    def test_dictation_learns_your_words(self):
+        """Typeless's dictionary: a message sent teaches its technical words, a dictated text edited before it was sent
+        the fixes (heard → meant); the words given by hand come first. The transcriber gets them as keywords (no session
+        too), the clean-up the fixes; each dictation is kept (as heard, as written) for Settings."""
+        f = self.fake
+        try:
+            r = self.req("POST", "/api/dictate/learn", {"sent": "看一下 gammarc2 的 rank-IC", "dictated": "看一下 gamma2 的 rank-IC"})[1]
+            self.assertEqual(r["fixes"], [["gamma2", "gammarc2"]])
+            self.req("POST", "/api/dictate/learn", {"sent": "跑一下 orbit-agent cp，好"})  # (typed: its words only)
+            self.req("POST", "/api/dictate/learn", {"sent": "好的。", "dictated": "好的"})  # (punctuation alone: no fix)
+            d = self.req("POST", "/api/dictate/dictionary", {"manual": ["Qin", "rel014", ""]})[1]
+            self.assertEqual(d["manual"], ["Qin", "rel014"])
+            self.assertEqual([x["heard"] for x in d["fixes"]], ["gamma2"])
+            self.assertIn("orbit-agent", [t["word"] for t in d["terms"]])
+            f.transcribe_calls.clear(); f.polish_calls.clear()
+            code, r = self.dictate(b"audio")
+            self.assertEqual(code, 200, r)
+            kw = f.transcribe_calls[-1]["keywords[]"]
+            self.assertEqual(kw[:3], ["Qin", "rel014", "gammarc2"])  # (by hand, then fixed, then used)
+            self.assertIn("orbit-agent", kw)
+            self.assertIn("gamma2 → gammarc2", f.polish_calls[-1]["messages"][-1]["content"])
+            self.assertIn("spelled out letter by letter", f.polish_calls[-1]["messages"][0]["content"])
+            d = self.req("GET", "/api/dictate/dictionary")[1]
+            self.assertEqual((d["recent"][0]["raw"], d["recent"][0]["text"]), (f.transcript, f.polished))
+            d = self.req("POST", "/api/dictate/dictionary", {"forget": "fix:gamma2"})[1]
+            self.assertEqual(d["fixes"], [])
+        finally:
+            d = self.req("POST", "/api/dictate/dictionary", {"manual": [], "forget": "learned"})[1]
+        self.assertEqual((d["manual"], d["fixes"], d["terms_total"]), ([], [], 0))
+
     def test_dictation_and_call_keys_are_settings(self):
         """key_dictate / key_voice: as keys.js writes a combo, with a modifier; the two never the same."""
         try:

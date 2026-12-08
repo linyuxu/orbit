@@ -390,6 +390,30 @@ async function voiceUsage(pane) {
 }
 /* Settings → Voice → Sound: Off, or Orbit's sound (voice-core.js CHIMES: one, no choice); a click chooses it and plays it
    (the start, then the end). */
+/* Settings → Voice → Dictation → Your words (services/dictate.py): given by hand (a field: one per line or comma), the
+   learned fixes (each can go), the learned words (all can go), and the last dictations as heard and as written. */
+async function dictWords(ctl) {
+  ctl.classList.add("dictwords");
+  let d;
+  const draw = () => {
+    const fx = d.fixes.map(f => `<span class="dwfix" title="Fixed ${f.n}×">${esc(f.heard)} → <b>${esc(f.meant)}</b><button class="dwx" data-forget="fix:${esc(f.heard)}" title="Forget this fix" aria-label="Forget">×</button></span>`).join("");
+    const recent = d.recent.map(r => `<div class="dwrec"><div class="dwheard">${esc(r.raw || "")}</div>${r.text && r.text !== r.raw ? `<div class="dwtext">${esc(r.text)}</div>` : ""}</div>`).join("");
+    ctl.innerHTML = `<textarea class="dwmanual" rows="3" spellcheck="false" placeholder="gammarc2, ml-docker, rank IC …">${esc(d.manual.join("\n"))}</textarea>
+      <div class="dwsub">Fixes learned${d.fixes.length ? "" : ": none yet (edit a dictated text before you send it)"}</div>${fx ? `<div class="dwfixes">${fx}</div>` : ""}
+      <div class="dwsub">Words learned: ${d.terms_total}${d.terms.length ? ` · most used: ${d.terms.slice(0, 24).map(t => esc(t.word)).join(", ")}` : ""}
+        ${d.terms_total || d.fixes.length ? `<button class="btn sm dwforget" data-forget="learned">Forget what it learned</button>` : ""}</div>
+      ${recent ? `<details class="dwrecent"><summary>Last dictations: as heard, and as written</summary>${recent}</details>` : ""}`;
+  };
+  const post = async body => { try { d = await api("POST", "/api/dictate/dictionary", body); draw(); } catch (e) { toast("Your words: " + e.message); } };
+  try { d = await api("GET", "/api/dictate/dictionary"); } catch (e) { ctl.textContent = "Not available: " + e.message; return; }
+  draw();
+  ctl.addEventListener("change", e => { if (e.target.classList.contains("dwmanual")) post({ manual: e.target.value.split(/[\n,，]+/).map(w => w.trim()).filter(Boolean) }); });
+  ctl.addEventListener("click", e => {
+    const b = e.target.closest("[data-forget]"); if (!b) return;
+    if (b.dataset.forget === "learned" && !b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Forget? Click again"; return; }
+    post({ forget: b.dataset.forget });
+  });
+}
 function chimeChooser(ctl, st) {
   const cur = () => st().live_chime === false ? "off" : (CHIMES[st().live_chime_sound] ? st().live_chime_sound : CHIME_DEFAULT);
   const draw = () => {
@@ -455,6 +479,7 @@ async function settingsVoice(pane, keys) {
               { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
   toggleSwitch(setRow(pane, "Sounds", "A short tick as it starts listening and as it stops, as Typeless (lighter than a call's)."), {
     on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
+  dictWords(setRow(pane, "Your words", "What the transcriber should know: the words you give here (names, jargon), and what it learns as you go: the technical words of what you send, and your fixes to a dictated text before you send it (heard → meant, applied the next time). Kept on this Mac.", { stack: true }));
   setHeading(pane, "Keys");
   keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go)."), "dictate");
   keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them."), "voice");

@@ -253,6 +253,7 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             s = self.desk.get(sid)
             recent = [c.get("text") or "" for c in self.desk.cards(sid)[-8:]]
             words = dictate.keywords(s.name, s.cwd, recent)
+        words = dictate.words_for(self.desk.state_dir, words)  # (and the speaker's own, learned: Typeless's dictionary)
         level = (q.get("level") or [""])[0] or str(self.desk.settings.get("live_dictate") or "light")
         try:
             return self._json(dictate.dictate(self.desk.state_dir, bytes(audio), self.headers.get("Content-Type") or "", level, words))
@@ -615,6 +616,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             # no key in it, only "sk-…abcd"; adding, removing or giving a key's value stays this machine's)
             from orbit.services import keys
             return self._json({"keys": keys.status(self.desk.state_dir)})
+        if p == "/api/dictate/dictionary":  # Settings → Voice → Dictation: the words given, learned, corrected; the last
+            from orbit.services import dictate  # dictations (heard → written: what goes wrong where)
+            return self._json(dictate.overview(self.desk.state_dir))
         if p == "/api/live/preview":  # Settings → Voice: a voice saying hello (made once, then kept; this machine only)
             if self.from_remote:
                 return self._json({"error": "only on the server's own machine"}, 403)
@@ -957,6 +961,16 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if m:
             return self._remote_shell(m.group(1), m.group(2), b)
         try:
+            if p in ("/api/dictate/learn", "/api/dictate/dictionary"):  # a message sent: its words (and corrections of
+                from orbit.services import dictate  # what was dictated); Settings: the words given, a learned one forgotten
+                if p == "/api/dictate/learn":
+                    return self._json(dictate.learn(self.desk.state_dir, str(b.get("sent") or "")[:20000],
+                                                    str(b.get("dictated") or "")[:20000]))
+                if isinstance(b.get("manual"), list):
+                    dictate.set_manual(self.desk.state_dir, b["manual"])
+                if b.get("forget"):
+                    dictate.forget(self.desk.state_dir, str(b["forget"]))
+                return self._json(dictate.overview(self.desk.state_dir))
             if p == "/api/files/copy":  # orbit-agent cp SRC DST [--force]: across machines, through their servers
                 if self.from_remote:
                     return self._json({"error": "only on the server's own machine"}, 403)

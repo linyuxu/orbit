@@ -340,6 +340,7 @@ async function send({ steer = false } = {}) {
       const to = mentionTargets(text, s.id);
       for (const t of to) api("POST", `/api/sessions/${t.id}/mention`, { from: s.id, text }).catch(e => toast(`${mentionTag(t.name)}: ${e.message}`));
       c = await sendText(s.id, to.length ? `${text}\n\n(also sent to ${to.map(t => mentionTag(t.name)).join(", ")})` : text);
+      if (typeof dictLearn === "function") dictLearn(text);
       if (to.length) toast(`Also sent to ${to.map(t => mentionTag(t.name)).join(", ")}`);
     }
     setAtEnd(true);  // a request sent: follow it

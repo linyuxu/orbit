@@ -2845,10 +2845,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_timeout(300)
             self.assertEqual(len(sent), 2, name)
             self.assertEqual(page.evaluate("input.value"), "Hi 帮我看一下 gammarc2。", name)
+            # sent after an edit: the server learns the fix (as dictated → as sent; send() calls dictLearn)
+            page.evaluate("dictLearn('Hi 帮我看一下 gammarc3。'); 0")
+            for _ in range(50):
+                fx = self.req("GET", "/api/dictate/dictionary")[1]["fixes"]
+                if fx: break
+                time.sleep(0.1)
+            self.assertEqual([(f["heard"], f["meant"]) for f in fx], [("gammarc2", "gammarc3")], name)
+            self.assertIsNone(page.evaluate("DICT.last"), name)  # (once)
+            self.req("POST", "/api/dictate/dictionary", {"forget": "learned"})
             # every field that sends has one (Ask boxes, follow-ups)
             self.assertIn("data-dictate", page.evaluate("dictBtnHtml()"), name)
             # the keys are the user's: Settings → Voice → Keys takes the next key pressed; one taken is refused
             page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
+            page.wait_for_selector(".settings-modal .dictwords .dwmanual", timeout=5000)  # (Your words)
             rec = page.locator(".settings-modal .keyrec").first
             self.assertEqual(rec.inner_text(), "Right ⌥", name)
             rec.click(); page.keyboard.press("Meta+k")  # (⌘K is Quick ask's)
