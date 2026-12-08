@@ -6,6 +6,9 @@
 #   ./install.sh --schedule  re-sign from Orbit's scheduler from now on: a watch every 3 h runs --watch (no agent; one
 #                            wakes only when it fails, to look into it); --schedule off removes it
 #   ./install.sh --watch     --refresh for that watch: prints nothing when all is well, one event line when it failed
+#   ./install.sh --ota       build and pack it into dist/Orbit.ipa for an install from a link, the phone anywhere on
+#                            the tailnet: Safari on it opens https://<this Mac>.ts.net:8443/ios/install?token=… (its
+#                            profile names the phone; it is signed for 7 days from the build, as an install by cable)
 #
 # Once: Xcode → Settings → Accounts: add your Apple ID (free is enough); open ios/Orbit.xcodeproj once, target Orbit →
 # Signing & Capabilities → Team: your Personal Team. Connect the iPhone by cable, trust this Mac, turn on Settings →
@@ -84,7 +87,7 @@ print(ok[0]["identifier"] if ok else "")
 PY
 )}"
 rm -f "$J"
-[ -n "$DEV" ] || { say "no iPhone in reach (cable, or the same Wi-Fi once paired)"; exit 2; }
+[ -n "$DEV" ] || [ "$MODE" = "--ota" ] || { say "no iPhone in reach (cable, or the same Wi-Fi once paired; or --ota: from a link)"; exit 2; }
 
 locked() {  # (passcodeRequired: locked now)
   local j; j=$(mktemp)
@@ -98,6 +101,14 @@ xcodegen generate --quiet
 xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" build -quiet
 APP=build/Build/Products/Release-iphoneos/Orbit.app
+if [ "$MODE" = "--ota" ]; then  # (Payload/Orbit.app zipped, and what the manifest says: the server's /ios/manifest.plist)
+  P=$(mktemp -d); mkdir "$P/Payload"; cp -R "$APP" "$P/Payload/"
+  mkdir -p ../dist; rm -f ../dist/Orbit.ipa; (cd "$P" && zip -qry "$OLDPWD/../dist/Orbit.ipa" Payload); rm -rf "$P"
+  printf '{"id": "%s", "version": "%s", "built": %s}\n' "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" \
+    "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" "$(date +%s)" > ../dist/Orbit.ipa.json
+  say "packed dist/Orbit.ipa ($(du -h ../dist/Orbit.ipa | cut -f1)); on the iPhone, Safari: <this Mac's Orbit URL>/ios/install?token=…"
+  exit 0
+fi
 # A locked iPhone takes the install while its developer disk image is mounted (since its last restart, once unlocked);
 # after a restart it needs the phone unlocked: then ask on the phone, and wait for it (20 min at most).
 if ! xcrun devicectl device install app --device "$DEV" "$APP" > "$HOME/.orbit/ios-install.last" 2>&1; then

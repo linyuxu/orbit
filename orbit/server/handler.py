@@ -35,6 +35,7 @@ from orbit.workspace import files, findfiles, notes, skills
 
 
 WEB = ROOT / "web"
+IPA = ROOT / "dist" / "Orbit.ipa"  # the iPhone app, as ios/install.sh --ota packs it: installed from a link, anywhere (Tailscale)
 APK = ROOT / "dist" / "Orbit.apk"  # the Android app, as android/install.sh builds it (Settings → Machines → Android app…)
 mimetypes.add_type("application/vnd.android.package-archive", ".apk")  # (its download: Chrome installs it)
 DEFAULT_PORT = 8770
@@ -518,6 +519,48 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if not APK.is_file():
                 return self._json({"error": "not built yet: run android/install.sh on the Mac"}, 404)
             return self._file(APK, cache=False, headers={"Content-Disposition": 'attachment; filename="Orbit.apk"'})
+        if p in ("/ios/Orbit.ipa", "/ios/manifest.plist"):  # the iPhone app over the air (itms-services: Safari's link,
+            if not IPA.is_file():  # no cable, no Wi-Fi in common; its profile names the phone): ios/install.sh --ota
+                return self._json({"error": "not packed yet: run ios/install.sh --ota on the Mac"}, 404)
+            if p == "/ios/Orbit.ipa":
+                return self._file(IPA, cache=False, headers={"Content-Type": "application/octet-stream"})
+            meta = json.loads((IPA.parent / "Orbit.ipa.json").read_text())
+            base = f"https://{self.headers.get('Host')}"
+            tok = remote.token(self.desk.state_dir)
+            from xml.sax.saxutils import escape
+            body = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>items</key><array><dict>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string>
+<key>url</key><string>{escape(f"{base}/ios/Orbit.ipa?token={tok}&v={meta.get('built', 0)}")}</string></dict></array>
+<key>metadata</key><dict><key>bundle-identifier</key><string>{escape(meta['id'])}</string>
+<key>bundle-version</key><string>{escape(meta.get('version', '1'))}</string>
+<key>kind</key><string>software</string><key>title</key><string>Orbit</string></dict>
+</dict></array></dict></plist>
+""".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if p == "/ios/install":  # a page with the link (Safari opens itms-services only from a tap)
+            from urllib.parse import quote
+            tok = remote.token(self.desk.state_dir)
+            man = quote(f"https://{self.headers.get('Host')}/ios/manifest.plist?token={tok}", safe="")
+            body = (f'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orbit for iPhone</title>'
+                    f'<body style="font:17px -apple-system;padding:40px 24px;text-align:center">'
+                    f'<p><a style="display:inline-block;padding:14px 28px;border-radius:12px;background:#0a84ff;color:#fff;text-decoration:none" '
+                    f'href="itms-services://?action=download-manifest&amp;url={man}">Install Orbit</a></p>'
+                    f'<p style="color:#888;font-size:14px">Then the Home Screen: it installs over the app there.</p>').encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p == "/m":  # the phone's app lives under /m/ (its service worker's scope), with the query as it is
             self.send_response(301)
             self.send_header("Location", "/m/" + ("?" + u.query if u.query else ""))
