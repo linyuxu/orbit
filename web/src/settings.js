@@ -477,8 +477,12 @@ async function settingsVoice(pane, keys) {
     options: [{ value: "raw", label: "As said", title: "The transcript, not cleaned up" },
               { value: "light", label: "Clean", title: "Corrections applied, fillers out, punctuation; the sentences as said" },
               { value: "rewrite", label: "Reorganize", title: "Also clear sentences, and a list when you list things" }] }));
-  toggleSwitch(setRow(pane, "Sounds", "A short tick as it starts listening and as it stops, as Typeless (lighter than a call's)."), {
-    on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
+  if (typeof dictTouch === "function" && dictTouch())  // (a phone, a tablet: its own choice, off by default; dictate.js)
+    toggleSwitch(setRow(pane, "Sounds", "A short tick as it starts listening and as it stops. On this device only: off by default on a phone or tablet (you look at it as you tap), on on a computer."), {
+      on: !!LS.get("dictSound", false), label: "Dictation sounds", onChange: on => LS.set("dictSound", on) });
+  else
+    toggleSwitch(setRow(pane, "Sounds", "A short tick as it starts listening and as it stops, as Typeless (lighter than a call's). On a computer; a phone or tablet has its own, off by default."), {
+      on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
   dictWords(setRow(pane, "Your words", "What the transcriber should know: the words you give here (names, jargon), and what it learns as you go: the technical words of what you send, and your fixes to a dictated text before you send it (heard → meant, applied the next time). Kept on this Mac.", { stack: true }));
   setHeading(pane, "Keys");
   keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go)."), "dictate");

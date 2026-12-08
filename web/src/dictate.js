@@ -28,7 +28,11 @@ let KEY_RECORDING = false;
 const DICT_SOUND = { notes: [880.0, 1318.5], gap: 0.055, peak: 0.3, attack: 0.002, decay: 0.16, lp: 7000,
                      partials: [[1, 1, 1], [2, 0.22, 0.6], [3, 0.06, 0.4]] };
 const DSND = { el: null };
-const dictSoundOn = () => typeof chimeUrl === "function" && !DICT_IOS && !dictNative() && !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false);
+/* Dictation's sounds: a computer (a key pressed, the eyes elsewhere) follows Settings, on by default; a phone or a
+   tablet (a tap, the eyes on the screen, as Typeless) has its own choice, kept on it, off by default. */
+const dictTouch = () => !DICT_DESK || document.body.classList.contains("touch");
+const dictSoundWanted = () => dictTouch() ? !!LS.get("dictSound", false) : !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false);
+const dictSoundOn = () => typeof chimeUrl === "function" && !DICT_IOS && !dictNative() && dictSoundWanted();
 function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
   if (!dictSoundOn()) return;
   try {
@@ -152,7 +156,7 @@ async function dictStart(btn, held) {
 /* The iOS app records (NativeDictate.swift: AAC, its sounds): stop gives the recording, as a MediaRecorder's chunks. */
 async function dictStartNative() {
   DICT.busy = true;
-  try { await nativeReq("dictStart", { sound: !(typeof S !== "undefined" && S.settings && S.settings.live_dictate_sound === false) }); }
+  try { await nativeReq("dictStart", { sound: dictSoundWanted() }); }
   catch (e) { DICT.busy = false; DICT.view = null; dictFail("the app could not record (" + e.message + ")"); return; }
   DICT.busy = false;
   const rec = { native: true, mimeType: "audio/mp4", stop() {
