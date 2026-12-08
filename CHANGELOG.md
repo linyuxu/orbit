@@ -8,6 +8,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   it is, while it works too, nothing added to it; the answer is a card right above the input (Keep: a note card in
   the conversation; Ask as a request; ✕ or Esc in an empty input closes it; the last ones fold). `orbit-agent side`
   stays; ⌘⇧K is gone.
+- The picture viewer on a touch screen (a tablet): two fingers pinch around their middle and move the picture, one
+  finger pans it zoomed, a double tap toggles fitted / 2.5×, a tap on the dark area closes (the page neither zooms nor
+  scrolls). Before, only Safari's gesture events zoomed it: on Android nothing did.
 - **`orbit-agent cp SRC DST [--force]`**: a file or folder between machines on one Orbit (`macbook:~/.config/opencode/
   ~/.config/opencode/`, and back), through the servers (`/api/files/pack` there, `/api/files/place` where it goes; no
   SSH). A folder's contents go into folder DST (made or merged), a file into DST when it ends with `/`; modes kept (a

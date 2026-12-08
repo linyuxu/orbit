@@ -16,7 +16,7 @@
 const TOUCH = { HOLD_MS: 480, SLOP: 10, DOUBLE_MS: 350, OVER: 1100, st: null, swallow: 0, tapAt: 0, prev: null, menuAt: 0 };
 const T_HANDLES = "#lsplit, #ssplit, #hsplit, .hw > header, .hrz, [data-touch-drag]";
 const T_HOLD = "#left, #tabs, #sidetabs, .finder .flist, .menu, #xview, #send, [data-touch-hold]";
-const T_NATIVE = "input, textarea, select, [contenteditable], .cm-editor";
+const T_NATIVE = "input, textarea, select, [contenteditable], .cm-editor, #lightbox";  // (the picture viewer: its own pinch and pan)
 
 function tMouse(type, p, target, extra = {}) {  // a mouse event where the finger is (CSS px of the viewport, as a mouse's)
   const el = target || document.elementFromPoint(p.clientX, p.clientY) || document.body;

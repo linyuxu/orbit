@@ -709,6 +709,49 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.keyboard.press("Escape")
             self.assertFalse(page.evaluate("lbOn()"))
 
+    def test_lightbox_pinches_and_pans_on_a_touch_screen(self):
+        """A tablet (the full page on a touch screen): two fingers pinch the picture around their middle, one finger pans
+        it zoomed, a double tap goes back to fitted, a tap on the dark area closes; the page does not zoom or scroll."""
+        pic = os.path.join(self.tmp.name, "tall.png")
+        png(pic, 1200, 900)
+        ua = "Mozilla/5.0 (Linux; Android 16; SM-X520) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 OrbitAndroid/1"
+        ctx = self.browsers["chromium"].new_context(viewport={"width": 1180, "height": 820}, is_mobile=True, has_touch=True, user_agent=ua)
+        page = ctx.new_page()
+        try:
+            self.open(page)
+            cdp = page.context.new_cdp_session(page)
+            touch = lambda kind, pts: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(pts)]})
+            page.evaluate(f"openLightbox(rawUrl({json.dumps(pic)}))"); page.wait_for_timeout(500)
+            fit = page.evaluate("LB.fit")
+            # pinch out, 100 → 300 px apart around (590, 410): about 3× fitted, that point of the picture kept under it
+            before = page.evaluate("[(590 - LB.x) / LB.s, (410 - LB.y) / LB.s]")
+            touch("touchStart", [(540, 410), (640, 410)])
+            for d in range(60, 160, 20):
+                touch("touchMove", [(590 - d, 410), (590 + d, 410)]); page.wait_for_timeout(30)
+            touch("touchMove", [(440, 410), (740, 410)]); page.wait_for_timeout(50)
+            touch("touchEnd", []); page.wait_for_timeout(100)
+            s = page.evaluate("LB.s")
+            self.assertAlmostEqual(s / fit, 3, delta=0.15)
+            after = page.evaluate("[(590 - LB.x) / LB.s, (410 - LB.y) / LB.s]")
+            self.assertLess(abs(after[0] - before[0]) + abs(after[1] - before[1]), 6, (before, after))  # (around the fingers)
+            self.assertEqual(page.evaluate("[visualViewport.scale, scrollY]"), [1, 0])  # (the page did not zoom or scroll)
+            # one finger pans it
+            x0 = page.evaluate("LB.x")
+            touch("touchStart", [(600, 400)])
+            for x in range(580, 480, -20):
+                touch("touchMove", [(x, 400)]); page.wait_for_timeout(20)
+            touch("touchEnd", []); page.wait_for_timeout(100)
+            self.assertAlmostEqual(page.evaluate("LB.x") - x0, -100, delta=2)  # (600 → 500)
+            # a double tap: fitted again; a tap on the dark area: closed
+            for _ in range(2):
+                touch("touchStart", [(590, 410)]); touch("touchEnd", []); page.wait_for_timeout(80)
+            page.wait_for_timeout(150)
+            self.assertEqual(page.evaluate("[+(LB.s / LB.fit).toFixed(3), lbOn()]"), [1, True])
+            touch("touchStart", [(30, 30)]); touch("touchEnd", []); page.wait_for_timeout(500)
+            self.assertFalse(page.evaluate("lbOn()"))
+        finally:
+            ctx.close()
+
     def test_a_picture_window_open_in_the_app_shows_in_the_lightbox(self):
         pic = os.path.join(self.tmp.name, "small.png")
         png(pic, 200, 100)

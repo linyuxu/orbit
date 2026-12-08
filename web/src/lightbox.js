@@ -4,7 +4,10 @@
    - a trackpad pinch zooms around the pointer (ctrl + wheel in browsers; WebKit's gesture events: while a gesture
      runs, its ctrl + wheel twins are ignored, so a pinch counts once); + − 0 (keys.js) zoom in, out, back to fit;
    - two fingers (the wheel) or a drag pan while zoomed; a double-click toggles fit / 2.5×;
-   - a click on the dark area closes, zoomed or not; a click on the zoomed image does not (it pans); Esc closes.
+   - a click on the dark area closes, zoomed or not; a click on the zoomed image does not (it pans); Esc closes;
+   - a touch screen (a tablet, the phone): two fingers pinch around their middle and move it, one finger pans while
+     zoomed, a double tap toggles fit / 2.5×, a tap on the dark area (or on the picture fitted) closes. Its own: no
+     browser zoom, no page scroll, no mouse events made from the touches (touch.js leaves it alone).
    The image is placed by one transform (translate, scale; origin top left), painted at most once an animation frame
    and never by a CSS transition (one made it shake under a pinch). */
 const LB = { el: $("#lightbox"), img: $("#lightbox img"), w: 0, h: 0, fit: 1, s: 1, x: 0, y: 0, raf: 0, gesture: false, g0: 1, drag: null };
@@ -90,6 +93,61 @@ LB.el.addEventListener("dblclick", e => {
   e.preventDefault(); clearTimeout(LB.closing);
   if (lbZoomed()) lbFit(); else lbZoomTo(LB.fit * 2.5, ...lbPoint(e));
 });
+/* Fingers. */
+const lbTouch = t => { const k = rectScale(); return [t.clientX / k, t.clientY / k]; };
+LB.el.addEventListener("touchstart", e => {
+  if (!lbOn()) return;
+  e.preventDefault();  // (no browser zoom, no scroll, no mouse events made from it)
+  const ts = e.touches;
+  if (ts.length >= 2) {
+    const [a, b] = [lbTouch(ts[0]), lbTouch(ts[1])];
+    LB.pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, s0: LB.s, m0: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], x0: LB.x, y0: LB.y };
+    LB.tdrag = null; LB.tmoved = true;  // (a pinch is no tap)
+  } else if (ts.length === 1 && !LB.pinch) {
+    const p = lbTouch(ts[0]);
+    LB.tdrag = { p0: p, x: LB.x, y: LB.y, onImg: e.target === LB.img, t0: performance.now() };
+    LB.tmoved = false;
+  }
+}, { passive: false });
+LB.el.addEventListener("touchmove", e => {
+  if (!lbOn()) return;
+  e.preventDefault();
+  const ts = e.touches, pc = LB.pinch;
+  if (pc && ts.length >= 2) {
+    const [a, b] = [lbTouch(ts[0]), lbTouch(ts[1])], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const s = Math.max(LB.fit * 0.6, Math.min(Math.max(LB.fit, 1) * 8, pc.s0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / pc.d0));
+    // the point of the picture under the fingers' first middle stays under their middle now
+    LB.x = m[0] - (pc.m0[0] - pc.x0) * s / pc.s0; LB.y = m[1] - (pc.m0[1] - pc.y0) * s / pc.s0; LB.s = s;
+    lbPaint();  // (unclamped while the fingers are down: it settles when they lift)
+    return;
+  }
+  const d = LB.tdrag; if (!d || ts.length !== 1) return;
+  const p = lbTouch(ts[0]);
+  if (Math.hypot(p[0] - d.p0[0], p[1] - d.p0[1]) > 8) LB.tmoved = true;
+  if (LB.tmoved && lbZoomed()) { LB.x = d.x + p[0] - d.p0[0]; LB.y = d.y + p[1] - d.p0[1]; lbClamp(); lbPaint(); }
+}, { passive: false });
+LB.el.addEventListener("touchend", e => {
+  if (!lbOn()) return;
+  e.preventDefault();
+  if (LB.pinch) {
+    if (e.touches.length >= 2) return;
+    LB.pinch = null;
+    if (LB.s < LB.fit) lbFit(); else { lbClamp(); lbPaint(); }  // (let go smaller than fitted: back to fitted)
+    if (e.touches.length === 1) { LB.tdrag = { p0: lbTouch(e.touches[0]), x: LB.x, y: LB.y, onImg: false, t0: 0 }; }  // (one finger left: it pans on)
+    return;
+  }
+  const d = LB.tdrag; LB.tdrag = null;
+  if (!d || LB.tmoved || e.touches.length) return;
+  const now = performance.now(), p = d.p0;
+  if (LB.lastTap && now - LB.lastTap.t < 320 && Math.hypot(p[0] - LB.lastTap.p[0], p[1] - LB.lastTap.p[1]) < 30) {
+    clearTimeout(LB.closing); LB.lastTap = null;  // a double tap: fit ⇄ 2.5×
+    if (lbZoomed()) lbFit(); else lbZoomTo(LB.fit * 2.5, ...p);
+    return;
+  }
+  LB.lastTap = { t: now, p };
+  if (!d.onImg || !lbZoomed()) { clearTimeout(LB.closing); LB.closing = setTimeout(closeLightbox, 330); }  // (a second tap may follow)
+}, { passive: false });
+LB.el.addEventListener("touchcancel", () => { LB.pinch = null; LB.tdrag = null; if (lbOn()) { if (LB.s < LB.fit) lbFit(); else { lbClamp(); lbPaint(); } } });
 addEventListener("resize", () => { if (!lbOn() || !LB.w) return; if (lbZoomed()) { lbClamp(); lbPaint(); } else lbFit(); });
 /* Its keys (keys.js, before anything else): Esc closes; + − 0 zoom. Every key stops here while it shows. */
 function lightboxKey(combo) {
