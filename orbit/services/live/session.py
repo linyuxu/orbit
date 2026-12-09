@@ -2527,7 +2527,7 @@ class Live:
 
     def state(self) -> dict:
         c = self.call
-        return {**({"call": None} if c is None else c.state()), "last": self.last()}
+        return {**({"call": None} if c is None else c.state()), "last": self.last(), "provider": self.provider()}  # (the app's side button: relay or not)
 
     def remember_last(self, sid: str, name: str) -> None:
         """The session the last call ended with (after any switch), kept over restarts: the phone's side button and

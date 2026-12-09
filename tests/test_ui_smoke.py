@@ -3568,6 +3568,38 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.req("POST", "/api/settings", {"live_provider": "openai"})
                 ctx.close()
 
+    def test_gemini_call_in_the_ios_app_relays_natively(self):
+        """With Gemini chosen, the iOS app (OrbitNative.relay) holds the call itself: the page's offer asks the app for a
+        relay (no WebRTC), posts "relay" to /api/live/start, and hands the answer's call to the app; the page opens no
+        microphone of its own. An app without relay (Android) leaves it to the page (RelayPC)."""
+        sid = self.new_session("gem-app")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            ctx.add_init_script("""window.OrbitNative = { call: true, dictate: true, relay: true, version: 3, app: 'ios' }; window.__msgs = [];
+              window.webkit = { messageHandlers: { orbit: { postMessage(m) { __msgs.push(m);
+                const more = m.op === 'offer' ? { sdp: m.relay ? 'relay' : 'v=0' } : {};
+                if (m.id) setTimeout(() => window.__orbitNative({ t: 'reply', id: m.id, ok: true, ...more }), 30); } } } };
+              Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: async () => { window.__gum = 1; throw new Error('no'); } });""")
+            page = ctx.new_page()
+            starts = []
+            page.route("**/api/live/start", lambda route, req: (starts.append(json.loads(req.post_data or "{}")), route.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"call": "call-abc123", "relay": True, "sdp": "", "rate": 24000}))))
+            page.route("**/api/live/stop", lambda route, req: route.fulfill(status=200, content_type="application/json", body="{}"))
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded && S.settings", timeout=15000)
+                page.evaluate("S.settings.live_provider = 'gemini'; 0")
+                page.evaluate(f"startCall({json.dumps(sid)}); 0")
+                page.wait_for_function("() => __msgs.some(m => m.op === 'answer')", timeout=8000)
+                offer = page.evaluate("__msgs.find(m => m.op === 'offer')")
+                self.assertTrue(offer["relay"], name)
+                self.assertEqual(starts[0]["sdp"], "relay", name)
+                self.assertEqual(page.evaluate("__msgs.find(m => m.op === 'answer').call"), "call-abc123", name)
+                self.assertFalse(page.evaluate("!!window.__gum"), name)  # (the app's microphone, not the page's)
+                page.evaluate("hangUp(); 0")
+            finally:
+                ctx.close()
+
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
         recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to

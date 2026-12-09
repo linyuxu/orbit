@@ -18,8 +18,11 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   events, so transcripts, handing requests to the agent (its one tool), results said back, idle hang-up and the note
   card work as before; the connection's ~10-minute life is resumed with its handle. Model gemini-4-live (or 3.8,
   3.1 flash), a prebuilt voice or the model's own. Dictation stays OpenAI's; the phone's app calls through the page
-  with Gemini (no lock-screen call yet), and its own calls (the side button, Siri) stay GPT Live's. The phone's
-  Settings → Voice calls chooses it too.
+  with Gemini, and its own calls (the side button, Siri) relay too. The phone's Settings → Voice calls chooses it.
+- The iPhone app holds a Gemini Live call itself (RelayAudio: the microphone through iOS's voice processing, echo
+  cancelled, as PCM 24 kHz posted every 60 ms; the voice played by the same engine): locked, in the background, with
+  CallKit, the Live Activity and the route as a GPT Live call. The side button and Siri start one when Gemini is
+  chosen.
 - A call's orb has **End** beside Mute (red; a tablet has no ⌘⇧V, and the call button is small and far); muted is a
   red outline now. Dictating shows the time, **Done** and **Cancel** (a tap on the pill no longer cancels); larger on
   a touch screen, where there is no key and no Esc. One look for both: worded pill buttons, an icon and a word.

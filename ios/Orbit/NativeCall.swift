@@ -44,7 +44,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var ending = false
     private var audioUp = false      // the audio session, by hand (no CallKit)
     /// A call has the audio (its peer connection, its session, its CallKit call): dictation waits (NativeDictate).
-    var busy: Bool { pc != nil || audioUp || uuid != nil }
+    var busy: Bool { pc != nil || audioUp || uuid != nil || relay != nil }
+    /// Gemini Live: the call's audio through the server (RelayAudio), not WebRTC; the rest (CallKit, the lock screen,
+    /// the route) as a GPT Live call's. relayMode: this offer is one (its answer starts the relay).
+    private var relay: RelayAudio?
+    private var relayMode = false
     private let useCallKit = UserDefaults.standard.bool(forKey: "orbit.callkit")
     private var activity: Activity<CallAttributes>?
     private var phase = "Connecting…"
@@ -72,7 +76,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
         nc.addObserver(forName: .orbitCallEnd, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.pc != nil || self.audioUp else { self?.activityEnd(); return }
+            guard let self, self.pc != nil || self.audioUp || self.relay != nil else { self?.activityEnd(); return }
             self.endedOutside(tellServer: true, why: "the lock screen's End")
         }
         nc.addObserver(forName: .orbitCallSpeaker, object: nil, queue: .main) { [weak self] n in
@@ -169,19 +173,20 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     @objc private func interrupted(_ n: Notification) {
         guard let v = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: v) else { return }
         DispatchQueue.main.async {
-            guard self.pc != nil else { return }
+            guard self.pc != nil || self.relay != nil else { return }
             self.log("audio interrupted", ["ended": type == .ended])
             if type == .ended && !self.useCallKit {
                 try? AVAudioSession.sharedInstance().setActive(true)
                 self.rtcAudio.isAudioEnabled = true
             }
+            if type == .ended { self.relay?.resume() }
         }
     }
 
     @objc private func routeChanged(_ n: Notification) {
         let reason = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
         DispatchQueue.main.async {
-            guard self.pc != nil else { return }
+            guard self.pc != nil || self.relay != nil else { return }
             let s = AVAudioSession.sharedInstance()
             self.log("route", ["out": s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
             let out = s.currentRoute.outputs.first?.portType
@@ -197,7 +202,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     // MARK: the page's steps
     /// A new peer connection and its offer (ICE gathered: the server takes one SDP). The first one starts the CallKit call.
-    func offer(base: String, token: String, name: String, sid: String = "", speaker: Bool, done: @escaping (Result<String, Error>) -> Void) {
+    func offer(base: String, token: String, name: String, sid: String = "", speaker: Bool, relay: Bool = false, done: @escaping (Result<String, Error>) -> Void) {
         self.base = base; self.token = token; ending = false; self.speaker = speaker
         let d = UserDefaults.standard  // (what a call started without the page needs: the server, the session)
         if !base.isEmpty { d.set(base, forKey: "orbit.base"); d.set(token, forKey: "orbit.token") }
@@ -212,6 +217,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         closePeer()
         if activity == nil && !audioUp && uuid == nil { activityStart(name) }
         if useCallKit { if uuid == nil { startCallKit(name) } } else { audioOn() }
+        relayMode = relay
+        if relay { done(.success("relay")); return }  // (no WebRTC: the server answers a relay call; answer starts it)
         let cfg = RTCConfiguration()
         cfg.sdpSemantics = .unifiedPlan
         cfg.continualGatheringPolicy = .gatherOnce
@@ -251,12 +258,33 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     func answer(sdp: String, call: String, done: @escaping (Error?) -> Void) {
         callId = call
+        if relayMode { return startRelay(call: call, done: done) }
         guard let pc else { done(CallError(name: "NativeError", message: "no call")); return }
         pc.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: sdp)) { err in DispatchQueue.main.async { done(err) } }
     }
 
+    private func startRelay(call: String, done: @escaping (Error?) -> Void) {
+        let r = RelayAudio(base: base, token: token, call: call)
+        r.muted = muted
+        r.onState = { [weak self, weak r] st in
+            guard let self, let r, r === self.relay else { return }
+            self.emit(["t": "state", "state": st == "closed" ? "closed" : st])
+            if st == "connected" {
+                if let uuid = self.uuid, self.callKitUp { self.provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
+                if !self.chimedStart { self.chimedStart = true; self.chime(start: true) }
+            } else {
+                self.log("relay \(st)", ["up": r.upBytes, "down": r.downBytes])
+                self.endedOutside(tellServer: st == "failed", why: st == "failed" ? "the relay did not open" : "the far side closed")
+            }
+        }
+        relay = r
+        do { try r.start(); log("relay on", ["call": call]); done(nil) }
+        catch { relay = nil; r.stop(); log("relay refused", ["error": error.localizedDescription]); done(error) }
+    }
+
     func mute(_ on: Bool) {
         muted = on
+        relay?.muted = on
         track?.isEnabled = !on
         activityUpdate()
         if let uuid, callKitUp { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { _ in } }
@@ -264,6 +292,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     /// The peer connection only (a transfer: the CallKit call and the audio go on into the next offer).
     func closePeer() {
+        relay?.stop(); relay = nil; relayMode = false
         dc?.delegate = nil
         dc?.close()
         pc?.close()
@@ -303,7 +332,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             chime(start: false)
             let gen = audioGen
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                guard let self, self.audioGen == gen, self.pc == nil else { return }
+                guard let self, self.audioGen == gen, self.pc == nil, self.relay == nil else { return }
                 self.audioOff()
             }
         } else {
@@ -412,7 +441,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         applyRoute()
         for d in [0.3, 1.0, 2.0, 4.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
-                guard let self, self.pc != nil || self.audioUp, Date() < self.settleBy else { return }
+                guard let self, self.pc != nil || self.audioUp || self.relay != nil, Date() < self.settleBy else { return }
                 let out = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
                 if (self.speaker && out == .builtInReceiver) || (!self.speaker && out == .builtInSpeaker) {
                     self.log("route put back", ["was": out?.rawValue ?? "", "at": d])
@@ -479,6 +508,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         if muted != action.isMuted {
             muted = action.isMuted
+            relay?.muted = muted
             track?.isEnabled = !muted
             activityUpdate()
             emit(["t": "muted", "on": muted])
@@ -539,7 +569,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     }
 
     // MARK: a call started without the page (the Action button, Siri: CallIntents.swift)
-    var live: Bool { pc != nil || audioUp }
+    var live: Bool { pc != nil || audioUp || relay != nil }
     private(set) var nativeStarted: (call: String, sid: String, name: String)?
 
     /// Start a call with the last call's session, the app's own way: the offer, POST /api/live/start, the answer.
@@ -557,9 +587,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         do { (sid, name) = try await pickSession(base: base, token: token) }
         catch where !sid.isEmpty { log("pick failed: the last call's session", ["error": error.localizedDescription]) }
         let speaker = d.object(forKey: "orbit.speaker") as? Bool ?? true
+        let relay = await provider(base: base, token: token) == "gemini"  // (Gemini Live: the audio through the server)
         let sdp: String = try await withCheckedThrowingContinuation { c in
             DispatchQueue.main.async {
-                self.offer(base: base, token: token, name: name, sid: sid, speaker: speaker) { c.resume(with: $0) }
+                self.offer(base: base, token: token, name: name, sid: sid, speaker: speaker, relay: relay) { c.resume(with: $0) }
             }
         }
         let noActivity = await MainActor.run { self.activity == nil && UIApplication.shared.applicationState != .active }
@@ -598,6 +629,16 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             }
             throw error
         }
+    }
+
+    /// The server's voice provider (GET /api/live → provider): "openai" (GPT Live, WebRTC) or "gemini" (a relay call).
+    private func provider(base: String, token: String) async -> String {
+        guard let u = URL(string: base + "/api/live") else { return "openai" }
+        var rq = URLRequest(url: u, timeoutInterval: 8)
+        if !token.isEmpty { rq.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        guard let (data, _) = try? await URLSession.shared.data(for: rq),
+              let st = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return "openai" }
+        return st["provider"] as? String ?? "openai"
     }
 
     /// Whom the Action button and Siri call: the session of the last voice call, wherever it was made (the server

@@ -542,9 +542,9 @@ class RelayPC extends EventTarget {
   }
 }
 class NativePC extends EventTarget {
-  constructor(sid) {
+  constructor(sid, relay = false) {
     super();
-    this.connectionState = "new"; this.iceGatheringState = "complete"; this.localDescription = null; this.sid = sid;
+    this.connectionState = "new"; this.iceGatheringState = "complete"; this.localDescription = null; this.sid = sid; this.relay = relay;
     this.channel = Object.assign(new EventTarget(), { close() {} });
     APPCALL.pc = this;
   }
@@ -554,7 +554,7 @@ class NativePC extends EventTarget {
   async createOffer() {
     const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
     const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", sid: this.sid, speaker: APPCALL.speaker,
-                                         ...(await appChimes()) });
+                                         relay: this.relay, ...(await appChimes()) });
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }
@@ -597,7 +597,10 @@ async function startCall(sid, opts = {}) {
   // (a transfer goes on with the microphone, AudioContext and audio element the tap gave: iOS asks a tap for those)
   const reuse = !!(opts.reuse && VOICE.mic && VOICE.mic.getAudioTracks().some(t => t.readyState === "live"));
   if (!reuse && voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
-  const relay = voiceRelay(), native = !relay && nativeCall();  // (Gemini: the audio through the server, the app's page too)
+  // Gemini: the audio through the server; the iOS app relays it itself (OrbitNative.relay: locked, in the background),
+  // elsewhere the page does (RelayPC)
+  const relay = voiceRelay(), appRelay = relay && nativeCall() && !!(window.OrbitNative && window.OrbitNative.relay);
+  const native = (!relay || appRelay) && nativeCall();
   if (!native && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || (!relay && !window.RTCPeerConnection))) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
   VOICE.starting = true; VOICE.sid = sid; VOICE.call = null; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = false;
   VOICE.chimed = false; VOICE.chime = undefined;  // (the call's answer says which sound, or false)
@@ -616,7 +619,7 @@ async function startCall(sid, opts = {}) {
       meterTap(VOICE.mic);
     } else for (const t of VOICE.mic.getAudioTracks()) t.enabled = true;
     VOICE_UI.render();
-    pc = VOICE.pc = native ? new NativePC(sid) : relay ? new RelayPC() : new RTCPeerConnection();
+    pc = VOICE.pc = native ? new NativePC(sid, appRelay) : relay ? new RelayPC() : new RTCPeerConnection();
     pc.addEventListener("track", e => {
       voiceAudio.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
       meterTap(voiceAudio.srcObject);

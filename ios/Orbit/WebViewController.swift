@@ -17,7 +17,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         cfg.websiteDataStore = .default()
         let ucc = WKUserContentController()
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""  // (each build its own: install.sh)
-        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, version: 2, app: 'ios', build: '\(build)'};",
+        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, relay: true, version: 3, app: 'ios', build: '\(build)'};",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(self, name: "orbit")
         cfg.userContentController = ucc
@@ -77,7 +77,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         case "offer":
             call.setChimes(start: m["chimeStart"] as? String, end: m["chimeEnd"] as? String, off: m["chimeOff"] as? Bool ?? false)
             call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit",
-                       sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true) { [weak self] r in
+                       sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true, relay: m["relay"] as? Bool ?? false) { [weak self] r in
                 switch r {
                 case .success(let sdp): self?.reply(id, ["sdp": sdp])
                 case .failure(let e): self?.reply(id, error: e)
