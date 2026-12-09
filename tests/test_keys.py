@@ -95,12 +95,18 @@ class KeysTest(unittest.TestCase):
         self.assertEqual((code, json.loads(body)["keys"]["openai"]["set"]), (200, False))
         self.assertEqual(keys.get(self.state, "openai"), "")
 
-    def test_another_machine_cannot_read_or_set_it(self):
+    def test_another_device_sees_hints_but_cannot_set_it(self):
+        """A device with the token (the phone in the desktop layout) lists the keys (names and hints, never a key) and
+        may order, rename and check them; adding one or giving a key's value stays this machine's."""
         net = {"Host": f"100.64.0.9:{self.port}", "Authorization": f"Bearer {self.token}"}
-        self.assertEqual(self.req("GET", "/api/keys", headers=net)[0], 403)
-        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "value": GOOD}, headers=net)[0], 403)
-        self.assertEqual(self.req("POST", "/api/keys/check", {"name": "openai"}, headers=net)[0], 403)
-        self.assertEqual(keys.get(self.state, "openai"), "")
+        keys.set_key(self.state, "openai", GOOD)
+        code, body = self.req("GET", "/api/keys", headers=net)
+        self.assertEqual(code, 200)
+        self.assertNotIn(GOOD, body if isinstance(body, str) else body.decode())
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "value": "sk-proj-" + "c" * 44}, headers=net)[0], 403)
+        self.assertEqual(self.req("POST", "/api/keys", {"name": "openai", "value": None, "op": "remove"}, headers=net)[0], 403)
+        self.assertEqual(keys.get(self.state, "openai"), GOOD)
+        keys.set_key(self.state, "openai", None)
 
 
 if __name__ == "__main__":
