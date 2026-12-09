@@ -424,16 +424,19 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                 b[k] = v = v.strip()
                 if len(v) > 300 or "\n" in v:
                     raise ValueError(f"{k}: one line")
-            if k in ("key_dictate", "key_voice") and (not KEY_COMBO.fullmatch(v) or v.startswith(":")
-                                                      or (v.endswith(":") and len(v) < 3)):
-                raise ValueError(f"{k}: a key with ⌘, ⌃, ⌥ or ⇧ (\"A:Space\", \"MS:KeyV\"), a right-hand one alone (\"AltRight\"), "
-                                 f"or two or more of them alone (\"CAS:\")")
+            if k in ("key_dictate", "key_voice"):  # (one key, or several, a space between: "AltRight CA:KeyD")
+                combos = v.split()
+                if not combos or len(combos) > 4 or len(set(combos)) < len(combos) or any(
+                        not KEY_COMBO.fullmatch(c) or c.startswith(":") or (c.endswith(":") and len(c) < 3) for c in combos):
+                    raise ValueError(f"{k}: one to four keys, a space between, each with ⌘, ⌃, ⌥ or ⇧ (\"A:Space\", \"MS:KeyV\"), "
+                                     f"a right-hand one alone (\"AltRight\"), or two or more of them alone (\"CAS:\")")
+                b[k] = " ".join(combos)
             if k == "meeting_notes":
                 from orbit.desk.meetings import check_note_pattern
                 b[k] = check_note_pattern(v)
         if {"key_dictate", "key_voice"} & set(b):
             ks = {**self.settings, **b}
-            if ks["key_dictate"] == ks["key_voice"]:
+            if set(ks["key_dictate"].split()) & set(ks["key_voice"].split()):
                 raise ValueError("dictation and voice calls need keys of their own")
         if "live_budget" in b:
             b["live_budget_at"] = time.time()  # (the balance as of now: calls from here on count down from it)

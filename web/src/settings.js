@@ -157,23 +157,31 @@ function sizeControl(wrap, { value, dflt, onChange, lo = 8, hi = 40 }) {
   wrap.appendChild(box);
 }
 /* A row: label and what it does on the left, the control on the right (stack: the control below, full width). */
-/* A key the user sets (dictation, voice calls): its button shows it; a click takes the next key pressed (with ⌘, ⌃, ⌥ or
-   ⇧; Esc cancels); one another shortcut has is refused, saying whose. Reset: the default. */
+/* The keys the user sets (dictation, voice calls; up to four each, any of them works): a button per key (a click takes
+   the next key pressed in its place: with ⌘, ⌃, ⌥ or ⇧, a right-hand one alone, or two or more alone; Esc cancels), ×
+   removes one, + Add takes another; a key another shortcut has is refused, saying whose. Reset: the default. */
 function keyRecorder(wrap, name) {
-  const btn = document.createElement("button"), reset = document.createElement("button");
-  btn.type = reset.type = "button"; btn.className = "btn keyrec"; reset.className = "btn sm keyreset"; reset.textContent = "Reset";
-  const show = () => { btn.textContent = keyLabel(customKey(name)); reset.hidden = customKey(name) === KEY_DEFAULTS[name]; };
-  const save = combo => api("POST", "/api/settings", { ["key_" + name]: combo })
-    .then(st => { S.settings = st; rebindCustomKeys(); show(); }).catch(e => { toast(e.message); show(); });
+  wrap.classList.add("keyrecs");
+  let at = -1;  // (the key being recorded: its index; the count of them: a new one)
+  const draw = () => {
+    const ks = customKeys(name), btn = (i, label) => `<button type="button" class="btn keyrec${i === at ? " on" : ""}" data-i="${i}">${esc(label)}</button>`;
+    wrap.innerHTML = ks.map((k, i) => `<span class="keychip">${btn(i, i === at ? "Press the keys… (Esc cancels)" : keyLabel(k))}${ks.length > 1 && at < 0
+        ? `<button type="button" class="keyx" data-x="${i}" title="Remove this key" aria-label="Remove ${esc(keyLabel(k))}">×</button>` : ""}</span>`).join("")
+      + (at === ks.length ? `<span class="keychip">${btn(at, "Press the keys… (Esc cancels)")}</span>`
+         : ks.length < 4 && at < 0 ? `<button type="button" class="btn sm keyadd" title="Another key for it: any of them works">+ Add</button>` : "")
+      + (ks.join(" ") !== KEY_DEFAULTS[name] && at < 0 ? `<button type="button" class="btn sm keyreset">Reset</button>` : "");
+  };
+  const save = list => api("POST", "/api/settings", { ["key_" + name]: list.join(" ") })
+    .then(st => { S.settings = st; rebindCustomKeys(); draw(); }).catch(e => { toast(e.message); draw(); });
   let mods = "", side = "";  // (the most modifiers held at once, and the code of one held alone: let go with no key, they are the key)
-  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); removeEventListener("keyup", up, true); btn.classList.remove("on"); };
+  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); removeEventListener("keyup", up, true); };
   function up(e) {
     if (!["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (modsOf(e)) return;  // (some still down)
     const m = mods, one = side; mods = ""; side = "";
     if (m.length === 1 && /Right$/.test(one)) { stop(); check(one); return; }  // (a right-hand one alone: right ⌥)
-    if (m.length < 2) { if (m) { stop(); toast("A right-hand ⌘ ⌃ ⌥ ⇧ alone, two or more of them, or one with a key"); show(); } return; }
+    if (m.length < 2) { if (m) { stop(); toast("A right-hand ⌘ ⌃ ⌥ ⇧ alone, two or more of them, or one with a key"); at = -1; draw(); } return; }
     stop(); check(m + ":");
   }
   function take(e) {
@@ -184,22 +192,31 @@ function keyRecorder(wrap, name) {
     stop(); check(combo);
   }
   function check(combo) {
-    if (combo === "Escape") { show(); return; }
-    if (!combo.includes(":") && !/^(Alt|Meta|Control|Shift)Right$/.test(combo)) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it, or two or more of them alone (a key alone is typing)"); show(); return; }
-    const other = Object.keys(KEY_DEFAULTS).find(n => n !== name && customKey(n) === combo);
+    const i = at; at = -1;
+    if (combo === "Escape") { draw(); return; }
+    if (!combo.includes(":") && !/^(Alt|Meta|Control|Shift)Right$/.test(combo)) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it, or two or more of them alone (a key alone is typing)"); draw(); return; }
+    const ks = customKeys(name);
+    if (ks.includes(combo) && ks[i] !== combo) { toast(`${keyLabel(combo)} is already one of its keys`); draw(); return; }
+    const other = Object.keys(KEY_DEFAULTS).find(n => n !== name && customKeys(n).includes(combo));
     const mine = Object.values(CUSTOM_KEYS);
     let owner = null; for (const [, rows] of SHORTCUTS) for (const r of rows) if (!mine.includes(r[4]) && (r[2] === combo || (Array.isArray(r[2]) && r[2].includes(combo)))) owner = r;
-    if (other || owner) { toast(`${keyLabel(combo)} is ${other ? (other === "voice" ? "the voice call's" : "dictation's") : `taken: ${owner[1].split(/[:(]/)[0].trim()}`}`); show(); return; }
-    save(combo);
+    if (other || owner) { toast(`${keyLabel(combo)} is ${other ? (other === "voice" ? "the voice call's" : "dictation's") : `taken: ${owner[1].split(/[:(]/)[0].trim()}`}`); draw(); return; }
+    const list = [...ks]; list[i] = combo;
+    save(list);
   }
-  btn.addEventListener("click", () => {
-    if (KEY_RECORDING) { stop(); show(); return; }
-    KEY_RECORDING = true; mods = ""; btn.classList.add("on"); btn.textContent = "Press the keys… (Esc cancels)";
+  const record = i => {
+    if (KEY_RECORDING) { stop(); at = -1; draw(); return; }
+    KEY_RECORDING = true; mods = ""; at = i; draw();
     addEventListener("keydown", take, true); addEventListener("keyup", up, true);
+  };
+  wrap.addEventListener("click", e => {
+    const t = e.target.closest("button"); if (!t) return;
+    if (t.classList.contains("keyrec")) record(+t.dataset.i);
+    else if (t.classList.contains("keyadd")) record(customKeys(name).length);
+    else if (t.classList.contains("keyx")) save(customKeys(name).filter((_, k) => k !== +t.dataset.x));
+    else if (t.classList.contains("keyreset")) save([KEY_DEFAULTS[name]]);
   });
-  reset.addEventListener("click", () => save(KEY_DEFAULTS[name]));
-  wrap.append(btn, reset); show();
-  return btn;
+  draw();
 }
 function setRow(pane, label, desc = "", { stack = false } = {}) {
   const row = document.createElement("div"); row.className = "set-row" + (stack ? " stack" : "");
@@ -495,8 +512,8 @@ async function settingsVoice(pane, keys) {
       on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
   dictWords(setRow(pane, "Your words", "What the transcriber should know: the words you give here (names, jargon), and what it learns as you go: the technical words of what you send, and your fixes to a dictated text before you send it (heard → meant, applied the next time). Kept on this Mac.", { stack: true }));
   setHeading(pane, "Keys");
-  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go)."), "dictate");
-  keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them."), "voice");
+  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go). + Add: another key, any of them works."), "dictate");
+  keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them. + Add: another key."), "voice");
   setHeading(pane, "Listening and cost");
   keys.push(dropdown(setRow(pane, "Standby after", "With nothing said either way for this long, it rests: $0.02 a minute instead of $0.05. Speaking wakes it (the first reply after is a little slower)."), {
     value: String(st().live_idle_s ?? 30), onChange: v => put("live_idle_s", +v),

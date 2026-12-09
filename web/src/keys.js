@@ -102,9 +102,9 @@ function onKey(e) {
     if (o) { consume(); answerAsk(S.current, a.id, { option: o.id }); return; }
   }
   // A voice call's keys work anywhere (a dialog, a menu, an editor, the terminal): ⌘⇧A mutes, its key (⌘⇧V) hangs up.
-  if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || combo === customKey("voice"))) {
+  if (!EMBED && typeof voiceBusy === "function" && voiceBusy() && (combo === "MS:KeyA" || customKeys("voice").includes(combo))) {
     consume();
-    if (combo === customKey("voice")) voiceStop();  // (this page's call or another device's: never a second one)
+    if (customKeys("voice").includes(combo)) voiceStop();  // (this page's call or another device's: never a second one)
     else if (voiceLive()) voiceMute();
     else toast("Mute works on the device that holds the call");
     return;

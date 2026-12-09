@@ -3409,6 +3409,49 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_dictation_and_call_keys_several(self):
+        """Settings → Voice → Keys: + Add takes another key (any of them works), × removes one, Reset gives back the
+        default; a key of the other's is refused. Both of dictation's start it; both of the call's are bound."""
+        sid = self.new_session("several-keys")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.route("**/api/dictate*", lambda route, req: route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"raw": "hi", "text": "hi", "level": "light"})))
+            page.evaluate(mic)
+            try:
+                page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
+                drow = page.locator(".settings-modal .set-row", has_text="Dictate").filter(has=page.locator(".keyadd")).first
+                drow.locator(".keyadd").click(); page.keyboard.press("Control+Alt+KeyD")
+                page.wait_for_function("() => S.settings.key_dictate === 'AltRight CA:KeyD'", timeout=5000)
+                self.assertEqual(drow.locator(".keyrec").all_inner_texts(), ["Right ⌥", "⌃⌥D"], name)
+                vrow = page.locator(".settings-modal .set-row", has_text="Voice call").filter(has=page.locator(".keyrec")).first
+                vrow.locator(".keyadd").click(); page.keyboard.press("Control+Alt+KeyD")  # (dictation's: refused)
+                page.wait_for_timeout(200)
+                self.assertIn("dictation's", page.inner_text("#toast"), name)
+                vrow.locator(".keyadd").click(); page.keyboard.press("Meta+Shift+KeyY")
+                page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV MS:KeyY'", timeout=5000)
+                self.assertTrue(page.evaluate("BINDINGS.has('MS:KeyV') && BINDINGS.has('MS:KeyY')"), name)
+                page.screenshot(path=f"/tmp/orbit-keys-several-{name}.png")
+                vrow.locator(".keyx").nth(1).click()
+                page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV' && !BINDINGS.has('MS:KeyY')", timeout=5000)
+                page.keyboard.press("Escape"); page.wait_for_timeout(200)
+                if page.locator(".settings-modal").count(): page.evaluate("closeModal(); 0")
+                # the added key dictates
+                page.click("#inputhost .cm-content")
+                page.keyboard.down("Control"); page.keyboard.down("Alt"); page.keyboard.down("KeyD")
+                page.wait_for_selector("#dictbtn.rec", timeout=5000); page.wait_for_timeout(600)
+                page.keyboard.up("KeyD"); page.keyboard.up("Alt"); page.keyboard.up("Control")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertIn("⌃⌥D", page.evaluate("document.querySelector('#dictbtn').title"), name)
+            finally:
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
+                page.wait_for_function("() => S.settings.key_dictate === 'AltRight' && S.settings.key_voice === 'MS:KeyV'", timeout=5000)
+                page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
+
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
         recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to

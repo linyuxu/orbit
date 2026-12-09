@@ -9,7 +9,10 @@
 /* The keys of dictation and voice calls are the user's (Settings → Voice → Keys: key_dictate, key_voice), written as
    keys.js comboOf writes them ("A:Space", "MS:KeyV"). */
 const KEY_DEFAULTS = { dictate: "AltRight", voice: "MS:KeyV" };
-const customKey = name => (typeof S !== "undefined" && S.settings && S.settings["key_" + name]) || KEY_DEFAULTS[name];
+/* Each may have several (Settings: + Add), kept as one string, a space between ("AltRight CA:KeyD"); customKey: the first. */
+const customKeys = name => String((typeof S !== "undefined" && S.settings && S.settings["key_" + name]) || KEY_DEFAULTS[name]).split(/\s+/).filter(Boolean);
+const customKey = name => customKeys(name)[0];
+const keyLabels = name => customKeys(name).map(keyLabel).join(" or ");
 const KEY_NAMES = { Space: "Space", Enter: "⏎", Backspace: "⌫", Tab: "⇥", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[",
   BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", ArrowUp: "↑", ArrowDown: "↓",
   ArrowLeft: "←", ArrowRight: "→" };
@@ -241,15 +244,16 @@ document.addEventListener("click", e => { if (e.target.closest && e.target.close
    pressed again). Esc cancels. */
 addEventListener("keydown", e => {
   if (e.key === "Escape" && (DICT.rec || DICT.busy)) { if (DICT.rec) dictStop(true); e.preventDefault(); e.stopImmediatePropagation(); return; }
-  if (KEY_RECORDING || typeof comboOf !== "function" || comboOf(e) !== customKey("dictate")) return;
+  if (KEY_RECORDING || typeof comboOf !== "function" || !customKeys("dictate").includes(comboOf(e))) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.repeat) return;
   if (DICT.rec) { dictStop(); return; }
+  DICT.key = comboOf(e);  // (which of its keys: its letting go ends a held one)
   dictStart(null, true);
 }, true);
 addEventListener("keyup", e => {  // (held: the key let go, or one of its modifiers)
-  if (!DICT.rec || !DICT.held || chordOf("dictate")) return;
-  const [m, k] = customKey("dictate").split(":"), mods = { M: "Meta", C: "Control", A: "Alt", S: "Shift" };
+  if (!DICT.rec || !DICT.held || !DICT.key || isChordKey(DICT.key)) return;
+  const [m, k] = DICT.key.split(":"), mods = { M: "Meta", C: "Control", A: "Alt", S: "Shift" };
   if (e.code !== k && ![...m].some(c => mods[c] === e.key)) return;
   if (Date.now() - DICT.t0 > HOLD_MS) dictStop(); else DICT.held = false;
 }, true);
@@ -262,14 +266,12 @@ const MOD_KEYS = { Meta: "M", Control: "C", Alt: "A", Shift: "S" };
 const SIDE_KEY = /^(Alt|Meta|Control|Shift)Right$/;
 const modsOf = e => (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
 const isChordKey = k => k.endsWith(":") || SIDE_KEY.test(k);
-const chordOf = name => isChordKey(customKey(name));
 /* On a modifier's keydown: which chord key it completes (with nothing else held), if any. */
 function chordHit(e) {
   const m = modsOf(e);
-  for (const name of ["dictate", "voice"]) {
-    const k = customKey(name);
-    if (k.endsWith(":") ? m === k.slice(0, -1) : SIDE_KEY.test(k) && e.code === k && m === MOD_KEYS[e.key]) return name;
-  }
+  for (const name of ["dictate", "voice"])
+    for (const k of customKeys(name))
+      if (k.endsWith(":") ? m === k.slice(0, -1) : SIDE_KEY.test(k) && e.code === k && m === MOD_KEYS[e.key]) return name;
   return "";
 }
 addEventListener("keydown", e => {
@@ -315,5 +317,5 @@ function dictLearn(sent) {
 }
 function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }
 /* A 🎤 for a field: its button (asides.js puts one in each Ask box and follow-up field). */
-const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (${keyLabel(customKey("dictate"))})" aria-label="Dictate">${I("mic", 14)}</button>` : "";
+const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (${keyLabels("dictate")})" aria-label="Dictate">${I("mic", 14)}</button>` : "";
 { const b = $("#dictbtn"); if (b) { b.innerHTML = I("mic", document.getElementById("quotebtn") ? 16 : 22); b.hidden = !dictOk(); } }

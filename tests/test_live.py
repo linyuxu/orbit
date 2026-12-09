@@ -745,6 +745,11 @@ class LiveTest(test_skeleton.SkeletonTest):
                 self.assertEqual(self.req("POST", "/api/settings", {"key_voice": bad})[0], 400, bad)
             code, r = self.req("POST", "/api/settings", {"key_voice": "CA:KeyD"})
             self.assertEqual(code, 400); self.assertIn("keys of their own", r["error"])
+            # several keys each, a space between: any of them works; none shared, none twice, four at most
+            self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": " AltRight   CA:KeyJ "})[1]["key_dictate"], "AltRight CA:KeyJ")
+            self.assertEqual(self.req("POST", "/api/settings", {"key_voice": "MS:KeyV MS:KeyY"})[0], 200)
+            for bad in ("AltRight AltRight", "A:KeyA A:KeyB A:KeyC A:KeyD A:KeyE", "AltRight Space", "", "AltRight MS:KeyY"):
+                self.assertEqual(self.req("POST", "/api/settings", {"key_dictate": bad})[0], 400, bad)
         finally:
             self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
 

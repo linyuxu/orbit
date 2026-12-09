@@ -9,6 +9,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   dictation kept its first second (often silent: "no words heard"), or half a second with the start sound played
   before it. In Safari on an iPhone or iPad, dictation has no sounds. Dictation's sounds are each device's: on a
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
+- Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
+  of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
 - Settings → Appearance → **Chinese font** (PingFang SC by default; "Each font's own" as before): the Chinese of the
   interface, conversation, note and code fonts, their Latin unchanged; the list has Orbit's Noto Sans SC and the
   installed Chinese families. Code in answers follows Code size (1 px smaller; it was a fixed 12 px). Asked by corp

@@ -125,3 +125,9 @@
 /* ⌘⇧K: a side question and its answer (shell.js sideQuestion) */
 .dialog .sideq-q { color:var(--ink-2); font-size:var(--fs-meta); margin-bottom:8px; white-space:pre-wrap; }
 .dialog .sideq-a { max-height:50vh; overflow:auto; line-height:1.5; }
+/* Settings → Voice → Keys: several keys each (settings.js keyRecorder) */
+.set-ctl.keyrecs { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+.keyrecs .keychip { display:inline-flex; align-items:center; }
+.keyrecs .keyx { border:0; background:none; color:var(--ink-3); cursor:pointer; padding:0 4px; font-size:14px; line-height:1; }
+.keyrecs .keyx:hover { color:var(--ink); }
+.keyrecs .btn.keyreset, .keyrecs .btn.keyadd { margin-left:0; }

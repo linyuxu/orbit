@@ -338,15 +338,19 @@ for (const [, rows] of SHORTCUTS) for (const [, , combo, fn] of rows) {
 }
 /* The keys the user sets (Settings → Voice → Keys): their rows here, the bindings and the buttons' titles follow. */
 const CUSTOM_KEYS = { voice: "Voice call", dictate: "Dictate" };  // setting → its row's command name
+const CUSTOM_BOUND = new Map();  // combo → its row's command, as bound (each may have several keys: all bound, the row shows them)
 function rebindCustomKeys() {
+  for (const [c, fn] of CUSTOM_BOUND) if (BINDINGS.get(c) === fn) BINDINGS.delete(c);
+  CUSTOM_BOUND.clear();
   for (const [name, title] of Object.entries(CUSTOM_KEYS))
     for (const [, rows] of SHORTCUTS) for (const r of rows) if (r[4] === title) {
       if (BINDINGS.get(r[2]) === r[3]) BINDINGS.delete(r[2]);
-      r[2] = customKey(name); r[0] = keyLabel(r[2]); BINDINGS.set(r[2], r[3]);
+      r[2] = customKey(name); r[0] = customKeys(name).map(keyLabel).join(" · ");
+      for (const c of customKeys(name)) { BINDINGS.set(c, r[3]); CUSTOM_BOUND.set(c, r[3]); }
     }
   const d = $("#dictbtn"), c = $("#callbtn");
-  if (d) d.title = `Dictate: hold to talk, or tap and tap again (${keyLabel(customKey("dictate"))}); the text goes in here, cleaned up`;
-  if (c) c.title = `Voice call with this session (${keyLabel(customKey("voice"))})`;
+  if (d) d.title = `Dictate: hold to talk, or tap and tap again (${keyLabels("dictate")}); the text goes in here, cleaned up`;
+  if (c) c.title = `Voice call with this session (${keyLabels("voice")})`;
 }
 const WORKS_WITHOUT_COMBO = new Set(["⏎", "Esc", "↑↓ PgUp PgDn ⌃V ⌥V", "Home End ⌥⇧, ⌥⇧.", "⌃X 1", "⌃Space · ⌃G", "⌃W · ⌥W · ⌃Y", "⌃S · ⌃R",
   "⌃V · ⌥V", "⌃L", "⌥⇧, · ⌥⇧.", "Tab · ⇧Tab", "⌃/ · ⌘Z ⌘⇧Z", "⌃X H", "⌥-click · ⌘-click"]);
