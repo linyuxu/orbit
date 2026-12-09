@@ -9,6 +9,10 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   dictation kept its first second (often silent: "no words heard"), or half a second with the start sound played
   before it. In Safari on an iPhone or iPad, dictation has no sounds. Dictation's sounds are each device's: on a
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
+- Settings → Appearance → **Chinese font** (PingFang SC by default; "Each font's own" as before): the Chinese of the
+  interface, conversation, note and code fonts, their Latin unchanged; the list has Orbit's Noto Sans SC and the
+  installed Chinese families. Code in answers follows Code size (1 px smaller; it was a fixed 12 px). Asked by corp
+  (Req #56).
 - **Dictation learns your words** (as Typeless): every message sent teaches its technical words, and a dictated text
   you edit before sending teaches the fix (heard → meant). The transcriber gets your words as keywords, ahead of the
   session's; the clean-up gets your fixes. It also writes a word spelled letter by letter whole (that spelling

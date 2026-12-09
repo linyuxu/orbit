@@ -159,6 +159,40 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.locator(".menu .row").filter(has_text="⌘⏎ to send").click()
                 self.assertFalse(page.evaluate("enterSends()"))
 
+    def test_chinese_font_and_code_in_answers(self):
+        """Settings → Appearance → Chinese font (corp, Req #56): PingFang SC by default, right after each stack's first
+        (Latin) font; a system font's stack (-apple-system) has it first; "Each font's own" leaves the stacks as they
+        were; the list offers the built-in Noto Sans SC and the installed Chinese families only. Code in answers
+        follows Code size (1 px smaller)."""
+        for name, page in self.each():
+            self.open(page)
+            css = "(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim())"
+            try:
+                self.assertTrue(page.evaluate(f"{css}('--font')").startswith('"Orbit Sans","PingFang SC","Orbit CJK"'), name)
+                self.assertTrue(page.evaluate(f"{css}('--mono')").startswith('"Orbit Mono","PingFang SC"'), name)
+                page.evaluate("setPref('cjkFont', 'Songti SC'); setPref('uiFont', 'SF Pro'); 0")
+                self.assertTrue(page.evaluate(f"{css}('--font')").startswith('"Songti SC",-apple-system'), name)
+                page.evaluate("setPref('cjkFont', ''); 0")
+                self.assertEqual(page.evaluate(f"{css}('--font')"), page.evaluate("fontStack('SF Pro')"), name)
+                page.evaluate("setPref('uiFont', 'Inter'); setPref('codeSize', 16); 0")
+                self.assertEqual(page.evaluate(f"{css}('--font')"), '"Orbit Sans","Orbit CJK",sans-serif', name)
+                fs = page.evaluate("""(() => { const d = document.createElement('div'); d.className = 'md';
+                  d.innerHTML = '<div class="pre"><pre><code>x</code></pre></div>'; document.body.append(d);
+                  const v = getComputedStyle(d.querySelector('pre')).fontSize; d.remove(); return v; })()""")
+                self.assertEqual(fs, "15px", name)
+                page.evaluate("settingsDialog('appearance'); 0")
+                page.wait_for_selector(".settings-modal .fontbtn", timeout=5000)
+                btn = page.locator(".settings-modal .set-row", has_text="Chinese font").locator(".fontbtn")
+                self.assertIn("Each font's own", btn.inner_text(), name)
+                btn.click()
+                page.wait_for_function("() => [...document.querySelectorAll('.fontbox:not([hidden]) .fr')].some(r => /Noto Sans SC/.test(r.textContent))", timeout=5000)
+                rows = page.evaluate("[...document.querySelectorAll('.fontbox:not([hidden]) .fr[data-i]')].map(r => r.textContent)")
+                self.assertTrue(rows[0].startswith("Each font's own") and "Noto Sans SC" in rows[1], rows[:3])
+                self.assertFalse([r for r in rows if r.startswith(("Inter", "Helvetica", "Menlo"))], name)
+                page.keyboard.press("Escape"); page.evaluate("closeModal && closeModal(); 0")
+            finally:
+                page.evaluate("const p = readPrefs(); delete p.cjkFont; p.uiFont = 'Inter'; p.codeSize = 14; LS.set('prefs', p); applyPrefs(); 0")
+
     def test_home_stays_in_front_after_reload(self):
         gid = self.group("Reloaded", color="#2a78d6")
         self.session_in(gid, "a session")

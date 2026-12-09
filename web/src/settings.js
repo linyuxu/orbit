@@ -9,7 +9,8 @@
    that everyone should get drops the Appearance prefs saved before it, once. */
 const PREFS_V = 2;
 const PREFS_DEFAULT = { v: PREFS_V, weight: "regular", readSize: 14, noteFont: "Inconsolata", noteSize: 15, readWidth: "full",
-                        uiFont: "Inter", uiSize: 12, readFont: "Consolas", codeFont: "Inconsolata", codeSize: 14, termFont: "iterm", groupTint: true, theme: "", petName: "" };  // (Inconsolata 14 ≈ Consolas 13)
+                        uiFont: "Inter", uiSize: 12, readFont: "Consolas", codeFont: "Inconsolata", codeSize: 14, termFont: "iterm", groupTint: true, theme: "", petName: "",
+                        cjkFont: "PingFang SC" };  // (Inconsolata 14 ≈ Consolas 13)
 /* (The conversation's Consolas is Microsoft's and cannot be shipped: where it is not installed, its stack falls to the
    built-in Inconsolata, a font made after it.) */
 /* A font missing on this machine (SF Pro and SF Mono are Apple's, Consolas Microsoft's: neither may be shipped) falls
@@ -39,6 +40,15 @@ const FONT_LABELS = { "New York": "New York (serif)", "Inter": "Inter · built i
 const quoteFont = name => `"${String(name).replace(/["\\]/g, "")}"`;
 const fontStack = name => FONT_PRESETS[name] || MONO_PRESETS[name] || `${quoteFont(name)},"Orbit Sans",${CJK_STACK},sans-serif`;
 const monoStack = name => MONO_PRESETS[name] || `${quoteFont(name)},"Orbit Mono",${CJK_STACK},monospace`;
+/* Chinese font (Settings → Appearance; "" is each font's own): right after a stack's first (Latin) font, so the Latin
+   stays the chosen font and its Chinese falls to this one; a system font's stack (-apple-system, ui-serif: they carry
+   Chinese of their own) has it first. Where it is missing, the stack falls through as before. Not the terminal. */
+const CJK_FAMILY = /PingFang|Hiragino|Songti|Kaiti|Heiti|Lantinghei|Yuanti|YaHei|Baoli|Hannotate|HanziPen|Libian|Wawati|Weibei|Xingkai|STHeiti|STSong|STKaiti|STFangsong|SimSun|SimHei|NSimSun|FangSong|KaiTi|DengXian|Noto Sans (SC|TC|CJK)|Noto Serif (SC|TC|CJK)|Source Han|LXGW|[\u3400-\u9fff]/;
+const withCjk = (stack, p = readPrefs()) => {
+  if (!p.cjkFont) return stack;
+  const f = quoteFont(p.cjkFont), i = stack.indexOf(",");
+  return /^(-apple-system|ui-)/.test(stack) ? `${f},${stack}` : i < 0 ? `${stack},${f}` : `${stack.slice(0, i)},${f}${stack.slice(i)}`;
+};
 const clampSize = (v, lo = 8, hi = 40) => Math.round(Math.max(lo, Math.min(hi, +v || 0)) * 2) / 2;
 const UI_SIZE = [10, 15];  // the interface size's range: menus, rows and bars are laid out for about these
 /* Text weight: how far every weight moves (the fonts are variable) and whether strokes are the thinner antialiased
@@ -77,14 +87,14 @@ function applyPrefs(p = readPrefs(), tell = true) {
   document.documentElement.style.setProperty("--wd", String(w.d));
   const r = document.documentElement.style;
   const tf = (THEMES[p.theme] || {}).font;  // (a theme's font, where this machine has it, before the chosen one)
-  r.setProperty("--font", tf ? `${tf},${fontStack(p.uiFont)}` : fontStack(p.uiFont));
+  r.setProperty("--font", tf ? `${tf},${withCjk(fontStack(p.uiFont), p)}` : withCjk(fontStack(p.uiFont), p));
   r.setProperty("--read-font", tf && p.readFont === PREFS_DEFAULT.readFont ? "var(--font)"  // (a theme's font for the conversation too, unless one was chosen)
-    : p.readFont ? fontStack(p.readFont) : "var(--font)");
-  r.setProperty("--mono", monoStack(p.codeFont));
+    : p.readFont ? withCjk(fontStack(p.readFont), p) : "var(--font)");
+  r.setProperty("--mono", withCjk(monoStack(p.codeFont), p));
   r.setProperty("--code-size", clampSize(p.codeSize) + "px");
   r.setProperty("--ui-k", String(clampSize(p.uiSize, ...UI_SIZE) / 12));  // every interface font size is written for 12
   r.setProperty("--read-size", clampSize(p.readSize) + "px");
-  r.setProperty("--note-font", fontStack(p.noteFont));
+  r.setProperty("--note-font", withCjk(fontStack(p.noteFont), p));
   r.setProperty("--note-size", clampSize(p.noteSize) + "px");
   r.setProperty("--col", p.readWidth === "full" ? "min(100%, 2000px)" : "min(100%, 900px)");  // U8: a reading column (or the whole pane)
   if (typeof SH !== "undefined" && SH.term) applyTermFont();  // the ⌘J terminal: iTerm's font, or the code font (shell.js)
@@ -522,12 +532,12 @@ async function settingsVoice(pane, keys) {
 }
 /* A font row: the font in use (shown in itself); a click opens the list under the row: presets, then every installed
    family, each shown in itself; typing filters, ↑↓ (^N ^P) pick, ⏎ or Esc closes. One list open at a time. */
-function fontPicker(pane, keys, { label, desc, key, mono = false, inherit = "" }) {
-  const stack = mono ? monoStack : fontStack, presets = mono ? MONO_PRESETS : FONT_PRESETS;
+function fontPicker(pane, keys, { label, desc, key, mono = false, inherit = "", cjk = false }) {
+  const stack = cjk ? (n => `${quoteFont(n)},var(--font)`) : mono ? monoStack : fontStack, presets = mono ? MONO_PRESETS : FONT_PRESETS;
   const ctl = setRow(pane, label, desc);
   const row = ctl.closest(".set-row");
   let cur = readPrefs()[key], rows = [];
-  const shown = n => n === "" ? inherit : (FONT_LABELS[n] || n);
+  const shown = n => n === "" ? inherit : cjk && n === "Orbit CJK" ? "Noto Sans SC · built in" : (FONT_LABELS[n] || n);
   ctl.innerHTML = `<button type="button" class="dd fontbtn"></button>`;
   const btn = ctl.querySelector("button");
   const drawBtn = () => {
@@ -541,11 +551,12 @@ function fontPicker(pane, keys, { label, desc, key, mono = false, inherit = "" }
   const draw = (scroll = true) => {
     const f = q.value.trim();
     const builtin = Object.keys(BUILTIN_FONTS).filter(n => !mono || BUILTIN_FONTS[n].mono);  // (a text font may be monospaced: notes)
-    const names = [...(inherit ? [""] : []), ...builtin, ...Object.keys(presets).filter(n => !BUILTIN_FONTS[n]), null,
-                   ...(FONTS || []).filter(n => !presets[n] && !BUILTIN_FONTS[n] && (!mono || !FONT_PRESETS[n]))];
+    const names = cjk ? ["", "Orbit CJK", null, ...(FONTS || []).filter(n => CJK_FAMILY.test(n))]  // (Chinese families only)
+      : [...(inherit ? [""] : []), ...builtin, ...Object.keys(presets).filter(n => !BUILTIN_FONTS[n]), null,
+         ...(FONTS || []).filter(n => !presets[n] && !BUILTIN_FONTS[n] && (!mono || !FONT_PRESETS[n]))];
     rows = names.filter(n => n === null ? !f : !f || fuzzy(f, shown(n)) >= 0);
     list.innerHTML = rows.map((n, i) => n === null ? `<div class="sep"></div>` :
-      `<div class="fr${n === cur ? " sel" : ""}" data-i="${i}" style="font-family:${esc(n === "" ? "var(--font)" : stack(n))}">${esc(shown(n))}</div>`).join("")
+      `<div class="fr${n === cur ? " sel" : ""}" data-i="${i}" style="font-family:${esc(n === "" ? "var(--font)" : stack(n))}">${esc(shown(n))}${cjk && n ? " · 中文字体" : ""}</div>`).join("")
       + (FONTS === null ? `<div class="fr muted">Loading the installed fonts…</div>` : "");
     const sel = list.querySelector(".fr.sel");
     if (sel && scroll) sel.scrollIntoView({ block: "nearest" });
@@ -605,7 +616,8 @@ function settingsAppearance(pane, keys) {
   fontPicker(pane, keys, { label: "Note font", desc: "Notes and Markdown files.", key: "noteFont" });
   sizeControl(setRow(pane, "Note size", "Notes and Markdown files."), { value: p.noteSize, dflt: PREFS_DEFAULT.noteSize, onChange: v => setPref("noteSize", v) });
   fontPicker(pane, keys, { label: "Code font", desc: "Code files, code in answers and notes (and the terminal, when set below).", key: "codeFont", mono: true });
-  sizeControl(setRow(pane, "Code size", "Code files, and the terminal when it uses the code font."), { value: p.codeSize, dflt: PREFS_DEFAULT.codeSize, onChange: v => setPref("codeSize", v) });
+  fontPicker(pane, keys, { label: "Chinese font", desc: "The Chinese in every font above (their Latin stays theirs): PingFang SC by default; Each font's own keeps each font's.", key: "cjkFont", cjk: true, inherit: "Each font's own" });
+  sizeControl(setRow(pane, "Code size", "Code files, code in answers (1 px smaller), and the terminal when it uses the code font."), { value: p.codeSize, dflt: PREFS_DEFAULT.codeSize, onChange: v => setPref("codeSize", v) });
   const tf = setRow(pane, "Terminal font", "The ⌘J terminal: the font, size and spacing of iTerm's default profile (where that font is installed), or the code font.");
   keys.push(dropdown(tf, { value: p.termFont === "code" ? "code" : "iterm",
     options: [{ value: "iterm", label: "Like iTerm" }, { value: "code", label: "The code font" }], onChange: v => setPref("termFont", v) }));
