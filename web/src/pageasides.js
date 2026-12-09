@@ -5,9 +5,11 @@
    pages' part):
      to Orbit    page-ready · page-sel {sel: {quote, prefix, suffix, rect} | null} · page-mark {k, rect} (a highlight
                  clicked) · page-pos {k, rect} (the open box's text moved: a scroll) · page-press · page-esc ·
-                 page-menu {sel} (⌘E with a selection); each with the page's source, title and width (vw)
+                 page-menu {sel} (⌘E with a selection) · page-zoom {z} (⌘= ⌘- ⌘0 here: kept per page); each
+                 with the page's source, title and width (vw)
      from Orbit  page-marks {asides: [{k, quote, title}]} (the highlights, drawn again each time) · page-open {k}
-                 (which text the open box is at: "sel", a highlight's k, or null) · page-unselect
+                 (which text the open box is at: "sel", a highlight's k, or null) · page-unselect · page-zoom {z}
+                 (the page's kept zoom) · page-zoom-step {d} (the Mac app's ⌘= ⌘- ⌘0: its menu has them)
    Text is found as Orbit finds a quote in an answer: whitespace not compared. */
 (function () {
   if (window.__orbitPageAsides || window.parent === window || !window.__ORBIT_PAGE__) return;
@@ -111,7 +113,19 @@
     e.preventDefault();
     post({ orbit: "page-mark", k: +m.dataset.k, rect: box(m.getBoundingClientRect()) });
   }, true);
+  /* Zoom, as a PDF's: ⌘= ⌘- ⌘0 (×1.1, ÷1.1, back to 1; 0.3–4), kept by Orbit for this page's source. */
+  var zoom = 1;
+  var setZoom = function (z) {
+    zoom = Math.max(0.3, Math.min(4, Math.round((+z || 1) * 100) / 100));
+    document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+  };
+  var zoomStep = function (d) { setZoom(d === 0 ? 1 : d > 0 ? zoom * 1.1 : zoom / 1.1); post({ orbit: "page-zoom", z: zoom }); };
   document.addEventListener("keydown", function (e) {
+    if (e.metaKey && !e.ctrlKey && !e.altKey && (e.code === "Equal" || e.code === "Minus" || (e.code === "Digit0" && !e.shiftKey))) {
+      e.preventDefault(); e.stopPropagation();
+      zoomStep(e.code === "Equal" ? 1 : e.code === "Minus" ? -1 : 0);
+      return;
+    }
     if (e.key === "Escape") post({ orbit: "page-esc" });
     else if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyE") {
       var x = sel();
@@ -124,6 +138,8 @@
     if (m.orbit === "page-marks") { asides = Array.isArray(m.asides) ? m.asides : []; draw(); }
     else if (m.orbit === "page-open") open = m.k === undefined ? null : m.k;
     else if (m.orbit === "page-unselect") { try { window.getSelection().removeAllRanges(); } catch (er) { /* none */ } lastSent = ""; }
+    else if (m.orbit === "page-zoom") setZoom(m.z);
+    else if (m.orbit === "page-zoom-step") zoomStep(+m.d || 0);
   });
   var ready = function () { post({ orbit: "page-ready" }); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready); else ready();

@@ -213,6 +213,12 @@ window.deskKey = combo => {
   // A PDF with the keyboard takes its keys first, as from the keyboard (onKey): the Mac app's Go menu holds ⌘= ⌘− ⌘0
   // ⌘R (for a site still loading), so they come here, not through onKey.
   if (typeof pdfKey === "function" && pdfKey(combo)) return;
+  // A page Orbit shows (/show/<id>) with the keyboard: ⌘= ⌘- ⌘0 zoom it (pageasides.js), not back / forward
+  const pf = document.activeElement;
+  if (pf && pf.tagName === "IFRAME" && /\/show\//.test(pf.getAttribute("src") || "") && /^M:(Equal|Minus|Digit0)$/.test(combo)) {
+    try { pf.contentWindow.postMessage({ orbit: "page-zoom-step", d: combo === "M:Equal" ? 1 : combo === "M:Minus" ? -1 : 0 }, "*"); } catch {}
+    return;
+  }
   if (panelFocused() && panelKey(fake, combo)) return;
   const fn = BINDINGS.get(combo); if (fn) fn();
 };

@@ -882,7 +882,17 @@ function pageMessage(fr, m) {
   if (typeof m.title === "string") info.title = m.title.slice(0, 200);
   const r = x => x && typeof x === "object" && isFinite(x.left) && isFinite(x.top) ? pageRect(fr, x, +m.vw || 0) : null;
   const pops = () => [...document.querySelectorAll(".afpop")].filter(p => p._page === fr);
-  if (m.orbit === "page-ready") pageNotesLoad(fr);
+  if (m.orbit === "page-ready") {
+    pageNotesLoad(fr);
+    const z = (LS.get("pageZoom", {}) || {})[info.source];  // (its zoom, kept per source: ⌘= ⌘- ⌘0 in it)
+    if (z && z !== 1) pagePost(fr, { orbit: "page-zoom", z });
+  }
+  else if (m.orbit === "page-zoom" && info.source && isFinite(m.z)) {
+    const all = LS.get("pageZoom", {}) || {};
+    if (+m.z === 1) delete all[info.source]; else all[info.source] = Math.max(0.3, Math.min(4, +m.z));
+    const ks = Object.keys(all); if (ks.length > 300) delete all[ks[0]];
+    LS.set("pageZoom", all);
+  }
   else if (m.orbit === "page-sel") {
     const s = m.sel;
     if (!s || !askOn() || typeof s.quote !== "string" || !s.quote.trim() || !r(s.rect)) {

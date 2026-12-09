@@ -11,6 +11,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- ⌘= ⌘- ⌘0 zoom a page Orbit shows (×1.1, ÷1.1, back; 0.3–4), as a PDF's, kept per page source; in the Mac app too
+  (its menu has those keys: they reach the page with the keyboard in it). Asked by corp (Req #58).
 - A page Orbit shows (`orbit-agent show`, an .html file as a page) has ❝ Quote beside Ask for a selection, and Quote
   in its ⌘E menu: into the session in front when the page is beside it, else the session beside (its reference:
   the page's title · source). Asked by corp (Req #57).
