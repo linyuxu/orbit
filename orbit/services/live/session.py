@@ -238,8 +238,28 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def addr_kind(a: str) -> str:
+    """A candidate address's kind, not the address: v4 private / cgnat (Tailscale's 100.64/10) / clat (192.0.0/29, a
+    phone's IPv4 over IPv6-only cellular) / public; v6 global / ula / link."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(a.split("%")[0])
+    except ValueError:
+        return "name"  # (an mDNS .local name)
+    if ip.version == 4:
+        if ip in ipaddress.ip_network("100.64.0.0/10"):
+            return "v4 cgnat"
+        if ip in ipaddress.ip_network("192.0.0.0/29"):
+            return "v4 clat"
+        return "v4 private" if ip.is_private else "v4 public"
+    if ip.is_link_local:
+        return "v6 link"
+    return "v6 ula" if ip in ipaddress.ip_network("fc00::/7") else "v6 global"
+
+
 def candidates(sdp: str) -> dict:
-    """An SDP's ICE candidates counted by kind ("host udp v4": 2 …; no addresses): which paths a call could take."""
+    """An SDP's ICE candidates counted by kind ("host udp v4": 2 …) and by address kind ("v4 cgnat": 2, "v6 global":
+    4 …; never an address): which paths a call could take."""
     out: dict = {}
     for line in sdp.splitlines():
         f = line.split()
@@ -247,6 +267,8 @@ def candidates(sdp: str) -> dict:
             continue
         k = f"{f[7]} {f[2].lower()} {'v6' if ':' in f[4] else 'v4'}"
         out[k] = out.get(k, 0) + 1
+        ak = "addr " + addr_kind(f[4])
+        out[ak] = out.get(ak, 0) + 1
     out["end-of-candidates"] = "a=end-of-candidates" in sdp
     return out
 
@@ -255,13 +277,14 @@ NAT64 = 0x0064FF9B << 96  # 64:ff9b::/96, the well-known prefix (T-Mobile US's)
 
 
 def nat64(offer: str, answer: str) -> str:
-    """A phone on an IPv6-only network (T-Mobile's cellular: NAT64 to the IPv4 internet) offers IPv6 candidates only,
-    and OpenAI answers with IPv4 ones: the app's WebRTC (libwebrtc, no NAT64 synthesis for a literal address) never
-    reaches them, and the call stays "connecting". Then each IPv4 candidate gets a copy at its 64:ff9b:: address,
-    a little lower in priority; any other offer: the answer as it is."""
+    """A phone on T-Mobile's cellular (IPv6-only: NAT64 to the IPv4 internet) offers global IPv6 candidates, and its
+    IPv4 ones may be only Tailscale's or none; OpenAI answers with IPv4 candidates only, which the app's WebRTC
+    (libwebrtc: no NAT64 synthesis for a literal address) cannot reach: the call stays "connecting" (in the car, on
+    Bluetooth, 2026-12-08: never connected). So an offer with a global IPv6 candidate gets each of the answer's IPv4
+    candidates again at its 64:ff9b:: address, a little lower in priority (where there is no NAT64 that pair just
+    fails; the others are tried as before); any other offer: the answer as it is."""
     import ipaddress
-    c = candidates(offer)
-    if not any(k.endswith(" v6") for k in c) or any(k.endswith(" v4") for k in c):
+    if not candidates(offer).get("addr v6 global"):
         return answer
     out = []
     for line in answer.split("\r\n" if "\r\n" in answer else "\n"):

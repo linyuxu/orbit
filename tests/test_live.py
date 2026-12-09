@@ -699,9 +699,13 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertIn("a=candidate:4164 1 udp 2130705431 64:ff9b::acd6:e42a 3478 typ host ufrag x\r\n", r)
         self.assertIn("64:ff9b::acd6:e42a 443 typ host tcptype passive", r)
         self.assertTrue(r.startswith(ans.split("a=end")[0][:30]) and r.endswith("a=end-of-candidates\r\n"))
-        both = v6 + "a=candidate:2 1 udp 2122194687 192.168.1.5 50001 typ host generation 0\r\n"
-        self.assertEqual(live.nat64(both, ans), ans)
+        both = v6 + "a=candidate:2 1 udp 2122194687 100.79.98.52 50001 typ host generation 0\r\n"  # (Tailscale's v4 only)
+        self.assertIn("64:ff9b::acd6:e42a 3478", live.nat64(both, ans))
+        wifi = "a=candidate:2 1 udp 2122194687 192.168.1.5 50001 typ host generation 0\r\na=candidate:3 1 udp 2122194687 fd7a:115c::5 50002 typ host\r\n"
+        self.assertEqual(live.nat64(wifi, ans), ans)  # (no global IPv6: Wi-Fi's IPv4, Tailscale's ULA)
         self.assertEqual(live.nat64("v=0\r\n", ans), ans)  # (no candidates: a browser's, gathered later)
+        c = live.candidates(both + wifi)
+        self.assertEqual((c["addr v6 global"], c["addr v4 cgnat"], c["addr v4 private"], c["addr v6 ula"]), (1, 1, 1, 1))
 
     def test_dictation_learns_your_words(self):
         """Typeless's dictionary: a message sent teaches its technical words, a dictated text edited before it was sent
