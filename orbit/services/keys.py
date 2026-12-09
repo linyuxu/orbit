@@ -1,4 +1,4 @@
-"""Orbit's own API keys (Settings → Voice): OpenAI API keys, for GPT Live voice.
+"""Orbit's own API keys (Settings → Voice): OpenAI API keys (GPT Live voice, dictation), Gemini API keys (Gemini Live).
 
 Kept in <state>/secrets/_orbit.json, 0600 in a 0700 folder. Set and read on this machine only; the page learns each key's name, its
 last four characters and how it last did, never the key. Sent only to the provider it is for.
@@ -20,8 +20,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-KEYS = {"openai": {"label": "OpenAI API key", "prefix": "sk-"}}
+KEYS = {"openai": {"label": "OpenAI API key", "prefix": "sk-", "who": "OpenAI"},
+        "gemini": {"label": "Gemini API key", "prefix": "", "who": "Google"}}  # (AI Studio's keys: "AIza…", and newer forms)
 OPENAI_BASE = os.environ.get("ORBIT_OPENAI_BASE", "https://api.openai.com")  # (tests point it at a fake)
+GEMINI_BASE = os.environ.get("ORBIT_GEMINI_BASE", "https://generativelanguage.googleapis.com")
 
 
 def _file(state: Path) -> Path:
@@ -112,7 +114,7 @@ def _valid(name: str, value: str) -> str:
     v = str(value or "").strip()
     pre = KEYS[name]["prefix"]
     if any(c.isspace() for c in v) or not 20 <= len(v) <= 400 or (pre and not v.startswith(pre)):
-        raise ValueError(f"that does not look like an {KEYS[name]['label']} (it starts with {pre}, no spaces)")
+        raise ValueError(f"that does not look like a {KEYS[name]['label']}" + (f" (it starts with {pre}, no spaces)" if pre else " (no spaces)"))
     return v
 
 
@@ -194,10 +196,27 @@ def check(state: Path, name: str, kid: str = "", timeout: float = 10.0) -> dict[
     e = next((x for x in es if x["id"] == kid), None) if kid else (es[0] if es else None)
     if e is None:
         return {"ok": False, "error": "no such key" if kid else "no key is set"}
-    r = _ask(e["key"], timeout)
-    if r["ok"] or r["error"].startswith("OpenAI answered"):  # (not reaching OpenAI says nothing about the key)
+    r = _ask(e["key"], timeout) if name == "openai" else _ask_gemini(e["key"], timeout)
+    if r["ok"] or " answered " in r["error"]:  # (not reaching the provider says nothing about the key)
         note(state, e["id"], r["ok"], r.get("error", ""))
     return r
+
+
+def _ask_gemini(key: str, timeout: float) -> dict[str, Any]:
+    """Google: list one model (nothing billed)."""
+    req = urllib.request.Request(f"{GEMINI_BASE}/v1beta/models?pageSize=1", headers={"x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            r.read(4096)
+        return {"ok": True}
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read(65536)).get("error", {}).get("message") or ""
+        except (ValueError, AttributeError):
+            msg = ""
+        return {"ok": False, "error": f"Google answered {e.code}" + (f": {msg}" if msg else "")}
+    except OSError as e:
+        return {"ok": False, "error": f"could not reach Google: {e}"}
 
 
 def _ask(key: str, timeout: float) -> dict[str, Any]:

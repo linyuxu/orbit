@@ -250,8 +250,9 @@ const OPEN_IN_OPTIONS = [
    name, tried in this order: a call that one is refused (a bad key, no quota, rate-limited) goes on with the next.
    Each line: its name (edited in place), its last four characters, how it last did, ↑ (earlier in the order), Check
    and Remove; then a line to add one. This machine only. */
+const API_KEY_UI = { openai: { who: "OpenAI", ph: "sk-…" }, gemini: { who: "Gemini", ph: "AIza…" } };
 async function apiKeyRow(pane, name, desc) {
-  const ctl = setRow(pane, "OpenAI API keys", desc, { stack: true });
+  const ctl = setRow(pane, `${API_KEY_UI[name].who} API keys`, desc, { stack: true });
   ctl.classList.add("keylist");
   const when = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
   const draw = async () => {
@@ -273,7 +274,7 @@ async function apiKeyRow(pane, name, desc) {
         `<button type="button" class="btn sm" data-a="clear">Remove</button></div>`;
     }).join("") +
       `<div class="keyline keyadd">${many ? `<span class="keyn"></span>` : ""}<input class="fin keyname" data-k="name" placeholder="Name (optional)" maxlength="40" spellcheck="false">` +
-      `<input type="password" class="fin keyin" placeholder="${k.keys.length ? "Another key, tried after these: sk-…" : "sk-…"}" autocomplete="off" spellcheck="false">` +
+      `<input type="password" class="fin keyin" placeholder="${k.keys.length ? `Another key, tried after these: ${API_KEY_UI[name].ph}` : API_KEY_UI[name].ph}" autocomplete="off" spellcheck="false">` +
       `<button type="button" class="btn sm" data-a="add">Add</button></div>`;
   };
   const edit = async (body, msg) => {
@@ -298,7 +299,7 @@ async function apiKeyRow(pane, name, desc) {
       setTimeout(() => { if (a.isConnected) { delete a.dataset.sure; a.textContent = "Remove"; a.classList.remove("danger"); } }, 4000);
     } else if (a.dataset.a === "check") {
       a.disabled = true; a.textContent = "Checking…";
-      try { const r = await api("POST", "/api/keys/check", { name, id }); toast(r.ok ? "This OpenAI API key works" : r.error); }
+      try { const r = await api("POST", "/api/keys/check", { name, id }); toast(r.ok ? `This ${API_KEY_UI[name].who} API key works` : r.error); }
       catch (x) { toast(x.message); }
       draw();
     }
@@ -467,6 +468,7 @@ async function settingsVoice(pane, keys) {
   note.textContent = "Talk with a session (⌘⇧V or the blue bars by Send): what you ask becomes a request, and the answer is spoken back. A change here applies to the next call.";
   pane.appendChild(note);
   apiKeyRow(pane, "openai", "Tried in this order: if one is refused (a bad key, out of quota, rate-limited), the call uses the next. Kept on this machine (a 0600 file in Orbit's state folder), never shown again, sent only to OpenAI.");
+  apiKeyRow(pane, "gemini", "For Gemini Live (Voice provider: Gemini): AI Studio → API Keys. A paid key (a billing account: a Google AI Pro / Ultra plan's monthly credits pay first) keeps calls out of Google's training. Tried in this order; kept on this machine, sent only to Google.");
   voiceUsage(pane);
   let o;
   try { o = await api("GET", "/api/live/options"); }
