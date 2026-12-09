@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use std::io::Write;
 
 mod browser;
+mod fnkey;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -920,6 +921,7 @@ fn main() {
             for (label, frame) in saved_windows(&handle) {  // (the other windows open at the last quit)
                 let _ = make_window(&handle, &label, WebviewUrl::App("index.html".into()), frame);
             }
+            fnkey::watch(handle.clone());  // (the fn key, for the page: dictation's or the voice call's)
             boot(handle.clone());
             badge_loop(handle);
             Ok(())

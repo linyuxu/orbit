@@ -174,7 +174,9 @@ function keyRecorder(wrap, name) {
   const save = list => api("POST", "/api/settings", { ["key_" + name]: list.join(" ") })
     .then(st => { S.settings = st; rebindCustomKeys(); draw(); }).catch(e => { toast(e.message); draw(); });
   let mods = "", side = "";  // (the most modifiers held at once, and the code of one held alone: let go with no key, they are the key)
-  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); removeEventListener("keyup", up, true); };
+  const stop = () => { KEY_RECORDING = false; removeEventListener("keydown", take, true); removeEventListener("keyup", up, true); document.removeEventListener("orbitfn", fnKey); };
+  let fnAlone = false;  // (fn, in the Mac app: down then up with nothing else is the key "Fn"; dictate.js orbitFn)
+  function fnKey(e) { if (e.detail.down) { fnAlone = !mods; return; } if (fnAlone) { stop(); check("Fn"); } }
   function up(e) {
     if (!["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -185,16 +187,16 @@ function keyRecorder(wrap, name) {
     stop(); check(m + ":");
   }
   function take(e) {
-    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) { const m = modsOf(e); if (m.length > mods.length) mods = m; side = m.length === 1 ? e.code : ""; return; }
+    if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) { const m = modsOf(e); if (m.length > mods.length) mods = m; side = m.length === 1 ? e.code : ""; fnAlone = false; return; }
     e.preventDefault(); e.stopImmediatePropagation();
-    mods = "";
+    mods = ""; fnAlone = false;
     const combo = comboOf(e);
     stop(); check(combo);
   }
   function check(combo) {
     const i = at; at = -1;
     if (combo === "Escape") { draw(); return; }
-    if (!combo.includes(":") && !/^(Alt|Meta|Control|Shift)Right$/.test(combo)) { toast("Use ⌘, ⌃, ⌥ or ⇧ with it, or two or more of them alone (a key alone is typing)"); draw(); return; }
+    if (!combo.includes(":") && !/^(Alt|Meta|Control|Shift)Right$/.test(combo) && combo !== "Fn") { toast("Use ⌘, ⌃, ⌥ or ⇧ with it, or two or more of them alone (a key alone is typing)"); draw(); return; }
     const ks = customKeys(name);
     if (ks.includes(combo) && ks[i] !== combo) { toast(`${keyLabel(combo)} is already one of its keys`); draw(); return; }
     const other = Object.keys(KEY_DEFAULTS).find(n => n !== name && customKeys(n).includes(combo));
@@ -206,8 +208,8 @@ function keyRecorder(wrap, name) {
   }
   const record = i => {
     if (KEY_RECORDING) { stop(); at = -1; draw(); return; }
-    KEY_RECORDING = true; mods = ""; at = i; draw();
-    addEventListener("keydown", take, true); addEventListener("keyup", up, true);
+    KEY_RECORDING = true; mods = ""; fnAlone = false; at = i; draw();
+    addEventListener("keydown", take, true); addEventListener("keyup", up, true); document.addEventListener("orbitfn", fnKey);
   };
   wrap.addEventListener("click", e => {
     const t = e.target.closest("button"); if (!t) return;
@@ -512,7 +514,7 @@ async function settingsVoice(pane, keys) {
       on: st().live_dictate_sound !== false, label: "Dictation sounds", onChange: on => put("live_dictate_sound", on) });
   dictWords(setRow(pane, "Your words", "What the transcriber should know: the words you give here (names, jargon), and what it learns as you go: the technical words of what you send, and your fixes to a dictated text before you send it (heard → meant, applied the next time). Kept on this Mac.", { stack: true }));
   setHeading(pane, "Keys");
-  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, or two or more of them alone (⌃⌥⇧: hold them and let go). + Add: another key, any of them works."), "dictate");
+  keyRecorder(setRow(pane, "Dictate", "Held: talk while it is down; tapped: until it is pressed again. In any input; an input's microphone does the same. Right ⌥ by default; a key with ⌘ ⌃ ⌥ ⇧, a right-hand one alone, two or more of them alone (⌃⌥⇧: hold them and let go), or fn alone (the Mac app; macOS's Keyboard → Press 🌐 key to: Do Nothing). + Add: another key, any of them works."), "dictate");
   keyRecorder(setRow(pane, "Voice call", "Starts a call with the session in front; in a call, from anywhere, hangs it up. Modifiers alone: a tap of them. + Add: another key."), "voice");
   setHeading(pane, "Listening and cost");
   keys.push(dropdown(setRow(pane, "Standby after", "With nothing said either way for this long, it rests: $0.02 a minute instead of $0.05. Speaking wakes it (the first reply after is a little slower)."), {

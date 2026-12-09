@@ -19,6 +19,7 @@ tauri = { version = "2", features = ["unstable"] }  # unstable: Window::add_chil
 libc = "0.2"
 serde_json = "1"
 objc2 = "0.6"  # which webview has the keyboard (browser.rs focused_site): the window's first responder
+block2 = "0.6"  # the fn key's monitor (fnkey.rs): an AppKit block
 
 [profile.release]
 strip = true

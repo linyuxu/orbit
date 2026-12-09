@@ -11,6 +11,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- The fn (🌐) key, alone, can be dictation's or the voice call's key, in the Mac app (it tells the page; a page never
+  sees fn): held, dictation listens until it is let go; tapped, until the next tap; fn with another key is that key.
+  macOS's Keyboard → Press 🌐 key to: Do Nothing leaves it to Orbit.
 - Settings → Appearance → **Chinese font** (PingFang SC by default; "Each font's own" as before): the Chinese of the
   interface, conversation, note and code fonts, their Latin unchanged; the list has Orbit's Noto Sans SC and the
   installed Chinese families. Code in answers follows Code size (1 px smaller; it was a fixed 12 px). Asked by corp

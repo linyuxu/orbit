@@ -3452,6 +3452,58 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_function("() => S.settings.key_dictate === 'AltRight' && S.settings.key_voice === 'MS:KeyV'", timeout=5000)
                 page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
 
+    def test_fn_key_from_the_mac_app(self):
+        """The fn key: the Mac app tells the page (fnkey.rs: orbitFn(down)). Settings records it ("Fn"); as dictation's,
+        held it listens until let go, tapped until the next tap, with another key (fn ←) it does nothing; as the voice
+        call's, a tap starts one."""
+        sid = self.new_session("fn-key")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            sent = []
+            page.route("**/api/dictate*", lambda route, req: (sent.append(1), route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"raw": "fn", "text": "fn", "level": "light"}))))
+            page.evaluate(mic)
+            try:
+                page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyadd", timeout=5000)
+                drow = page.locator(".settings-modal .set-row", has_text="Dictate").filter(has=page.locator(".keyadd")).first
+                drow.locator(".keyadd").click()
+                page.evaluate("orbitFn(true); orbitFn(false); 0")
+                page.wait_for_function("() => S.settings.key_dictate === 'AltRight Fn'", timeout=5000)
+                self.assertIn("fn", page.locator(".settings-modal .keyrec").all_inner_texts(), name)
+                page.keyboard.press("Escape"); page.wait_for_timeout(200)
+                if page.locator(".settings-modal").count(): page.evaluate("closeModal(); 0")
+                page.click("#inputhost .cm-content")
+                # held: listens until let go
+                page.evaluate("orbitFn(true); 0"); page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.wait_for_timeout(800); page.evaluate("orbitFn(false); 0")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertEqual(len(sent), 1, name)
+                # tapped: until the next tap
+                page.evaluate("orbitFn(true); orbitFn(false); 0"); page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.wait_for_timeout(700)
+                self.assertTrue(page.locator("#dictbtn.rec").count(), name)
+                page.evaluate("orbitFn(true); orbitFn(false); 0")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertEqual(len(sent), 2, name)
+                # fn with another key: that key, no dictation
+                page.evaluate("orbitFn(true); 0"); page.keyboard.press("ArrowLeft"); page.wait_for_timeout(400)
+                page.evaluate("orbitFn(false); 0"); page.wait_for_timeout(300)
+                self.assertEqual(page.locator("#dictbtn.rec, #dictbtn.busy").count(), 0, name)
+                # the voice call's
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV Fn"})
+                page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV Fn'", timeout=5000)
+                page.evaluate("window.__calls = 0; window.toggleCall = () => { window.__calls++; }; 0")
+                page.evaluate("orbitFn(true); orbitFn(false); 0")
+                self.assertEqual(page.evaluate("window.__calls"), 1, name)
+            finally:
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
+                page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV'", timeout=5000)
+                page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
+
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
         recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to

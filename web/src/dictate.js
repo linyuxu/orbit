@@ -15,7 +15,7 @@ const customKey = name => customKeys(name)[0];
 const keyLabels = name => customKeys(name).map(keyLabel).join(" or ");
 const KEY_NAMES = { Space: "Space", Enter: "⏎", Backspace: "⌫", Tab: "⇥", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[",
   BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", ArrowUp: "↑", ArrowDown: "↓",
-  ArrowLeft: "←", ArrowRight: "→" };
+  ArrowLeft: "←", ArrowRight: "→", Fn: "fn" };
 function keyLabel(combo) {  // "MS:KeyV" → "⌘⇧V" (macOS's order: ⌃⌥⇧⌘); "AltRight" → "Right ⌥"
   const side = /^(Alt|Meta|Control|Shift)Right$/.exec(combo);
   if (side) return "Right " + { Alt: "⌥", Meta: "⌘", Control: "⌃", Shift: "⇧" }[side[1]];
@@ -188,7 +188,7 @@ function dictStop(cancel = false) {
 }
 async function dictDone(rec) {
   if (DICT.rec !== rec) return;
-  DICT.rec = null;
+  DICT.rec = null; DICT.key = "";
   const tr = DICT.stream && DICT.stream.getAudioTracks()[0];
   const dur = ((Date.now() - DICT.t0) / 1000).toFixed(1);
   const track = (tr ? `track ${tr.readyState}${tr.muted ? ", muted" : ""}${tr.enabled ? "" : ", disabled"}` : "no track") + ((DICT.ev || []).length ? `; ${DICT.ev.join(", ")}` : "");
@@ -265,7 +265,7 @@ const CHORD = { hit: "", down: false, other: false, timer: 0, t0: 0, upAt: 0, re
 const MOD_KEYS = { Meta: "M", Control: "C", Alt: "A", Shift: "S" };
 const SIDE_KEY = /^(Alt|Meta|Control|Shift)Right$/;
 const modsOf = e => (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "");
-const isChordKey = k => k.endsWith(":") || SIDE_KEY.test(k);
+const isChordKey = k => k.endsWith(":") || SIDE_KEY.test(k) || k === "Fn";
 /* On a modifier's keydown: which chord key it completes (with nothing else held), if any. */
 function chordHit(e) {
   const m = modsOf(e);
@@ -277,6 +277,7 @@ function chordHit(e) {
 addEventListener("keydown", e => {
   if (KEY_RECORDING) return;
   if (!(e.key in MOD_KEYS)) {  // (a key with it: typing or a shortcut, not the chord)
+    if (FN.down) { FN.other = true; clearTimeout(FN.timer); if (FN.rec && DICT.rec) { FN.rec = false; dictStop(true); } }  // (fn ← and the like)
     if (CHORD.down) { CHORD.other = true; clearTimeout(CHORD.timer); if (CHORD.rec && DICT.rec) { CHORD.rec = false; dictStop(true); } }
     return;
   }
@@ -305,6 +306,26 @@ addEventListener("keyup", e => {
   }
   if (modsOf(e) === "") { CHORD.hit = ""; CHORD.down = false; CHORD.other = false; CHORD.upAt = 0; }
 }, true);
+/* The fn (🌐) key ("Fn"), in the Mac app: the page never sees it; the app tells it (app/src/fnkey.rs: orbitFn(down)).
+   As a right-hand ⌥ alone: held ~0.25 s, dictation listens until it is let go; tapped, until the next tap; the voice
+   call's: a tap. fn with another key (fn ←: Home) is that key: no dictation, and one the hold began is dropped. */
+const FN = { down: false, other: false, timer: 0, t0: 0, rec: false };
+window.orbitFn = down => {
+  if (KEY_RECORDING) { document.dispatchEvent(new CustomEvent("orbitfn", { detail: { down } })); return; }
+  const dict = customKeys("dictate").includes("Fn"), voice = customKeys("voice").includes("Fn");
+  if (down) {
+    FN.down = true; FN.other = false; FN.t0 = Date.now(); clearTimeout(FN.timer);
+    if (dict && !DICT.rec && !DICT.busy) FN.timer = setTimeout(() => { if (FN.down && !FN.other && !DICT.rec) { FN.rec = true; dictStart(null, true); } }, 250);
+    return;
+  }
+  if (!FN.down) return;
+  FN.down = false; clearTimeout(FN.timer);
+  const held = Date.now() - FN.t0;
+  if (FN.rec) { FN.rec = false; if (DICT.rec && held > HOLD_MS + 250) dictStop(); else DICT.held = false; return; }
+  if (FN.other) return;
+  if (dict) { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
+  else if (voice && typeof toggleCall === "function") { if (typeof voiceBusy === "function" && voiceBusy()) voiceStop(); else toggleCall(); }
+};
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
 /* A message sent from the input: the server's dictionary learns its technical words, and, when it was dictated there
    (in the last hour) and edited before it was sent, the speaker's corrections (services/dictate.py learn). */

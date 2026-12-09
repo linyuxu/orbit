@@ -36,7 +36,7 @@ SETTINGS: dict[str, Any] = {
     **LIVE_DEFAULTS,  # GPT Live voice (Settings → Voice): live_model, live_voice, … (orbit/services/live/config.py)
 }
 OPEN_IN = ("default", "jetbrains", "vscode", "side")
-KEY_COMBO = re.compile(r"(?:Alt|Meta|Control|Shift)Right|(?:M?C?A?S?):(?:|Key[A-Z]|Digit\d|F\d{1,2}|Space|Enter|Backspace|Tab|Backquote|Minus|Equal|"
+KEY_COMBO = re.compile(r"Fn|(?:Alt|Meta|Control|Shift)Right|(?:M?C?A?S?):(?:|Key[A-Z]|Digit\d|F\d{1,2}|Space|Enter|Backspace|Tab|Backquote|Minus|Equal|"
                        r"BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Arrow(?:Up|Down|Left|Right))")
 
 
