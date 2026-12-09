@@ -289,10 +289,16 @@ body.embed #callbtn, body.embed .callst { display:none; }
 #voiceorb .vorbst { font-size:calc(12px * var(--ui-k)); color:var(--ink-2); min-height:16px; }
 #voiceorb.call-standby .vorbst, #voiceorb.call-ended .vorbst { color:var(--ink-3); }
 #voiceorb .vtype { position:absolute; top:6px; right:4px; }
-/* Mute: a worded button under the state (a tablet has no ⌘⇧A), not a bare microphone: that is dictation's, below */
-#voiceorb .vmute { display:inline-flex; align-items:center; gap:6px; padding:0 12px; border-radius:999px; }
-#voiceorb .vmute[hidden] { display:none; }
-#voiceorb.muted .vmute { color:#fff; background:var(--err); border-color:var(--err); }
+/* A call's and dictation's controls (the orb's Mute · End, the dictation pill's Done · Cancel): worded pill buttons, an
+   icon and a word, larger on a touch screen (a tablet has no ⌘⇧A, ⌘⇧V or Esc). Red fill is ending a call; muted is a red
+   outline. */
+.pillbtn { display:inline-flex; align-items:center; gap:6px; padding:0 12px; border-radius:999px; }
+.pillbtn[hidden] { display:none; }
+.pillbtn.danger { color:#fff; background:var(--err); border-color:var(--err); }
+.pillbtn.danger:hover { background:color-mix(in srgb, var(--err) 88%, #000); }
+body.touch .pillbtn { height:36px; padding:0 16px; font-size:14px; }
+#voiceorb .vctl { display:flex; gap:10px; }
+#voiceorb.muted .vmute { color:var(--err); border-color:var(--err); background:color-mix(in srgb, var(--err) 8%, transparent); }
 .callst.back { cursor:default; text-decoration:underline dotted; text-underline-offset:3px; }
 #voiceorb.muted .vorb { filter:saturate(.2) opacity(.7); }
 #voiceorb.muted .vorbst { color:var(--err); }
@@ -397,6 +403,14 @@ li > .abox { margin-left:-4px; }
 #dictpill { position:fixed; z-index:60; display:flex; align-items:center; gap:8px; padding:5px 12px; border-radius:14px; background:var(--ink); color:var(--bg);
   font:calc(12px * var(--ui-k, 1)) var(--font); box-shadow:var(--menu-shadow); cursor:pointer; white-space:nowrap; }
 #dictpill .dot { width:8px; height:8px; border-radius:50%; background:var(--err); }
+#dictpill.rec { cursor:default; padding:4px 4px 4px 12px; }
+#dictpill .dtime { font-variant-numeric:tabular-nums; min-width:30px; }
+#dictpill .pillbtn { height:24px; border:0; font:inherit; cursor:pointer; padding:0 10px; color:var(--bg); background:color-mix(in srgb, var(--bg) 16%, transparent); }
+#dictpill .pillbtn:hover { background:color-mix(in srgb, var(--bg) 26%, transparent); }
+#dictpill .pillbtn.done { color:var(--ink); background:var(--bg); }
+#dictpill .pillbtn.done:hover { background:color-mix(in srgb, var(--bg) 85%, var(--ink)); }
+body.touch #dictpill .pillbtn { height:34px; padding:0 14px; font-size:14px; }
+body.touch #dictpill.rec { padding:5px 5px 5px 14px; gap:10px; }
 #dictpill .lbl { flex:none; }
 #dictpill .bar { width:120px; height:4px; border-radius:2px; background:color-mix(in srgb, var(--bg) 25%, transparent); overflow:hidden; }
 #dictpill .bar i { display:block; width:0; height:100%; border-radius:2px; background:var(--bg); }

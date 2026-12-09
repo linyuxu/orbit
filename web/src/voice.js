@@ -51,8 +51,10 @@ function renderCallBtn() {
   $("#inputhost").style.display = orb ? "none" : "";
   ob.querySelector(".vorbst").textContent = orb ? VOICE_WORD[VOICE.phase] + (VOICE.muted && voiceLive() ? (document.body.classList.contains("touch") ? " · muted" : " · muted (⌘⇧A)") : VOICE.phase === "standby" ? " · speak to wake it" : "") : "";
   ob.classList.toggle("muted", VOICE.muted);
-  const mb = ob.querySelector(".vmute"), live = voiceLive();
+  const mb = ob.querySelector(".vmute"), live = voiceLive(), eb = ob.querySelector(".vend");
   mb.hidden = !live;
+  eb.hidden = !live;  // (hang up here, beside Mute: a tablet has no ⌘⇧V, and the call button is small and far)
+  eb.innerHTML = `${I("hangup", 14)}<span>End</span>`;
   mb.innerHTML = VOICE.muted ? `${I("mic", 13)}<span>Unmute</span>` : `${I("micoff", 13)}<span>Mute</span>`;
   mb.setAttribute("aria-pressed", String(!!VOICE.muted));
   mb.title = VOICE.muted ? "Unmute the microphone (⌘⇧A)" : "Mute the microphone (⌘⇧A): the call goes on, it hears nothing";
@@ -97,6 +99,8 @@ $("#callpill").addEventListener("click", () => {
 $("#voiceorb .vtype").innerHTML = I("keyboard", 15);
 $("#voiceorb .vmute").addEventListener("mousedown", e => e.preventDefault());
 $("#voiceorb .vmute").addEventListener("click", () => voiceMute());
+$("#voiceorb .vend").addEventListener("mousedown", e => e.preventDefault());
+$("#voiceorb .vend").addEventListener("click", () => hangUp());
 $("#voiceorb .vtype").addEventListener("click", () => { VOICE.typing = true; renderCallBtn(); input.focus(); });
 $("#callst").addEventListener("click", () => { if (VOICE.typing && VOICE.phase !== "idle") { VOICE.typing = false; renderCallBtn(); } });
 function renderCaps() {

@@ -81,12 +81,16 @@ function dictPill(text) {
   let p = $("#dictpill");
   if (!p) {
     p = document.createElement("div"); p.id = "dictpill"; p.setAttribute("aria-live", "polite"); document.body.appendChild(p);
-    p.addEventListener("pointerdown", e => { e.preventDefault(); if (DICT.rec) dictStop(true); });  // (a press on it cancels: the phone's Esc)
+    p.addEventListener("pointerdown", e => {  // (its buttons: Done, Cancel; the keyboard keeps the field)
+      e.preventDefault();
+      const b = e.target.closest("[data-dact]"); if (!b || !DICT.rec) return;
+      dictStop(b.dataset.dact === "cancel");
+    });
   }
-  if (!text) { p.hidden = true; return; }
-  p.hidden = false; p.innerHTML = text;
+  if (!text) { p.hidden = true; p.classList.remove("rec"); return; }
+  p.hidden = false; p.innerHTML = text; p.classList.toggle("rec", !!p.querySelector("[data-dact]"));
   const v = DICT.view, r = v && v.dom.isConnected ? v.dom.getBoundingClientRect() : null, k = typeof rectScale === "function" ? rectScale() : 1;
-  if (r) { p.style.left = Math.max(8, r.left / k) + "px"; p.style.top = Math.max(8, r.top / k - 34) + "px"; }
+  if (r) { p.style.left = Math.max(8, r.left / k) + "px"; p.style.top = Math.max(8, r.top / k - p.offsetHeight - 6) + "px"; }
 }
 function dictState(cls) {
   document.querySelectorAll("[data-dictate]").forEach(b => b.classList.remove("rec", "busy"));
@@ -173,9 +177,16 @@ async function dictStartNative() {
 }
 function dictRecording() {
   dictState("rec");
+  /* Listening: the time, then Done and Cancel (a tablet has neither the key nor Esc; the phone's voice input has its own
+     bar); held, the key's letting go is Done. The time moves; the buttons stay (no flicker under a finger). */
   const show = () => {
-    const s = Math.round((Date.now() - DICT.t0) / 1000);
-    dictPill(`<span class="dot"></span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${DICT.held ? "let go to finish" : "tap again to finish"}${dictMode() ? "" : ` · ${DICT_DESK ? "Esc cancels" : "tap here to cancel"}`}`);
+    const s = Math.round((Date.now() - DICT.t0) / 1000), t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (dictMode()) { dictPill(`<span class="dot"></span>${t} · ${DICT.held ? "let go to finish" : "tap again to finish"}`); return; }
+    const el = document.querySelector("#dictpill:not([hidden]) .dtime");
+    if (el && !!document.querySelector("#dictpill .dhint") === !!DICT.held) { el.textContent = t; return; }
+    dictPill(`<span class="dot"></span><span class="dtime">${t}</span>${DICT.held ? `<span class="dhint">let go to finish</span>` : ""}`
+      + `<button type="button" class="pillbtn done" data-dact="done" title="Finish: the text goes in${DICT_DESK ? " (or the key again)" : ""}">${I("check", 12)}Done</button>`
+      + `<button type="button" class="pillbtn" data-dact="cancel" title="Cancel: nothing goes in${DICT_DESK ? " (Esc)" : ""}">${I("x", 12)}Cancel</button>`);
   };
   show(); DICT.tick = setInterval(show, 500);
 }

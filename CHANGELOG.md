@@ -11,6 +11,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- A call's orb has **End** beside Mute (red; a tablet has no ⌘⇧V, and the call button is small and far); muted is a
+  red outline now. Dictating shows the time, **Done** and **Cancel** (a tap on the pill no longer cancels); larger on
+  a touch screen, where there is no key and no Esc. One look for both: worded pill buttons, an icon and a word.
 - The fn (🌐) key, alone, can be dictation's or the voice call's key, in the Mac app (it tells the page; a page never
   sees fn): held, dictation listens until it is let go; tapped, until the next tap; fn with another key is that key.
   macOS's Keyboard → Press 🌐 key to: Do Nothing leaves it to Orbit.

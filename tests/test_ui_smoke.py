@@ -2837,7 +2837,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.mouse.move(cx, cy); page.mouse.down(); page.mouse.up()
             page.wait_for_selector("#dictbtn.rec", timeout=5000)
             page.wait_for_timeout(900)
-            self.assertIn("tap again", page.inner_text("#dictpill"), name)
+            self.assertEqual(page.locator("#dictpill [data-dact]").all_inner_texts(), ["Done", "Cancel"], name)  # (a tablet has no key, no Esc)
             page.screenshot(path=f"/tmp/orbit-dictate-{name}.png")
             page.mouse.down(); page.mouse.up()
             # thinking: a bar runs while the words are written
@@ -3082,6 +3082,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.screenshot(path=f"/tmp/orbit-mute-{name}.png", clip={"x": 0, "y": 500, "width": 1280, "height": 400})
             page.click("#voiceorb .vmute")
             self.assertEqual(page.evaluate("VOICE.muted"), False, name)
+            self.assertEqual(page.evaluate("[$('#voiceorb .vend').hidden, $('#voiceorb .vend').textContent]"), [False, "End"], name)  # (hang up beside Mute)
             page.evaluate(f"voiceEvent({{ t: 'live', kind: 'state', call: 'c-sw', state: {{ sid: {json.dumps(b)}, phase: 'listening' }} }}); 0")
             page.wait_for_timeout(200)
             self.assertEqual(page.evaluate("VOICE.sid"), b, name)
@@ -3297,7 +3298,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 # tapped: until the next tap
                 chord(page)
                 page.wait_for_selector("#dictbtn.rec", timeout=3000); page.wait_for_timeout(700)
-                self.assertIn("tap again", page.inner_text("#dictpill"), name)
+                self.assertTrue(page.locator("#dictpill [data-dact='done']").is_visible(), name)
                 chord(page)
                 page.wait_for_function("() => input.value === 'chord. chord.' || input.value === 'chord.chord.'", timeout=8000)
                 self.assertEqual(len(sent), 2, name)
@@ -3503,6 +3504,48 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
                 page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV'", timeout=5000)
                 page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
+
+    def test_dictation_and_call_buttons_on_a_tablet(self):
+        """A tablet (the full page, touch: no keys, no Esc): dictating shows the time, Done and Cancel; Done puts the
+        text in, Cancel nothing. In a call the orb has Mute and End beside it; End hangs up."""
+        sid = self.new_session("tablet-buttons")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            sent = []
+            page.route("**/api/dictate*", lambda route, req: (sent.append(1), route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"raw": "ok", "text": "ok", "level": "light"}))))
+            page.evaluate(mic)
+            page.evaluate("document.body.classList.add('touch'); input.value = ''; 0")
+            try:
+                tap = lambda sel: page.locator(sel).dispatch_event("pointerdown")
+                page.click("#dictbtn")
+                page.wait_for_selector("#dictpill [data-dact='done']", timeout=5000); page.wait_for_timeout(600)
+                h = page.evaluate("$('#dictpill [data-dact=done]').getBoundingClientRect().height")
+                self.assertGreaterEqual(h, 32, name)  # (a finger's)
+                page.screenshot(path=f"/tmp/orbit-tablet-dictate-{name}.png")
+                tap("#dictpill [data-dact='done']")
+                page.wait_for_function("() => input.value === 'ok'", timeout=8000)
+                page.click("#dictbtn")
+                page.wait_for_selector("#dictpill [data-dact='cancel']", timeout=5000); page.wait_for_timeout(600)
+                tap("#dictpill [data-dact='cancel']")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=5000)
+                page.wait_for_timeout(300)
+                self.assertEqual((len(sent), page.evaluate("input.value")), (1, "ok"), name)
+                # a call: Mute and End under the orb
+                page.evaluate("""() => { VOICE.call = 'c-tab'; VOICE.sid = S.current; VOICE.mic = { getAudioTracks: () => [], getTracks: () => [] };
+                  VOICE.pc = { connectionState: 'connected', close() {} }; VOICE.chimed = true; setVoicePhase('listening');
+                  window.__hung = 0; window.hangUp = () => { window.__hung++; }; }""")
+                page.wait_for_selector("#voiceorb .vend:not([hidden])", timeout=3000)
+                page.screenshot(path=f"/tmp/orbit-tablet-orb-{name}.png")
+                page.click("#voiceorb .vend")
+                self.assertEqual(page.evaluate("window.__hung"), 1, name)
+            finally:
+                page.evaluate("VOICE.call = null; VOICE.pc = VOICE.mic = null; VOICE.phase = 'idle'; renderCaps(); document.body.classList.remove('touch'); input.value = ''; 0")
+                page.unroute("**/api/dictate*")
 
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
