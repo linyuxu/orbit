@@ -438,6 +438,109 @@ function nativeAdopt(ev) {
   setVoicePhase("listening");
   api("POST", "/api/log", { kind: "app call", what: "the page took over the app's call", call: ev.call }).catch(() => {});
 }
+/* A call whose audio goes through Orbit's server (the provider Gemini: its Live API is a WebSocket the server holds,
+   the key stays on the Mac; services/live/gemini.py). It stands in for RTCPeerConnection in startCall: the microphone
+   (the stream startCall opened, echo-cancelled) is sampled to PCM 16-bit 24 kHz and posted every ~100 ms
+   (POST /api/live/watch/<call>/up, the watch's route); the voice comes back on GET …/down (frames: "a" audio, "j"
+   JSON; {"t": "flush"}: the user spoke over it, what is queued goes) and plays through an <audio> element (the meter
+   and the echo canceller hear it there). */
+const voiceRelay = () => !!(typeof S !== "undefined" && S.settings && S.settings.live_provider === "gemini");
+const RELAY_WORKLET = `registerProcessor("orbit-mic", class extends AudioWorkletProcessor {
+  process(ins) { const c = ins[0] && ins[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } });`;
+class RelayPC extends EventTarget {
+  constructor() {
+    super();
+    this.connectionState = "new"; this.iceGatheringState = "complete"; this.localDescription = null;
+    this.stream = null; this.abort = new AbortController(); this.up = []; this.upN = 0; this.sources = new Set(); this.head = 0;
+    this.channel = Object.assign(new EventTarget(), { close() {} });
+  }
+  addTrack(t, stream) { this.stream = stream; }
+  getSenders() { return []; }
+  createDataChannel() { return this.channel; }
+  async createOffer() { return { type: "offer", sdp: "relay" }; }
+  async setLocalDescription(d) { this.localDescription = d; }
+  async setRemoteDescription() { this.call = VOICE.call; await this._start(); }
+  _headers(more = {}) { return { ...more, ...(typeof TOKEN !== "undefined" && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) }; }
+  async _start() {
+    const ctx = this.ctx = METER.ctx || (METER.ctx = new AudioContext());
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    this.out = ctx.createMediaStreamDestination();
+    this.dispatchEvent(Object.assign(new Event("track"), { streams: [this.out.stream], track: this.out.stream.getAudioTracks()[0] }));
+    // the microphone → 24 kHz PCM, posted ~10 times a second
+    const src = this.src = ctx.createMediaStreamSource(this.stream), take = f => this._mic(f, ctx.sampleRate);
+    try {
+      const url = URL.createObjectURL(new Blob([RELAY_WORKLET], { type: "text/javascript" }));
+      await ctx.audioWorklet.addModule(url);
+      const node = this.node = new AudioWorkletNode(ctx, "orbit-mic");
+      node.port.onmessage = e => take(e.data);
+      src.connect(node);
+    } catch {  // (no AudioWorklet: an insecure origin, an old WebView)
+      const node = this.node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = e => take(e.inputBuffer.getChannelData(0).slice(0));
+      src.connect(node); node.connect(ctx.destination);
+    }
+    this.timer = setInterval(() => this._post(), 100);
+    this._down();
+  }
+  _mic(f, rate) {  // (Float32 at the context's rate → Int16 at 24 kHz: linear interpolation)
+    if (VOICE.muted) return;
+    const k = rate / 24000, n = Math.floor(f.length / k), o = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = i * k, j = Math.floor(x), t = x - j, v = f[j] * (1 - t) + (f[j + 1] ?? f[j]) * t;
+      o[i] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+    }
+    this.up.push(o); this.upN += o.length;
+  }
+  _post() {
+    if (!this.upN || this.connectionState === "closed") return;
+    const all = new Int16Array(this.upN); let at = 0;
+    for (const c of this.up) { all.set(c, at); at += c.length; }
+    this.up = []; this.upN = 0;
+    fetch(`/api/live/watch/${this.call}/up`, { method: "POST", credentials: "same-origin", headers: this._headers({ "Content-Type": "application/octet-stream" }),
+      body: all.buffer, signal: this.abort.signal }).then(r => { if (r.status === 404) this._closed(); }).catch(() => {});
+  }
+  async _down() {
+    let r;
+    try { r = await fetch(`/api/live/watch/${this.call}/down`, { credentials: "same-origin", headers: this._headers(), signal: this.abort.signal }); }
+    catch { return this._closed(); }
+    if (!r.ok || !r.body) return this._closed();
+    this.connectionState = "connected"; this.dispatchEvent(new Event("connectionstatechange"));
+    const rd = r.body.getReader(); let buf = new Uint8Array(0);
+    try {
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        while (buf.length >= 5) {
+          const len = new DataView(buf.buffer, buf.byteOffset + 1, 4).getUint32(0);
+          if (buf.length < 5 + len) break;
+          const kind = String.fromCharCode(buf[0]), body = buf.slice(5, 5 + len); buf = buf.slice(5 + len);
+          if (kind === "a") this._play(body);
+          else if (kind === "j") { try { const m = JSON.parse(new TextDecoder().decode(body)); if (m.t === "flush") this._flush(); } catch {} }
+        }
+      }
+    } catch {}
+    this._closed();
+  }
+  _play(bytes) {  // (PCM 16-bit 24 kHz, queued one after another)
+    const ctx = this.ctx, n = bytes.length >> 1; if (!n) return;
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, n), ab = ctx.createBuffer(1, n, 24000), ch = ab.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = pcm[i] / 32768;
+    const s = ctx.createBufferSource(); s.buffer = ab; s.connect(this.out);
+    const at = Math.max(ctx.currentTime + 0.04, this.head);
+    s.start(at); this.head = at + ab.duration;
+    this.sources.add(s); s.onended = () => this.sources.delete(s);
+  }
+  _flush() { for (const s of this.sources) { try { s.stop(); } catch {} } this.sources.clear(); this.head = 0; }
+  _closed() {
+    if (this.connectionState === "closed") return;
+    this.connectionState = "closed"; this.dispatchEvent(new Event("connectionstatechange"));
+  }
+  close() {
+    this._flush(); clearInterval(this.timer); this.abort.abort();
+    try { this.src && this.src.disconnect(); this.node && this.node.disconnect(); } catch {}
+    this.connectionState = "closed";
+  }
+}
 class NativePC extends EventTarget {
   constructor(sid) {
     super();
@@ -494,8 +597,8 @@ async function startCall(sid, opts = {}) {
   // (a transfer goes on with the microphone, AudioContext and audio element the tap gave: iOS asks a tap for those)
   const reuse = !!(opts.reuse && VOICE.mic && VOICE.mic.getAudioTracks().some(t => t.readyState === "live"));
   if (!reuse && voiceBusy()) { VOICE_UI.toast("A voice call is on already: one at a time (⌘⇧V hangs it up)"); return; }
-  const native = nativeCall();
-  if (!native && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection)) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
+  const relay = voiceRelay(), native = !relay && nativeCall();  // (Gemini: the audio through the server, the app's page too)
+  if (!native && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || (!relay && !window.RTCPeerConnection))) { VOICE_UI.failed({ name: "NoWebRTC" }); return; }
   VOICE.starting = true; VOICE.sid = sid; VOICE.call = null; VOICE.caps.clear(); VOICE.typing = false; VOICE.muted = false;
   VOICE.chimed = false; VOICE.chime = undefined;  // (the call's answer says which sound, or false)
   if (!reuse && !native) {
@@ -513,7 +616,7 @@ async function startCall(sid, opts = {}) {
       meterTap(VOICE.mic);
     } else for (const t of VOICE.mic.getAudioTracks()) t.enabled = true;
     VOICE_UI.render();
-    pc = VOICE.pc = native ? new NativePC(sid) : new RTCPeerConnection();
+    pc = VOICE.pc = native ? new NativePC(sid) : relay ? new RelayPC() : new RTCPeerConnection();
     pc.addEventListener("track", e => {
       voiceAudio.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
       meterTap(voiceAudio.srcObject);
@@ -521,6 +624,7 @@ async function startCall(sid, opts = {}) {
     });
     pc.addEventListener("connectionstatechange", () => {
       if (VOICE.pc === pc && pc.connectionState === "failed") { VOICE_UI.toast("The voice connection failed"); hangUp(); }
+      if (VOICE.pc === pc && pc instanceof RelayPC && pc.connectionState === "closed" && voiceLive()) { endMedia(); setVoicePhase("ended"); VOICE_UI.render(); }  // (the server ended it)
       if (VOICE.pc === pc) chimeIfReady();
     });
     for (const t of VOICE.mic.getAudioTracks()) pc.addTrack(t, VOICE.mic);

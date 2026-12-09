@@ -966,34 +966,45 @@ class Call:
         """The watch's call (§12): this server opens the GPT Live session over the WebSocket transport (the key in
         order, as create), sends session.start and waits for session.started; then the same threads as a page's call,
         with this socket in the sideband's place (it carries the audio too)."""
-        ks = keys.entries(self.desk.state_dir, "openai")
-        if not ks:
-            raise NoKey("No OpenAI API key: set one in Settings → Voice")
         self.cfg = config.current(self.desk.settings)
+        gemini = self.cfg["live_provider"] == "gemini"  # (Gemini Live: services/live/gemini.py speaks GPT Live's events)
+        ks = keys.entries(self.desk.state_dir, "gemini" if gemini else "openai")
+        if not ks:
+            raise NoKey(f"No {'Gemini' if gemini else 'OpenAI'} API key: set one in Settings → Voice")
         start = ws_session(self.desk, self.target, self.model, self.cfg)
+        self._carry_in(start["session"])
+        self._announce_in(start["session"])
+        self.provider = "gemini" if gemini else "openai"
         self.log("create", sid=self.sid, model=self.model, transport="websocket", input=len(start["session"]["input"]),
                  instructions_tokens=est_tokens(start["session"]["instructions"]))
         ws = None
+        who = "Google" if gemini else "OpenAI"
         for i, k in enumerate(ks):
             t = time.time()
             try:
-                ws = wsock.connect(f"{ws_base()}/v1/live/sessions", headers={"Authorization": f"Bearer {k['key']}"}, timeout=15)
+                if gemini:
+                    from orbit.services.live.gemini import GeminiSocket
+                    lang = {"zh": "cmn-CN", "en": "en-US", "ja": "ja-JP", "ko": "ko-KR", "es": "es-ES", "fr": "fr-FR",
+                            "de": "de-DE", "pt": "pt-BR"}.get(self.cfg["live_language"], "")
+                    ws = GeminiSocket(k["key"], self.model, self.cfg["live_gemini_voice"], lang, log=self.log)
+                else:
+                    ws = wsock.connect(f"{ws_base()}/v1/live/sessions", headers={"Authorization": f"Bearer {k['key']}"}, timeout=15)
             except wsock.HandshakeError as e:
                 try:
                     msg = str((json.loads(e.body or "{}").get("error") or {}).get("message") or "")
                 except (ValueError, AttributeError):
                     msg = ""
                 self.log("create_failed", status=e.status, error=msg[:500], key=keys.label(k), ms_create=int((time.time() - t) * 1000))
-                if e.status in keys.FAILOVER:
-                    keys.note(self.desk.state_dir, k["id"], False, f"OpenAI answered {e.status}" + (f": {msg}" if msg else ""))
+                if e.status in keys.FAILOVER or (gemini and e.status == 400):
+                    keys.note(self.desk.state_dir, k["id"], False, f"{who} answered {e.status}" + (f": {msg}" if msg else ""))
                     if i + 1 < len(ks):
                         continue
                     many = f" (all {len(ks)} keys)" if len(ks) > 1 else ""
-                    self._fail(f"OpenAI answered {e.status}{many}" + (f": {msg}" if msg else ""))
-                self._fail(f"OpenAI answered {e.status}" + (f": {msg}" if msg else ""))
+                    self._fail(f"{who} answered {e.status}{many}" + (f": {msg}" if msg else ""))
+                self._fail(f"{who} answered {e.status}" + (f": {msg}" if msg else ""))
             except OSError as e:
                 self.log("create_failed", error=str(e)[:300])
-                self._fail(f"could not reach OpenAI: {e}")
+                self._fail(f"could not reach {who}: {e}")
             keys.note(self.desk.state_dir, k["id"], True)
             self.key, self.key_label = k["key"], keys.label(k)
             break
@@ -1001,7 +1012,7 @@ class Call:
             ws.send(json.dumps(start))
         except OSError as e:
             ws.abort()
-            self._fail(f"could not reach OpenAI: {e}")
+            self._fail(f"could not reach {who}: {e}")
         with self.lock:
             self.ws, self.attached = ws, 1
         threading.Thread(target=self._ws_reader, args=(ws,), daemon=True, name="live-_ws_reader").start()
@@ -1011,8 +1022,8 @@ class Call:
             with self.lock:
                 self.closing = True  # (the reader, seeing the socket go, finishes nothing: this call never started)
             ws.abort()
-            self._fail(f"OpenAI: {why}")
-        self.log("created", transport="websocket", ms_create=int((time.time() - t) * 1000), key=self.key_label)
+            self._fail(why if why.startswith("Gemini") else f"OpenAI: {why}")
+        self.log("created", transport="websocket", provider=self.provider, ms_create=int((time.time() - t) * 1000), key=self.key_label)
         self.audio_at = time.time()
         self.q = self.desk.subscribe()
         for fn in (self._follow_cards, self._tick):
@@ -1037,6 +1048,9 @@ class Call:
                 typ = ev.get("type")
                 if typ == "session.output_audio.delta":
                     self._audio_out(ev.get("delta") or "")
+                    continue
+                if typ == "orbit.flush":  # (Gemini: the user spoke over the voice: what the relay queued goes)
+                    self._to_sinks(frame(b"j", b'{"t": "flush"}'))
                     continue
                 if typ == "error" and not self.started_ev.is_set():
                     err = ev.get("error") or {}
@@ -1934,7 +1948,7 @@ class Call:
             if self.expires_at and time.time() > self.expires_at + 10 and not self.closing:
                 self._finish("expired")
                 return
-            if self.transport == "watch" and not self.closing and time.time() - self.audio_at > GAP_FILL_S:
+            if self.transport == "watch" and getattr(self, "provider", "") != "gemini" and not self.closing and time.time() - self.audio_at > GAP_FILL_S:
                 self._append_audio(b"\0" * int(RATE * 0.25) * 2)  # (the watch's audio paused: the session's timeline goes on)
             if n % 4 == 0 and self.target.remote is not None and not self.mirroring:
                 threading.Thread(target=self._mirror, daemon=True).start()
@@ -2405,12 +2419,15 @@ class Live:
             self.heard.append({"sid": sid, "words": words, "call": call, "delegation": delegation, "at": time.time()})
 
     def model(self) -> str:
-        return config.current(self.desk.settings)["live_model"]
+        c = config.current(self.desk.settings)
+        return c["live_gemini_model"] if c["live_provider"] == "gemini" else c["live_model"]
 
     def start(self, sid: str, sdp: str, carry: str = "", announce: bool = False) -> dict:
         if not isinstance(sdp, str) or not sdp.strip():
             raise ValueError("an SDP offer is needed")
         Target(self.desk, sid)  # (KeyError: no such session, here or on a machine this server reaches)
+        if self.provider() == "gemini":  # (Gemini Live: no WebRTC; the server holds it, the page relays the audio)
+            return self.start_relay(sid, carry, announce)
         if not keys.get(self.desk.state_dir, "openai"):
             raise NoKey("No OpenAI API key: set one in Settings → Voice")
         with self.lock:  # one call at a time, whoever asks: a second is refused, not put in the first's place
@@ -2421,11 +2438,27 @@ class Live:
         new.announce = announce  # (started from the phone's side button or Siri: it says first which session it is)
         return new.create(sdp)
 
+    def provider(self) -> str:
+        return config.current(self.desk.settings)["live_provider"]
+
+    def start_relay(self, sid: str, carry: str = "", announce: bool = False) -> dict:
+        """A page's call with Gemini Live: as the watch's (the audio through this server, RelayPC posts and plays it);
+        {call, relay: true, sdp: ""}."""
+        Target(self.desk, sid)
+        with self.lock:
+            if self.call is not None and not self.call.ended:
+                raise Busy(self.call)
+            new = self.call = Call(self, sid, self.model(), transport="watch")
+        new.carry_in = self.carry_take(carry, sid) if carry else None
+        new.announce = announce
+        return {**new.create_ws(), "relay": True, "sdp": ""}
+
     def start_watch(self, sid: str) -> dict:
         """A call whose audio comes and goes through this server (the watch, §12)."""
         Target(self.desk, sid)
-        if not keys.get(self.desk.state_dir, "openai"):
-            raise NoKey("No OpenAI API key: set one in Settings → Voice")
+        gemini = self.provider() == "gemini"
+        if not keys.get(self.desk.state_dir, "gemini" if gemini else "openai"):
+            raise NoKey(f"No {'Gemini' if gemini else 'OpenAI'} API key: set one in Settings → Voice")
         with self.lock:
             if self.call is not None and not self.call.ended:
                 raise Busy(self.call)

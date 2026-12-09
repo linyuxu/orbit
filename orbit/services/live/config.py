@@ -10,6 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 MODELS = ("gpt-live-1.1", "gpt-live-1")
+PROVIDERS = ("openai", "gemini")  # GPT Live (WebRTC, the page or the app to OpenAI) · Gemini Live (services/live/gemini.py: the server holds it)
+GEMINI_MODELS = ("gemini-4-live", "gemini-3.8-live", "gemini-3.1-flash-live-preview")
+GEMINI_VOICES = ("Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr")  # (prebuilt; "": the model's own)
+GEMINI_RATES = {"in": 0.005, "out": 0.018}  # USD a minute of audio, in and out (Google's price for gemini-4-live)
 
 # The built-in voices: (name, what the guide's voice table says about it; "" where it says nothing).
 VOICES: tuple[tuple[str, str], ...] = (
@@ -39,6 +43,9 @@ PROMPT_MAX = 4000  # characters of the user's own instructions (the API allows 1
 RATES = {"active": 0.05, "standby": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1 and 1.1)
 
 DEFAULTS: dict[str, Any] = {
+    "live_provider": "openai",  # whose voice model: openai (GPT Live) | gemini (Gemini Live, a Gemini API key)
+    "live_gemini_model": "gemini-4-live",
+    "live_gemini_voice": "",    # a prebuilt voice; "": the model's own
     "live_model": "gpt-live-1.1",
     "live_voice": "marin",
     "live_language": "auto",
@@ -67,6 +74,12 @@ def check(k: str, v: Any) -> None:
     """ValueError when v is not a value for setting k (the type is checked by the desk)."""
     if k == "live_model" and v not in MODELS:
         raise ValueError(f"live_model is one of {', '.join(MODELS)}")
+    if k == "live_provider" and v not in PROVIDERS:
+        raise ValueError(f"live_provider is one of {', '.join(PROVIDERS)}")
+    if k == "live_gemini_model" and v not in GEMINI_MODELS:
+        raise ValueError(f"live_gemini_model is one of {', '.join(GEMINI_MODELS)}")
+    if k == "live_gemini_voice" and v and v not in GEMINI_VOICES:
+        raise ValueError(f"live_gemini_voice is one of {', '.join(GEMINI_VOICES)} (or \"\")")
     if k == "live_voice" and v not in VOICE_NAMES:
         raise ValueError(f"no such voice: {v}")
     if k == "live_language" and v not in LANGUAGES:

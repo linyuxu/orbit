@@ -671,7 +671,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             try:
                 f = live_preview.preview(self.desk.state_dir, self.desk.settings, voice)
             except PermissionError as e:
-                return self._json({"error": str(e), "need": "openai-key"}, 400)
+                return self._json({"error": str(e), "need": "gemini-key" if "Gemini" in str(e) else "openai-key"}, 400)
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             except (RuntimeError, OSError) as e:
@@ -1129,7 +1129,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     return self._json(self.desk.live.start(str(b.get("sid", "")), b.get("sdp"), str(b.get("carry") or ""),
                                                            announce=b.get("announce") is True))
                 except NoKey as e:
-                    return self._json({"error": str(e), "need": "openai-key"}, 400)
+                    return self._json({"error": str(e), "need": "gemini-key" if "Gemini" in str(e) else "openai-key"}, 400)
                 except Busy as e:
                     return self._json({"error": str(e), "busy": {"call": e.call.id, "sid": e.call.sid}}, 409)
                 except ValueError as e:

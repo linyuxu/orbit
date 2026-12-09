@@ -36,7 +36,7 @@ class Watch:
             try:
                 self._json(self.desk.live.start_watch(str(b.get("sid", ""))))
             except NoKey as e:
-                self._json({"error": str(e), "need": "openai-key"}, 400)
+                self._json({"error": str(e), "need": "gemini-key" if "Gemini" in str(e) else "openai-key"}, 400)
             except Busy as e:
                 self._json({"error": str(e), "busy": {"call": e.call.id, "sid": e.call.sid}}, 409)
             except KeyError:

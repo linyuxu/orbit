@@ -478,7 +478,19 @@ async function settingsVoice(pane, keys) {
   const put = (k, v) => api("POST", "/api/settings", { [k]: v }).then(x => { S.settings = x; }).catch(e => toast(e.message));
   const cap = w => w[0].toUpperCase() + w.slice(1);
   setHeading(pane, "Voice");
-  const vrow = setRow(pane, "Voice", "How it sounds: hover a voice in the list (or ↑↓) to hear it; ▶ plays the one chosen. The first ten speak many languages; the others have the language and accent shown. A preview is made once, then kept.");
+  const gem = st().live_provider === "gemini", redraw = () => pane.closest(".settings-modal")?.querySelector('[data-sec="voice"]')?.click();
+  keys.push(segmented(setRow(pane, "Provider", "Whose voice model. GPT Live: OpenAI ($0.05 a minute, $0.02 in standby; the phone's app holds the call itself). Gemini Live: Google (about $0.005 a minute heard, $0.018 spoken; a Gemini API key above). With Gemini this Mac holds the call and relays the audio. Dictation stays OpenAI's."), {
+    value: gem ? "gemini" : "openai", onChange: v => put("live_provider", v).then(redraw),
+    options: [{ value: "openai", label: "GPT Live", title: "OpenAI gpt-live" }, { value: "gemini", label: "Gemini Live", title: "Google gemini-4-live" }] }));
+  if (gem) {
+    keys.push(dropdown(setRow(pane, "Gemini model", "Gemini 4 Live is Google's latest."), {
+      value: st().live_gemini_model || "gemini-4-live", onChange: v => put("live_gemini_model", v),
+      options: ["gemini-4-live", "gemini-3.8-live", "gemini-3.1-flash-live-preview"].map(m => ({ value: m, label: m })) }));
+    keys.push(dropdown(setRow(pane, "Gemini voice", "Its prebuilt voices (Gemini 4 Live has many more; these are the classic ones)."), {
+      value: st().live_gemini_voice || "", onChange: v => put("live_gemini_voice", v),
+      options: [{ value: "", label: "The model's own" }, ...["Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"].map(v => ({ value: v, label: v }))] }));
+  }
+  const vrow = setRow(pane, gem ? "GPT Live voice" : "Voice", "How it sounds: hover a voice in the list (or ↑↓) to hear it; ▶ plays the one chosen. The first ten speak many languages; the others have the language and accent shown. A preview is made once, then kept.");
   const vdd = dropdown(vrow, {
     value: st().live_voice || "marin", onChange: v => put("live_voice", v),
     onSel: v => voicePreview(v, 350), onClose: () => voicePreview(null),

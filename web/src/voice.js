@@ -17,7 +17,7 @@ VOICE_UI.ended = why => { if (why) toast(`Call ended: ${why}`); };
 VOICE_UI.failed = e => {
   if (e && e.name === "NoWebRTC") toast("No microphone here: this page has no WebRTC");
   else if (e && e.status === 409) toast("A voice call is on already (another window or device): one at a time · ⌘⇧V hangs it up");
-  else if (e && e.data && e.data.need === "openai-key") toast("A voice call needs an OpenAI API key: Settings → Voice (click)", () => settingsDialog("voice"));
+  else if (e && e.data && (e.data.need === "openai-key" || e.data.need === "gemini-key")) toast(`A voice call needs ${e.data.need === "gemini-key" ? "a Gemini" : "an OpenAI"} API key: Settings → Voice (click)`, () => settingsDialog("voice"));
   else if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) toast("Orbit may not use the microphone: allow it in System Settings → Privacy & Security → Microphone");
   else if (e && e.name === "NotFoundError") toast("No microphone found");
   else toast("Voice call failed: " + (e && e.message || e));
