@@ -2426,8 +2426,8 @@ class Live:
         if not isinstance(sdp, str) or not sdp.strip():
             raise ValueError("an SDP offer is needed")
         Target(self.desk, sid)  # (KeyError: no such session, here or on a machine this server reaches)
-        if self.provider() == "gemini":  # (Gemini Live: no WebRTC; the server holds it, the page relays the audio)
-            return self.start_relay(sid, carry, announce)
+        if self.provider() == "gemini" and not sdp.lstrip().startswith("v="):  # (Gemini Live: the page relays the audio; an
+            return self.start_relay(sid, carry, announce)  # app's own WebRTC offer, the side button's, stays GPT Live's)
         if not keys.get(self.desk.state_dir, "openai"):
             raise NoKey("No OpenAI API key: set one in Settings → Voice")
         with self.lock:  # one call at a time, whoever asks: a second is refused, not put in the first's place

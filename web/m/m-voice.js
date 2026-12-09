@@ -25,6 +25,7 @@ VOICE_UI.failed = e => toast(micWhy(e), 6000);
 function micWhy(e) {
   if (e && e.status === 409) return "A voice call is on already (another window or device): hang it up first";
   if (e && e.data && e.data.need === "openai-key") return "A voice call needs an OpenAI API key: on the Mac, Settings → Voice";
+  if (e && e.data && e.data.need === "gemini-key") return "Gemini Live needs a Gemini API key: on the Mac, Settings → Voice";
   if (e && e.name === "NoWebRTC" || e && e.name === "SecurityError" || !window.isSecureContext)
     return window.isSecureContext ? "No microphone here: this browser has no WebRTC" : "The microphone needs Orbit over HTTPS (on the Mac: orbit https on), then open the phone's link again";
   if (e && e.name === "NotAllowedError") return "The microphone was refused: allow it in Safari's aA → Website Settings, or Settings → Apps → Safari → Microphone";

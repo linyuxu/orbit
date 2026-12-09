@@ -141,6 +141,8 @@ async function settingsSheet() {
       `<span class="state ${S.online ? "ok" : "off"}">${S.online ? "connected" : "reconnecting"}</span></div></div>` +
       `<div class="sec">Other machines</div><div class="list" id="st-machines"><div class="lrow"><span class="tx"><span class="t2">Loading…</span></span></div></div>` +
       `<div class="note">Their sessions and groups come through this server, a section each in Groups. Tap one to turn it off or remove it.</div>` +
+      `<div class="sec">Voice calls</div><div class="list" id="st-voice"></div>` +
+      `<div class="note">For every device (the Mac too); the next call uses it. Gemini Live: the Mac holds the call and this phone's audio goes through it (no lock-screen call); its key is the Mac's (Settings → Voice).</div>` +
       `<div class="sec">Layout</div><div class="list"><button class="lrow tap" id="st-desktop"><span class="ic">${I("monitor", 18)}</span>` +
       `<span class="tx"><span class="t1">Desktop layout</span><span class="t2">The Mac's page on this phone; open /m/ to come back</span></span><span class="go">${I("chev", 14)}</span></button></div>` +
       `<div class="sec">About</div><div class="list"><div class="lrow"><span class="ic">${I("info", 18)}</span><span class="tx"><span class="t1">Orbit for iPhone ${esc(M_VERSION)}</span><span class="t2" id="st-ver">Server …</span></span></div></div>`,
@@ -148,6 +150,22 @@ async function settingsSheet() {
   $("#st-desktop", w).addEventListener("click", () => { try { localStorage.setItem("orbit.forceDesktop", "1"); } catch {} location.href = "/"; });
   api("GET", "/api/version").then(v => { $("#st-ver", w).textContent = `Server ${v.version} · API ${v.api}`; }).catch(() => { $("#st-ver", w).textContent = "Server unreachable"; });
   drawMachines(w);
+  drawVoiceProvider(w);
+}
+/* Settings → Voice calls: whose voice model (live_provider, the server's setting: GPT Live · Gemini Live). */
+const VOICE_PROVIDERS = [["openai", "GPT Live", "OpenAI · the app holds the call (lock screen, Action button)"],
+                         ["gemini", "Gemini Live", "Google gemini-4-live · through the Mac"]];
+function drawVoiceProvider(w) {
+  const box = $("#st-voice", w); if (!box) return;
+  const cur = (S.settings && S.settings.live_provider) || "openai";
+  box.innerHTML = VOICE_PROVIDERS.map(([v, t1, t2]) => `<button class="lrow tap" data-prov="${v}"><span class="ic">${I("mic", 18)}</span>` +
+    `<span class="tx"><span class="t1">${t1}</span><span class="t2">${t2}</span></span>` +
+    `<span class="state ${cur === v ? "ok" : "dim"}">${cur === v ? I("check", 16) : ""}</span></button>`).join("");
+  box.onclick = async e => {
+    const b = e.target.closest("[data-prov]"); if (!b || b.dataset.prov === cur) return;
+    try { S.settings = await api("POST", "/api/settings", { live_provider: b.dataset.prov }); drawVoiceProvider(w); toast(`Voice calls: ${b.querySelector(".t1").textContent}`); }
+    catch (err) { if (!(err instanceof NotPaired)) toast(err.message); }
+  };
 }
 /* Settings → Other machines: each one this server reaches (its name, its address, whether it answers; a tap: turn it
    off or on, remove it), then Add a machine (its code scanned, or its URL). The same list as the Mac's Settings →

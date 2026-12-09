@@ -165,6 +165,13 @@ class LiveGeminiTest(test_skeleton.SkeletonTest):
         self.assertTrue(notes)
         self.assertTrue(down.done.wait(5))
 
+    def test_an_app_offer_stays_gpt_live(self):
+        """The phone's side button: the app's own WebRTC offer cannot relay; with Gemini chosen it still goes to GPT
+        Live (here: no OpenAI key, so it says that one is missing, not Gemini's)."""
+        s = self.new_session("SideButton")
+        code, r = self.req("POST", "/api/live/start", {"sid": s["id"], "sdp": "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n"})
+        self.assertEqual((code, r.get("need")), (400, "openai-key"), r)
+
     def test_no_gemini_key_says_which(self):
         keys.set_key(self.state, "gemini", None)
         try:

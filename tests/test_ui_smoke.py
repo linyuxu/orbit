@@ -3547,6 +3547,27 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.evaluate("VOICE.call = null; VOICE.pc = VOICE.mic = null; VOICE.phase = 'idle'; renderCaps(); document.body.classList.remove('touch'); input.value = ''; 0")
                 page.unroute("**/api/dictate*")
 
+    def test_phone_settings_choose_the_voice_provider(self):
+        """The phone's Settings → Voice calls: GPT Live or Gemini Live (the server's live_provider), the chosen one
+        checked; a tap switches it."""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded && S.settings", timeout=15000)
+                page.evaluate("settingsSheet(); 0")
+                page.wait_for_selector("#st-voice [data-prov='gemini']", timeout=5000)
+                self.assertTrue(page.locator("#st-voice [data-prov='openai'] .state.ok").count(), name)
+                page.tap("#st-voice [data-prov='gemini']")
+                page.wait_for_function("() => S.settings.live_provider === 'gemini'", timeout=5000)
+                self.assertEqual(self.req("GET", "/api/settings")[1]["live_provider"], "gemini")
+                self.assertTrue(page.locator("#st-voice [data-prov='gemini'] .state.ok").count(), name)
+                page.screenshot(path=f"/tmp/orbit-phone-voice-provider-{name}.png")
+            finally:
+                self.req("POST", "/api/settings", {"live_provider": "openai"})
+                ctx.close()
+
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
         recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to
