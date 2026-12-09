@@ -157,6 +157,7 @@ quoteBtn.innerHTML = `${I("quote", 13)}<span>Quote</span>`;
 let quoteNow = null;
 function hideQuoteBtn() { quoteBtn.classList.remove("show"); quoteNow = null; }
 function placeQuoteBtn() {
+  if (quoteNow && quoteNow.page && typeof PAGE_SEL !== "undefined" && PAGE_SEL) return;  // (a page's selection: placed by its message, asides.js)
   const q = !modal && quoteSource();
   if (document.body.classList.contains("tch")) { hideQuoteBtn(); placeSelBar(q && q.text.trim() && q.at() ? q : null); return; }
   if (!q || !q.text.trim()) { hideQuoteBtn(); return; }

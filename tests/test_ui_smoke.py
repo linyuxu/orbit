@@ -2322,6 +2322,14 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             fr.evaluate(select)
             page.wait_for_selector("#askbtn.show", timeout=3000)
             self.assertEqual(page.evaluate("PAGE_SEL && PAGE_SEL.quote"), "across asset", name)
+            # ❝ Quote beside Ask (Req #57): the page beside its session, so into that session's input, "title · source"
+            self.assertTrue(page.evaluate("$('#quotebtn').classList.contains('show') && parseFloat($('#quotebtn').style.left) < parseFloat($('#askbtn').style.left)"), name)
+            page.dispatch_event("#quotebtn", "mousedown")
+            page.wait_for_function("() => input.value.includes('> across asset')", timeout=3000)
+            self.assertIn(f" · {html}\n> across asset", page.evaluate("input.value"), name)
+            page.evaluate("input.value = ''; saveDraft(); 0")
+            fr.evaluate(select)
+            page.wait_for_selector("#askbtn.show", timeout=3000)
             page.dispatch_event("#askbtn", "mousedown")
             page.wait_for_selector(".afpop.apage .aed .cm-content", timeout=3000)
             in_card = "() => !!(document.activeElement && document.activeElement.closest('.afpop.anote'))"

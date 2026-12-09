@@ -11,6 +11,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- A page Orbit shows (`orbit-agent show`, an .html file as a page) has ❝ Quote beside Ask for a selection, and Quote
+  in its ⌘E menu: into the session in front when the page is beside it, else the session beside (its reference:
+  the page's title · source). Asked by corp (Req #57).
 - **Gemini Live as a voice provider** (Settings → Voice → Provider: GPT Live · Gemini Live; a Gemini API key, Settings
   → Voice → Gemini API keys, checked with Google). With Gemini this Mac holds the call (Google's Live API is a
   WebSocket; the key stays here) and the page relays the audio through it as the watch does (PCM 24 kHz up, the voice

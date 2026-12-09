@@ -873,6 +873,7 @@ function pageAsideShow(fr, k, at) {
   const info = PAGES.get(fr), a = info && info.notes && info.notes.asides[k]; if (!a) return;
   asideCard({ fr, quote: a.quote, prefix: "", suffix: "", at, k }, false);
 }
+const pageQuoteHide = () => { if (quoteNow && quoteNow.page) hideQuoteBtn(); };  // (the page's ❝ Quote goes with its Ask)
 /* The page's messages (pageasides.js): only from a page frame of this page's, read for what they say and no more. */
 function pageMessage(fr, m) {
   if (!PAGES.has(fr)) PAGES.set(fr, { source: "", title: "", notes: null });
@@ -885,16 +886,22 @@ function pageMessage(fr, m) {
   else if (m.orbit === "page-sel") {
     const s = m.sel;
     if (!s || !askOn() || typeof s.quote !== "string" || !s.quote.trim() || !r(s.rect)) {
-      if (PAGE_SEL && PAGE_SEL.fr === fr) { PAGE_SEL = null; if (askBtn.dataset.page) { delete askBtn.dataset.page; hideAskBtn(); } }
+      if (PAGE_SEL && PAGE_SEL.fr === fr) { PAGE_SEL = null; if (askBtn.dataset.page) { delete askBtn.dataset.page; hideAskBtn(); } pageQuoteHide(); }
       return;
     }
     const at = r(s.rect);
     PAGE_SEL = { fr, quote: s.quote.slice(0, 1000), prefix: String(s.prefix || "").slice(-48), suffix: String(s.suffix || "").slice(0, 48), rect: () => at };
     if (!ASIDE_DESK) return;
-    const k = rectScale(), vw = innerWidth / S.zoom;
+    const k = rectScale(), vw = innerWidth / S.zoom, top = Math.max(8, at.top / k - 32) + "px";
+    // ❝ Quote, then Ask (Req #57): the quote goes to the session in front when the page is beside it, else (the page
+    // in front, as a file) to the session beside; its reference: the page's title · source
+    quoteNow = { text: PAGE_SEL.quote, ref: [info.title, info.source].filter(Boolean).join(" · ") || "page", file: !!S.file, at: () => at, page: true };
+    quoteBtn.style.left = Math.min(vw - 160, Math.max(8, at.right / k + 6)) + "px";
+    quoteBtn.style.top = top;
+    quoteBtn.classList.add("show");
     askBtn.dataset.page = "1";
-    askBtn.style.left = Math.min(vw - 70, Math.max(8, at.right / k + 6)) + "px";
-    askBtn.style.top = Math.max(8, at.top / k - 32) + "px";
+    askBtn.style.left = (parseFloat(quoteBtn.style.left) + quoteBtn.offsetWidth + 4) + "px";
+    askBtn.style.top = top;
     askBtn.classList.add("show");
   } else if (m.orbit === "page-mark") { const at = r(m.rect); if (at && Number.isInteger(m.k)) pageAsideShow(fr, m.k, at); }
   else if (m.orbit === "page-pos") { const at = r(m.rect); if (at) for (const p of pops()) if (p._pk === m.k) placeOverPage(p, at); }
@@ -907,12 +914,17 @@ function pageMessage(fr, m) {
     const at = r(m.sel.rect); if (!at) return;
     const src = { fr, quote: m.sel.quote.slice(0, 1000), prefix: String(m.sel.prefix || "").slice(-48), suffix: String(m.sel.suffix || "").slice(0, 48), rect: () => at };
     const k = rectScale();
-    menu([{ label: "Ask here (kept in the page's notes)", key: "A", run: () => askPage(src) }, { label: "Copy", run: () => copyText(src.quote) }],
+    const qn = { text: src.quote, ref: [info.title, info.source].filter(Boolean).join(" · ") || "page", file: !!S.file, at: () => at };
+    const sp = S.file && typeof sideSession === "function" ? sideSession() : null;
+    menu([{ label: "Ask here (kept in the page's notes)", key: "A", run: () => askPage(src) },
+          S.file ? { label: sp ? `Quote beside: ${S.sessions.get(sp.sid).name}` : "Quote into a session beside", key: "Q", run: () => quoteTo(qn) }
+                 : { label: `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(qn) },
+          { label: "Copy", run: () => copyText(src.quote) }],
          { at: { x: at.left / k, y: at.bottom / k } });
   }
 }
 if (ASIDE_DESK) document.addEventListener("mousedown", e => {  // (a press on this page, not the Ask button: a page's selection is let go)
-  if (askBtn.dataset.page && !askBtn.contains(e.target)) { delete askBtn.dataset.page; PAGE_SEL = null; hideAskBtn(); }
+  if (askBtn.dataset.page && !askBtn.contains(e.target) && !quoteBtn.contains(e.target)) { delete askBtn.dataset.page; PAGE_SEL = null; hideAskBtn(); pageQuoteHide(); }
 }, true);
 if (ASIDE_DESK && !(typeof EMBED !== "undefined" && EMBED)) addEventListener("message", e => {
   const m = e.data; if (!m || typeof m.orbit !== "string" || !m.orbit.startsWith("page-")) return;
