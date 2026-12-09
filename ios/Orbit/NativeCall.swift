@@ -177,7 +177,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             self.log("audio interrupted", ["ended": type == .ended])
             if type == .ended && !self.useCallKit {
                 try? AVAudioSession.sharedInstance().setActive(true)
-                self.rtcAudio.isAudioEnabled = true
+                self.rtcAudio.isAudioEnabled = self.relay == nil
             }
             if type == .ended { self.relay?.resume() }
         }
@@ -273,12 +273,24 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
                 if let uuid = self.uuid, self.callKitUp { self.provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
                 if !self.chimedStart { self.chimedStart = true; self.chime(start: true) }
             } else {
-                self.log("relay \(st)", ["up": r.upBytes, "down": r.downBytes])
+                self.log("relay \(st)", ["up": r.upBytes, "down": r.downBytes, "taps": r.taps, "posts": r.posts, "fails": r.postFails, "status": r.lastStatus])
                 self.endedOutside(tellServer: st == "failed", why: st == "failed" ? "the relay did not open" : "the far side closed")
             }
         }
         relay = r
-        do { try r.start(); log("relay on", ["call": call]); done(nil) }
+        rtcAudio.isAudioEnabled = false  // (WebRTC's audio unit stays off: one voice-processing unit has the microphone, ours)
+        do {
+            try r.start()
+            log("relay on", ["call": call, "input": r.inFormatText])
+            for secs in [3.0, 15.0] {  // (what the microphone gave and what went up: a silent call says why)
+                DispatchQueue.main.asyncAfter(deadline: .now() + secs) { [weak self, weak r] in
+                    guard let self, let r, r === self.relay else { return }
+                    self.log("relay stats", ["at": secs, "taps": r.taps, "posts": r.posts, "fails": r.postFails, "status": r.lastStatus,
+                                             "up": r.upBytes, "down": r.downBytes, "muted": r.muted])
+                }
+            }
+            done(nil)
+        }
         catch { relay = nil; r.stop(); log("relay refused", ["error": error.localizedDescription]); done(error) }
     }
 
@@ -518,7 +530,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         rtcAudio.audioSessionDidActivate(audioSession)
-        rtcAudio.isAudioEnabled = true
+        rtcAudio.isAudioEnabled = relay == nil && !relayMode
         settleRoute()
         log("audio on", ["callkit": true, "route": audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")])
     }

@@ -15,8 +15,9 @@ final class RelayAudio: NSObject, URLSessionDataDelegate {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
-    private let upFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24000, channels: 1, interleaved: true)!
-    private var converter: AVAudioConverter?
+    private var rate = 48000.0  // (the microphone's, from the engine)
+    private(set) var taps = 0, posts = 0, postFails = 0, lastStatus = 0
+    private(set) var inFormatText = ""
     private let q = DispatchQueue(label: "orbit.relay")
     private var up = Data()
     private var timer: DispatchSourceTimer?
@@ -43,8 +44,9 @@ final class RelayAudio: NSObject, URLSessionDataDelegate {
         let input = engine.inputNode
         try input.setVoiceProcessingEnabled(true)  // (echo cancellation and gain: the voice is not heard back as the user)
         let inFormat = input.outputFormat(forBus: 0)
-        converter = AVAudioConverter(from: inFormat, to: upFormat)
-        input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] b, _ in self?.capture(b) }
+        rate = inFormat.sampleRate > 0 ? inFormat.sampleRate : 48000
+        inFormatText = "\(inFormat.sampleRate) Hz, \(inFormat.channelCount) ch, \(inFormat.commonFormat.rawValue)"
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] b, _ in self?.capture(b) }  // (nil: the node's own)
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
         engine.prepare()
@@ -85,18 +87,28 @@ final class RelayAudio: NSObject, URLSessionDataDelegate {
     }
 
     // MARK: up
+    /// The first channel, as it comes (Float32 or Int16), to Int16 at 24 kHz (linear interpolation, as the page's).
     private func capture(_ b: AVAudioPCMBuffer) {
-        guard !stopped, let conv = converter else { return }
-        let cap = AVAudioFrameCount(Double(b.frameLength) * 24000 / b.format.sampleRate + 64)
-        guard let out = AVAudioPCMBuffer(pcmFormat: upFormat, frameCapacity: cap) else { return }
-        var given = false
-        var err: NSError?
-        conv.convert(to: out, error: &err) { _, status in
-            if given { status.pointee = .noDataNow; return nil }
-            given = true; status.pointee = .haveData; return b
+        taps += 1
+        guard !stopped, !muted, b.frameLength > 0 else { return }
+        let n = Int(b.frameLength), r = b.format.sampleRate > 0 ? b.format.sampleRate : rate
+        var src = [Float](repeating: 0, count: n)
+        if let f = b.floatChannelData {
+            let stride = b.format.isInterleaved ? Int(b.format.channelCount) : 1
+            for i in 0..<n { src[i] = f[0][i * stride] }
+        } else if let s16 = b.int16ChannelData {
+            let stride = b.format.isInterleaved ? Int(b.format.channelCount) : 1
+            for i in 0..<n { src[i] = Float(s16[0][i * stride]) / 32768 }
+        } else { return }
+        let k = r / 24000, m = Int(Double(n) / k)
+        guard m > 0 else { return }
+        var out = [Int16](repeating: 0, count: m)
+        for i in 0..<m {
+            let x = Double(i) * k, j = Int(x), t = Float(x - Double(j))
+            let v = src[j] * (1 - t) + (j + 1 < n ? src[j + 1] : src[j]) * t
+            out[i] = Int16(max(-32768, min(32767, (v * 32767).rounded())))
         }
-        guard err == nil, out.frameLength > 0, let ch = out.int16ChannelData, !muted else { return }
-        let d = Data(bytes: ch[0], count: Int(out.frameLength) * 2)
+        let d = out.withUnsafeBufferPointer { Data(buffer: $0) }
         q.async { self.up.append(d) }
     }
 
@@ -107,8 +119,11 @@ final class RelayAudio: NSObject, URLSessionDataDelegate {
         rq.httpMethod = "POST"
         rq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         rq.httpBody = body
+        posts += 1
         URLSession.shared.dataTask(with: rq) { [weak self] _, resp, _ in
-            if (resp as? HTTPURLResponse)?.statusCode == 404 { self?.ended("closed") }  // (the call is over there)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            self?.q.async { self?.lastStatus = code; if code != 204 { self?.postFails += 1 } }
+            if code == 404 { self?.ended("closed") }  // (the call is over there)
         }.resume()
     }
 
