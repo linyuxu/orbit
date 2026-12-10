@@ -51,9 +51,18 @@ function dictSound(kind, soft = false) {
     if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
     const el = DSND.el;
     el.src = chimeUrl(kind, "dict", DICT_SOUND, soft ? 0.35 : null); el.muted = false; el.currentTime = 0;
-    el.play().catch(() => setTimeout(() => el.play().catch(() => {}), 150));  // (the tap's unlock may come just after)
+    el.play().catch(() => setTimeout(() => el.play().catch(e => {  // (the tap's unlock may come just after)
+      if (DSND.said) return; DSND.said = true;  // (once a page: why it is silent)
+      try { api("POST", "/api/log", { kind: "dictation", what: "sound refused", why: String(e && (e.name || e.message) || e).slice(0, 120), unlocked: !!el._open }).catch(() => {}); } catch {}
+    }), 150));
   } catch {}
 }
+/* Started with no gesture of the page's (the Mac app's fn key: the app tells the page, which WebKit does not count as
+   the user's; a timer), the element plays only if a gesture played it before: the first click or key on the page
+   does, once. */
+const dictUnlockSoon = () => { if (DSND.el && DSND.el._open) { removeEventListener("pointerdown", dictUnlockSoon, true); removeEventListener("keydown", dictUnlockSoon, true); return; } dictSoundUnlock(); };
+addEventListener("pointerdown", dictUnlockSoon, true);
+addEventListener("keydown", dictUnlockSoon, true);
 /* iOS (the phone's app, Safari): a page's sound stops the page's recording: played with it, the recording ends after
    about a second (2026-12-08: 1.1 s of a 5 s dictation, silent); played just before it, after half a second. So no
    sounds there; the iOS app (OrbitNative.dictate) records itself, its sounds in its own audio session, as its calls. */
