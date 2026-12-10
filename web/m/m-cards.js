@@ -1,4 +1,10 @@
 "use strict";
+/* A request that finished with no reply says so (cards.js noReply, the desktop's). */
+function noReply(c, body) {
+  if (c.state !== "completed" || body || (c.followups || []).length || c.kind === "auto") return "";
+  const did = (c.steps || []).some(s => s.kind === "tool");
+  return `<div class="noreply">Ended without a reply${did ? ": the steps above are all it did" : ""}. Ask “what came of it?” for one.</div>`;
+}
 /* ===================================================================== a card: a request, its steps, its answer
    The desktop's drawing (web/src/cards.js), for a narrow column and fingers: no hover (what the desktop shows on hover
    is either always there or gone), every control a 44px target, the steps folded to one line until tapped. */
@@ -158,6 +164,7 @@ function cardHtml0(c) {
       ${body ? `<div class="md">${renderMd(body)}</div>` : ""}
       ${c.error && (c.state === "error" || c.state === "paused") ? `<div class="err-line">${esc(c.error)}</div>` : ""}
       ${(c.followups || []).map(f => `<div class="followup"><div class="lbl">↳ Follow-up</div><div class="md">${renderMd(f)}</div></div>`).join("")}
+      ${noReply(c, body)}
     </div>`;
 }
 const cardDiv = c => `<div class="card" id="card-${c.id}">${cardHtml(c)}</div>`;

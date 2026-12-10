@@ -3642,6 +3642,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_request_that_ended_without_a_reply_says_so(self):
+        """A finished request with no answer, no follow-up (the turn ended on a tool call): "Ended without a reply"
+        under its steps, on the Mac's page and the phone's; an answer, a follow-up, a running one, an auto turn: none."""
+        c = "{ state: 'completed', steps: [{ kind: 'tool', name: 'Bash' }], followups: [] }"
+        for name, page in self.each():
+            self.open(page)
+            self.assertIn("the steps above are all it did", page.evaluate(f"noReply({c}, '')"), name)
+            self.assertEqual(page.evaluate(f"[noReply({c}, 'an answer'), noReply({{...{c}, followups: ['x']}}, ''), noReply({{...{c}, state: 'thinking'}}, ''), noReply({{...{c}, kind: 'auto'}}, '')].join('')"), "", name)
+            self.assertIn("Ended without a reply.", page.evaluate("noReply({ state: 'completed', steps: [] }, '')"), name)
+
     def test_dictation_in_the_ios_app(self):
         """In the iOS app (OrbitNative.dictate) the app records, not the page (a page's sound stopped the page's own
         recording there): Talk asks the app to start (with its sounds), Talk again to stop; its recording (AAC) goes to

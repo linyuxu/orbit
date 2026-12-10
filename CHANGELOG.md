@@ -11,6 +11,8 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- A request that finished with no reply (its turn ended on a tool call, or with nothing) says "Ended without a
+  reply" under its steps, on the Mac and the phone, instead of looking like an answer that did not show.
 - A page beside scrolls and takes clicks after the side pane's edge is dragged: the drag no longer turns the frames'
   pointer-events off (WebKit left a resized frame unable to scroll, and a drag let go outside the window kept them
   off); a clear shield takes the mouse instead, and the drag ends on mouseup, the window's blur, or a move with no

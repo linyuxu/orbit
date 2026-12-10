@@ -433,3 +433,5 @@ body.touch #dictpill.rec { padding:5px 5px 5px 14px; gap:10px; }
 .sidecard .scb { display:flex; gap:6px; margin-top:8px; }
 .sidecard.old:not(.open) { cursor:pointer; padding-bottom:8px; }
 .sidecard.old:not(.open) .sca, .sidecard.old:not(.open) .scb { display:none; }  /* earlier ones: folded to their question (a click opens one) */
+/* a request that finished with no reply (cards.js noReply) */
+.noreply { margin:6px 0; padding:6px 10px; border-radius:var(--r-s); background:color-mix(in srgb, var(--warn) 10%, transparent); color:var(--ink-2); font-size:calc(12.5px * var(--ui-k)); }

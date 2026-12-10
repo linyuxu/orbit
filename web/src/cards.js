@@ -248,8 +248,16 @@ function cardHtml0(c) {
       ${body ? `<div class="md">${renderMd(body)}</div>` : ""}
       ${c.error && (c.state === "error" || c.state === "paused") ? `<div class="err-line">${esc(c.error)}</div>` : ""}
       ${(c.followups || []).map(f => `<div class="followup"><div class="lbl">↳ Follow-up</div><div class="md">${renderMd(f)}</div></div>`).join("")}
+      ${noReply(c, body)}
       <div class="foot" data-foot>${footHtml(c)}</div>
     </div>`;
+}
+/* A request that finished with no reply (the turn ended on a tool call, or with nothing at all: the agent's own end,
+   2026-12-09 Misc 1 #128) says so, so it is not taken for an answer that did not show. */
+function noReply(c, body) {
+  if (c.state !== "completed" || body || (c.followups || []).length || c.kind === "auto") return "";
+  const did = (c.steps || []).some(s => s.kind === "tool");
+  return `<div class="noreply">Ended without a reply${did ? ": the steps above are all it did" : ""}. Ask “what came of it?” for one.</div>`;
 }
 function emptyHtml() {
   if (EMBED && !cur()) return `<div class="empty"><h2>This session is closed</h2>Close the side tab with <kbd>⌘W</kbd>.</div>`;  // (one beside with nothing asked yet: as in the main pane)
