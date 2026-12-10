@@ -1120,20 +1120,31 @@ setInterval(() => {
 }, 5000);
 
 /* Resize: drag a split, or ⌃⌥H / ⌃⌥L. Drag math divides by the page zoom (rectScale). */
+/* A pane's edge dragged: a clear shield over the window takes the mouse for the drag (a frame under it would swallow
+   the moves; changing the frames' pointer-events instead left a page beside unable to scroll in WebKit, Req #59), and
+   the drag ends on mouseup, on the window losing focus, or on a move with no button down (let go outside the window:
+   no mouseup comes). */
+function edgeDrag(cursor, move, end = () => {}) {
+  const shield = document.createElement("div");
+  shield.className = "dragshield"; shield.style.cursor = cursor;
+  document.body.appendChild(shield);
+  const mv = ev => { if (!ev.buttons) return done(); move(ev); };
+  const done = () => {
+    shield.remove();
+    removeEventListener("mousemove", mv, true); removeEventListener("mouseup", done, true); removeEventListener("blur", done);
+    end();
+  };
+  addEventListener("mousemove", mv, true); addEventListener("mouseup", done, true); addEventListener("blur", done);
+}
 $("#lsplit").addEventListener("mousedown", e => {
   e.preventDefault();
   const k = rectScale(), x0 = $("#left").getBoundingClientRect().left;
-  const mv = ev => { S.left.w = clampLeft((ev.clientX - x0) / k); document.documentElement.style.setProperty("--leftw", S.left.w + "px"); };
-  const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); saveUi(); };
-  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  edgeDrag("col-resize", ev => { S.left.w = clampLeft((ev.clientX - x0) / k); document.documentElement.style.setProperty("--leftw", S.left.w + "px"); }, saveUi);
 });
 $("#ssplit").addEventListener("mousedown", e => {
   e.preventDefault();
-  const frame = $("#sideframes"); frame.style.pointerEvents = "none";  // the iframe would swallow the drag
   const r = $("#main").getBoundingClientRect();
-  const mv = ev => { S.sideW = Math.max(0.05, Math.min(0.95, (r.right - ev.clientX) / r.width)); applySideWidth(); };
-  const up = () => { frame.style.pointerEvents = ""; document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); saveUi(); };
-  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  edgeDrag("col-resize", ev => { S.sideW = Math.max(0.05, Math.min(0.95, (r.right - ev.clientX) / r.width)); applySideWidth(); }, saveUi);
 });
 function nudgeSplit(d) {  // ⌃⌥H (d < 0) / ⌃⌥L: the focused panel's edge; from the main panel the near edge first
   const moveLeft = dd => {

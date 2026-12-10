@@ -249,9 +249,7 @@ function nudgeShell(d) {  // ⌃⌥K / ⌃⌥J: the shell's top edge up / down
 $("#hsplit").addEventListener("mousedown", e => {
   e.preventDefault();
   const r = $("#maincol").getBoundingClientRect();  // (the main pane's column: the shell is under it, the status bar below both)
-  const mv = ev => { SH.h = Math.max(0.05, Math.min(0.95, (r.bottom - ev.clientY) / r.height)); applyShell(); };
-  const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
-  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  edgeDrag("row-resize", ev => { SH.h = Math.max(0.05, Math.min(0.95, (r.bottom - ev.clientY) / r.height)); applyShell(); });  // (left.js)
 });
 $("#shkill").innerHTML = I("power", 13) + "Kill";
 $("#shterm").innerHTML = "Open in iTerm";

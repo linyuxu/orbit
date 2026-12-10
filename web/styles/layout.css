@@ -142,3 +142,6 @@ body.app #tabs { --drag-room:calc(84px * var(--ui-k)); }
 #tabs .tab.dragging { z-index:5; transition:none; }  /* the active tab as it is (its flares go with it): it stays joined to the page */
 #tabs .tab.dragging::before { display:none; }
 #tabs .tab.settling { transition:transform .16s ease; }
+
+/* A pane's edge being dragged (left.js edgeDrag): a clear shield takes the mouse, frames under it untouched */
+.dragshield { position:fixed; inset:0; z-index:100000; background:transparent; }

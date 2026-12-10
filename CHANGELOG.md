@@ -11,6 +11,10 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- A page beside scrolls and takes clicks after the side pane's edge is dragged: the drag no longer turns the frames'
+  pointer-events off (WebKit left a resized frame unable to scroll, and a drag let go outside the window kept them
+  off); a clear shield takes the mouse instead, and the drag ends on mouseup, the window's blur, or a move with no
+  button down. The left panel's and the shell's edges drag the same way. Reported by corp (Req #59).
 - ⌘= ⌘- ⌘0 zoom a page Orbit shows (×1.1, ÷1.1, back; 0.3–4), as a PDF's, kept per page source; in the Mac app too
   (its menu has those keys: they reach the page with the keyboard in it). Asked by corp (Req #58).
 - A page Orbit shows (`orbit-agent show`, an .html file as a page) has ❝ Quote beside Ask for a selection, and Quote
