@@ -28,7 +28,10 @@ from typing import Any
 
 
 REFRESH = 300
-_LINE = re.compile(r"^\s*Current ([^:]+?):\s*(\d+(?:\.\d+)?)% used(?:\s*·\s*resets\s*(.+?))?\s*$", re.I)
+# "Current session: 4% used · 17m of 5h · resets Dec 11 at 5:30pm (…)" (since 2026-12: how far into the window, between;
+# before, "% used · resets …" alone): the window, the share used, and where it resets
+_LINE = re.compile(r"^\s*Current ([^:]+?):\s*(\d+(?:\.\d+)?)% used(.*)$", re.I)
+_RESETS = re.compile(r"·\s*resets\s*(.+?)\s*(?:·|$)", re.I)
 
 
 def _label(window: str) -> str:
@@ -67,8 +70,10 @@ def parse_claude(text: str) -> dict[str, Any]:
     for line in (text or "").splitlines():
         m = _LINE.match(line)
         if m:
+            r = _RESETS.search(m.group(3) or "")
+            rt = r.group(1).strip() if r else ""
             limits.append({"label": _label(m.group(1)), "window": m.group(1).strip(), "used": float(m.group(2)),
-                           "resets_text": (m.group(3) or "").strip(), "resets_at": _resets_at(m.group(3) or "")})
+                           "resets_text": rt, "resets_at": _resets_at(rt)})
     first = next((l.strip() for l in (text or "").splitlines() if l.strip()), "")
     plan = "subscription" if "subscription" in first.lower() else ("API" if "api" in first.lower() else "")
     return {"plan": plan, "limits": limits}

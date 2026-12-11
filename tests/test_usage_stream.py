@@ -29,6 +29,20 @@ class UsageTest(unittest.TestCase):
         at = datetime.fromtimestamp(u["limits"][0]["resets_at"])
         self.assertEqual((at.month, at.day, at.hour, at.minute), (11, 22, 2, 0))
 
+    def test_claude_usage_lines_with_how_far_in(self):
+        """Since 2026-12 /usage says how far into each window it is, between the share and the reset ("17m of 5h",
+        "day 4 of 7"): every window is still read, its reset too."""
+        u = usage.parse_claude("""You are currently using your subscription to power your Claude Code usage
+
+Current session: 4% used · 17m of 5h · resets Dec 11 at 5:30pm (America/Los_Angeles)
+Current week (all models): 50% used · day 4 of 7 · resets Dec 14 at 7pm (America/Los_Angeles)
+Current week (Fable): 0% used · resets Dec 14 at 7pm (America/Los_Angeles)
+""")
+        self.assertEqual([(x["label"], x["used"]) for x in u["limits"]], [("5h", 4.0), ("wk", 50.0), ("Fable", 0.0)])
+        self.assertEqual(u["limits"][0]["resets_text"], "Dec 11 at 5:30pm (America/Los_Angeles)")
+        at = datetime.fromtimestamp(u["limits"][1]["resets_at"])
+        self.assertEqual((at.month, at.day, at.hour), (12, 14, 19))
+
     def test_resets_parsing(self):
         now = datetime(2026, 11, 21, 13, 0)
         self.assertEqual(datetime.fromtimestamp(usage._resets_at("4:30pm", now)), datetime(2026, 11, 21, 16, 30))
