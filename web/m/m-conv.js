@@ -325,7 +325,20 @@ function saveDraft() {
 }
 const SEND_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5V2.5M3.5 7L8 2.5 12.5 7"/></svg>';
 /* Idle: Send. While the agent works: Steer (a harness that steers) or Queue, and Stop. */
+/* A message longer than a line: its text the field's whole width, the buttons (the photo's too, at the left) on a row
+   under it, no column of empty space beside the text. Back to one row once the input is empty (not at every line:
+   the wider text would fold back and forth). */
+function composerLayout() {
+  const box = $("#composer"), att = $("#attach"); if (!box || !att) return;
+  let multi = box.classList.contains("multi");
+  if (!ta.value) multi = false;
+  else if (!multi) multi = ta.value.includes("\n") || ta.offsetHeight - 22 > 30;  // (a second line: 22 px each, 11 px padding twice)
+  if (multi === box.classList.contains("multi")) return;
+  box.classList.toggle("multi", multi);
+  if (multi) box.insertBefore(att, $("#dictbtn")); else box.parentElement.insertBefore(att, box);
+}
 function renderComposer() {
+  composerLayout();
   if (typeof renderSideCards === "function" && $("#sidecards").dataset.sid !== (S.current || "")) { $("#sidecards").dataset.sid = S.current || ""; renderSideCards(); }
   const s = S.sessions.get(S.current); if (!s) return;
   const working = s.state === "working", has = !!ta.value.trim();

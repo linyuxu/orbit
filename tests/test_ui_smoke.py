@@ -3589,6 +3589,32 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.evaluate("VOICE.call = null; VOICE.pc = VOICE.mic = null; VOICE.phase = 'idle'; renderCaps(); document.body.classList.remove('touch'); input.value = ''; 0")
                 page.unroute("**/api/dictate*")
 
+    def test_phone_long_message_takes_the_whole_width(self):
+        """The phone's input: one line beside its buttons; a message longer than a line gets the field's whole width, the
+        buttons (the photo's at the left) on a row under it; empty again: one row."""
+        sid = self.new_session("phone-long")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_selector("#composer #inputhost .cm-content", timeout=8000)
+                page.evaluate("ta.value = 'short'; renderComposer(); 0")
+                self.assertFalse(page.evaluate("$('#composer').classList.contains('multi')"), name)
+                page.evaluate("ta.value = '限制每次买的次数和最多持仓量吗？是不是也可以按照这规则，同时提高一个倍数？比如说在 training 阶段，它这个 weight 为原来的十倍，然后在 simulation 中，对它的持仓和也做个十倍'; renderComposer(); 0")
+                page.wait_for_timeout(100)
+                self.assertTrue(page.evaluate("$('#composer').classList.contains('multi') && $('#composer').contains($('#attach'))"), name)
+                host, send, field = (page.locator(sel).bounding_box() for sel in ("#inputhost", "#send", "#composer"))
+                self.assertGreater(host["width"], field["width"] - 4, name)  # (the text: the whole width)
+                self.assertGreaterEqual(send["y"], host["y"] + host["height"] - 2, name)  # (the buttons: under it)
+                page.screenshot(path=f"/tmp/orbit-phone-long-{name}.png")
+                page.evaluate("ta.value = ''; renderComposer(); 0")
+                self.assertFalse(page.evaluate("$('#composer').classList.contains('multi') || $('#composer').contains($('#attach'))"), name)
+            finally:
+                ctx.close()
+
     def test_phone_settings_choose_the_voice_provider(self):
         """The phone's Settings → Voice calls: GPT Live or Gemini Live (the server's live_provider), the chosen one
         checked; a tap switches it."""

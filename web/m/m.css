@@ -946,3 +946,7 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 .sidecard.old:not(.open) .sca, .sidecard.old:not(.open) .scb { display:none; }
 /* a request that finished with no reply (cards.js noReply) */
 .noreply { margin:6px 0; padding:7px 10px; border-radius:8px; background:color-mix(in srgb, var(--warn, #c80) 12%, transparent); color:var(--ink-2); font-size:13.5px; }
+/* a long message (m-conv.js composerLayout): the text the whole width, the buttons on a row under it, the photo's at the left */
+.cfield.multi { flex-wrap:wrap; }
+.cfield.multi #inputhost { flex:1 0 100%; }
+.cfield.multi #attach { margin-right:auto; }

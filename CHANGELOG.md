@@ -11,6 +11,9 @@ Orbit's version is `__version__` in `orbit/__init__.py` (`orbit --version`, Sett
   computer Settings → Voice → Sounds, on by default; on a phone or tablet its own switch, off by default.
 - Dictation and voice calls take several keys each (Settings → Voice → Keys: + Add, × removes one; up to four, any
   of them works; none shared between the two). `key_dictate` / `key_voice` keep one string, a space between.
+- The phone's input: a message longer than a line gets the field's whole width, its buttons (the photo's at the
+  left, dictation, the call, Send) on a row under it, instead of a column of empty space beside the text; one row
+  again once the input is empty.
 - A request that finished with no reply (its turn ended on a tool call, or with nothing) says "Ended without a
   reply" under its steps, on the Mac and the phone, instead of looking like an answer that did not show.
 - A page beside scrolls and takes clicks after the side pane's edge is dragged: the drag no longer turns the frames'
