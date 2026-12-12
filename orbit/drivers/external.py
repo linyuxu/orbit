@@ -19,7 +19,7 @@ from typing import Any
 
 from orbit.drivers.base import strip_orbit_line
 from orbit.drivers.claude import _user_text
-from orbit.drivers.codex_store import rollout_files
+from orbit.drivers.codex_store import open_rollout, rollout_files
 
 
 def _alive(pid: int) -> bool:
@@ -100,7 +100,7 @@ def codex_names(home: Path) -> dict[str, str]:
 
 def _first_lines(path: str, n: int = 400):
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open_rollout(path) as f:
             for i, line in enumerate(f):
                 if i >= n:
                     return
@@ -163,6 +163,8 @@ def codex_row(f: str) -> dict[str, Any] | None:
         p = d.get("payload") or {}
         if d.get("type") == "session_meta":
             tid, cwd = p.get("id", ""), p.get("cwd", "")
+            if isinstance(p.get("source"), dict) and "subagent" in p["source"]:
+                return None
         elif d.get("type") == "event_msg" and p.get("type") == "user_message" and p.get("message"):
             first = strip_orbit_line(str(p["message"])).strip()
             break

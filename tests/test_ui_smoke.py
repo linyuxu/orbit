@@ -17,6 +17,7 @@ import os
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_skeleton
 
@@ -123,6 +124,57 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         return {g["id"]: g for g in self.req("GET", "/api/sessions")[1]["groups"]}
 
     # ------------------------------------------------------------------ tests
+    def test_skill_picker_uses_each_harness_invocation_in_same_folder(self):
+        folder = Path(self.work) / "skill-completion"
+        skill = folder / ".agents" / "skills" / "finance-review"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: finance-review\ndescription: Review finance records\n---\n")
+        (folder / ".claude").mkdir()
+        (folder / ".claude" / "skills").symlink_to("../.agents/skills", target_is_directory=True)
+        sessions = {}
+        for harness in ("codex", "claude"):
+            code, session = self.req("POST", "/api/sessions", {"cwd": str(folder), "harness": harness, "name": harness + " skills"})
+            self.assertEqual(code, 200, session)
+            sessions[harness] = session["id"]
+        for name, page in self.each():
+            with self.subTest(browser=name):
+                self.open(page)
+                for harness, expected in (("codex", "$finance-review "), ("claude", "/finance-review ")):
+                    page.evaluate("sid => switchTo(sid)", sessions[harness])
+                    editor = page.locator("#inputhost .cm-content")
+                    editor.click()
+                    page.keyboard.type("/finance-review")
+                    row = page.locator("#mentionpop .row").filter(has_text="/finance-review")
+                    row.wait_for(state="visible")
+                    row.click()
+                    self.assertEqual(page.evaluate("input.value"), expected)
+
+    def test_codex_picker_offers_enabled_desktop_plugin_skill(self):
+        folder = Path(self.work) / "plugin-completion"
+        folder.mkdir()
+        codex_home = Path(self.work) / "plugin-codex"
+        marketplace = Path(self.work) / "plugin-marketplace"
+        skill = marketplace / "plugins" / "chrome" / "skills" / "control-chrome"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: control-chrome\ndescription: Control existing Chrome tabs\n---\n")
+        codex_home.mkdir()
+        (codex_home / "config.toml").write_text(
+            f'[marketplaces.bundled]\nsource_type = "local"\nsource = "{marketplace}"\n'
+            '[plugins."chrome@bundled"]\nenabled = true\n')
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_home)}):
+            code, session = self.req("POST", "/api/sessions", {"cwd": str(folder), "harness": "codex", "name": "plugin skills"})
+            self.assertEqual(code, 200, session)
+            for name, page in self.each():
+                with self.subTest(browser=name):
+                    self.open(page)
+                    page.evaluate("sid => switchTo(sid)", session["id"])
+                    page.locator("#inputhost .cm-content").click()
+                    page.keyboard.type("/chrome:control-chrome")
+                    row = page.locator("#mentionpop .row").filter(has_text="chrome:control-chrome")
+                    row.wait_for(state="visible")
+                    row.click()
+                    self.assertEqual(page.evaluate("input.value"), "$chrome:control-chrome ")
+
     def test_composer_enter_send_preference(self):
         sid = self.new_session("enter send")['id']
         for name, page in self.each():

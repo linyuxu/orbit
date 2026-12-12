@@ -406,7 +406,7 @@ class Driving:
             nxt["started"] = time.time()
             try:
                 text = nxt["text"]
-                hint = orbit_skill_hint(text)  # (one [orbit] line in all: history strips exactly one)
+                hint = orbit_skill_hint(text, s)  # (one [orbit] line in all: history strips exactly one)
                 o = nxt.get("origin") or {}
                 if o.get("label") == "Voice" and "live" in (o.get("data") or {}):  # GPT Live
                     hint = (hint + " This request came by voice (the user's transcribed speech: it may mishear words); "

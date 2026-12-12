@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from orbit.drivers.base import ORBIT_PREFIX, DriverEvent, HistoryCard, strip_orbit_line, tool_summary
-from orbit.drivers.codex_store import find_rollout, sessions_root
+from orbit.drivers.codex_store import find_rollout, open_rollout, sessions_root
 from orbit.drivers.process import ProcessDriver
 
 
@@ -165,7 +165,7 @@ def _sub_history(path: str) -> tuple[list[dict], str]:
     sub: list[dict] = []
     last = ""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open_rollout(path) as f:
             for line in f:
                 try:
                     d = json.loads(line)
@@ -385,7 +385,20 @@ class CodexDriver(ProcessDriver):
 
     @classmethod
     def skill_dirs(cls, folder):
-        return [(Path.home() / ".codex" / "prompts", "commands", "user")]
+        from orbit.workspace.skills import codex_plugin_skill_dirs
+        folder = folder.expanduser().absolute()
+        root = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), folder)
+        folders = [folder]
+        while folders[-1] != root:
+            folders.append(folders[-1].parent)
+        home = Path.home()
+        codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
+        return [(p / ".agents" / "skills", "skills", "folder") for p in folders] + [
+            (home / ".agents" / "skills", "skills", "user"),
+            (codex_home / "skills", "skills", "user"),
+            (codex_home / "skills" / ".system", "skills", "system"),
+            (codex_home / "prompts", "commands", "user"),
+        ] + codex_plugin_skill_dirs(codex_home)
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -1087,7 +1100,7 @@ class CodexDriver(ProcessDriver):
         path = self.rollout()
         if path:
             try:
-                with open(path, encoding="utf-8", errors="replace") as f:
+                with open_rollout(path) as f:
                     lines = f.readlines()[-200:]
             except OSError:
                 lines = []
@@ -1136,7 +1149,7 @@ class CodexDriver(ProcessDriver):
             if cur is not None:
                 cur.answer = "\n\n".join(texts)
 
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open_rollout(path) as f:
             for line in f:
                 try:
                     d = json.loads(line)
@@ -1191,7 +1204,7 @@ class CodexDriver(ProcessDriver):
                         th = str(item.get("agent_thread_id") or "")
                         if item.get("kind") == "started" and th:
                             name = str(item.get("agent_path") or "subagent").rstrip("/").rsplit("/", 1)[-1]
-                            found = glob.glob(os.path.join(glob.escape(os.path.dirname(path)), f"rollout-*{th}.jsonl"))
+                            found = glob.glob(os.path.join(glob.escape(os.path.dirname(path)), f"rollout-*{th}.jsonl*"))
                             sub, last = _sub_history(found[0]) if found else ([], "")
                             cur.steps.append({"id": str(item.get("id") or th), "kind": "tool", "name": "spawn_agent",
                                               "summary": " · ".join(x for x in (item.get("model"), item.get("reasoning_effort")) if x),
@@ -1230,11 +1243,15 @@ class CodexDriver(ProcessDriver):
         return cards, began
 
     def history(self) -> list[HistoryCard]:
-        own = self.rollout()
-        cards, began = self._cards(own) if own else ([], None)
-        if self.fork_from:  # a clone shows the source's cards from before it forked
-            src = self.rollout(self.fork_from)
-            if src:
-                before, _ = self._cards(src)
-                cards = [c for c in before if began is None or (c.time or 0) <= began] + cards
+        try:
+            own = self.rollout()
+            cards, began = self._cards(own) if own else ([], None)
+            if self.fork_from:  # a clone shows the source's cards from before it forked
+                src = self.rollout(self.fork_from)
+                if src:
+                    before, _ = self._cards(src)
+                    cards = [c for c in before if began is None or (c.time or 0) <= began] + cards
+        except OSError as e:  # (a compressed rollout with no zstd, or a broken one: the session opens, its cards missing)
+            print(f"orbit: codex history of {self.session_id}: {e}", flush=True)
+            return []
         return cards

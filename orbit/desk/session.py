@@ -73,13 +73,23 @@ def _harness_hint(s: "Session") -> str:
     return getattr(cls, "agent_hint", "") if cls else ""
 
 
-def orbit_skill_hint(text: str) -> str:
-    """A request that starts with /name of one of Orbit's own skills (repo skills/): where it is, for any harness."""
+def orbit_skill_hint(text: str, session: "Session | None" = None) -> str:
+    """Where an invoked skill is, for one the harness may not find itself: /name of Orbit's own (repo skills/), any
+    harness; $plugin:skill of an enabled Codex plugin (Codex lists most of them itself, not all: chrome:control-chrome
+    was missing outside Codex Desktop). Only on a request that names one: no list in every session's intro."""
     m = re.match(r"\s*/([\w:.-]+)", text)
-    if not m:
-        return ""
-    f = ORBIT_SKILLS / m.group(1) / "SKILL.md"
-    return f"/{m.group(1)} is Orbit's skill {f}: read it and follow it." if f.is_file() else ""
+    if m:
+        f = ORBIT_SKILLS / m.group(1) / "SKILL.md"
+        if f.is_file():
+            return f"/{m.group(1)} is Orbit's skill {f}: read it and follow it."
+    m = re.match(r"\s*\$([\w:.-]+)", text)
+    if m and session and session.harness == "codex":
+        from orbit.workspace.skills import list_skills
+        skill = next((s for s in list_skills(session.cwd, "codex")
+                      if s["name"] == m.group(1) and s["source"].startswith("plugin:")), None)
+        if skill:
+            return f"${m.group(1)} is a Codex plugin skill at {skill['path']}: read it and follow it."
+    return ""
 
 
 def mention_tag(name: str) -> str:

@@ -64,9 +64,9 @@ input.addEventListener("input", () => { autosize(); updateSend(); saveDraft(); u
    session's folder (git-tracked + untracked, fuzzy; ../ ~/ / browse outside it) · / at a line start the skills and commands an agent there can run.
    ↑↓ (⌃N ⌃P) move, ⏎ / Tab insert, Esc closes the list only. */
 const MENTION = { open: false, rows: [], i: 0, from: 0, kind: "", q: "" };
-const COMPLETE_CACHE = new Map();  // "files:<cwd>" / "skills:<cwd>" → { at, items }
+const COMPLETE_CACHE = new Map();  // "files:<cwd>" / "skills:<harness>:<cwd>" → { at, items }
 async function completeSource(kind, s) {
-  const key = `${kind}:${s.cwd}`, hit = COMPLETE_CACHE.get(key);
+  const key = kind === "skills" ? `skills:${s.harness || "claude"}:${s.cwd}` : `${kind}:${s.cwd}`, hit = COMPLETE_CACHE.get(key);
   if (hit && Date.now() - hit.at < 15000) return hit.items;
   let items = [];
   try {
@@ -184,7 +184,7 @@ function pickMention(k = MENTION.i) {
   const at = input.selectionStart;
   const text = MENTION.kind === "session" ? mentionTag(x.name) + " "
     : MENTION.kind === "file" ? "@" + (/\s/.test(x.path) ? `"${x.path}"` : x.path) + (x.dir ? "" : " ")
-    : "/" + x.name + " ";
+    : (x.invocation || "/" + x.name) + " ";
   const view = inputEd.view;
   view.dispatch({ changes: { from: MENTION.from, to: at, insert: text }, selection: { anchor: MENTION.from + text.length }, userEvent: "input.complete" });
   const keepOpen = MENTION.kind === "file" && x.dir;  // a folder: go on into it
