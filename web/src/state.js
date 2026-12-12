@@ -67,14 +67,14 @@ function groupPath(gid, sep = " › ") {
 function groupTree(parent = "", depth = 0) { return groupKids(parent).flatMap(g => [{ g, depth }, ...groupTree(g.id, depth + 1)]); }
 /* Menu items for every group, indented under its parent (⌘1… on the top ones); machine: only that machine's ("" =
    this one's: a session and a group stay on their machine). */
-function groupMenuItems(run, { current = "", disabled = () => false, machine } = {}) {
+function groupMenuItems(run, { current = "", disabled = () => false, machine, mutedOff = false } = {}) {  // (mutedOff: a muted group not picked)
   const tops = topGroups(), heads = machine === undefined && (S.machines || []).length > 0;  // (several machines: each one's groups under its name)
   const ms = machine === undefined ? ["", ...(S.machines || []).map(m => m.name)] : [machine];
   const item = ({ g, depth }) => {
-    const i = depth ? -1 : tops.indexOf(g), pad = depth + (heads ? 1 : 0);
+    const i = depth ? -1 : tops.indexOf(g), pad = depth + (heads ? 1 : 0), muted = groupMuted(g.id);  // (muted.js: greyed)
     return { label: g.name, iconHtml: (pad ? `<span style="display:inline-block;width:${pad * 16}px"></span>` : "") + groupMark(g.id, 14),
-             key: g.id === current ? "current" : !heads && i >= 0 && i < 9 ? `⌘${i + 1}` : "",
-             disabled: g.id === current || disabled(g), run: () => run(g.id) };
+             key: g.id === current ? "current" : muted ? "muted" : !heads && i >= 0 && i < 9 ? `⌘${i + 1}` : "",
+             dim: muted, disabled: g.id === current || (muted && mutedOff) || disabled(g), run: () => run(g.id) };
   };
   return ms.flatMap(m => {
     const own = groupTree().filter(({ g }) => (g.remote || "") === m).map(item);

@@ -280,7 +280,7 @@ $("#grouppill").addEventListener("click", e => {
 function groupSwitcher() {
   if (modal && modal.kind === "groups") { closeModal(); return; }
   const pill = $("#grouppill"), shown = pill && pill.offsetParent;
-  menu([...groupMenuItems(gid => switchGroup(gid), { current: S.group }), { sep: true }, { label: "New group…", run: () => newGroup() }],
+  menu([...groupMenuItems(gid => switchGroup(gid), { current: S.group, mutedOff: true }), { sep: true }, { label: "New group…", run: () => newGroup() }],
        shown ? { anchor: pill } : { at: { x: innerWidth / 2 - 120, y: 60 } }, "groups");
 }
 

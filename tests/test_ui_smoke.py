@@ -1461,6 +1461,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("S.filter = ''; renderLeft()")
             page.evaluate(f"switchTo({json.dumps(sid)})")
             self.assertNotEqual(page.evaluate("S.current"), sid)  # (nothing in it opens)
+            page.evaluate("groupSwitcher()")  # (⌘⇧E, the group pill's menu: greyed, "muted", not picked)
+            item = page.locator(".menu .row").filter(has_text="Hush")
+            self.assertEqual(item.locator(".k").inner_text(), "muted")
+            self.assertEqual(item.get_attribute("style"), "opacity:.45")
+            page.keyboard.press("Escape")
             other = page.context.new_page()  # another window of the Mac: the same choice
             self.open(other)
             self.assertTrue(other.evaluate(f"groupMuted({json.dumps(gid)})"))
