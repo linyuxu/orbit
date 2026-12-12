@@ -68,6 +68,11 @@
 .set-pane .btn.sm.on { background:var(--sel, var(--hover)); }
 .set-pane .madd .set-line + .set-line { margin-top:6px; }
 .set-pane .madd .fin { height:30px; }  /* as tall as Add */
+.set-pane .madd [data-scan] { display:inline-flex; align-items:center; gap:6px; }
+.set-pane .scanbox { position:relative; width:100%; max-width:320px; aspect-ratio:1; margin:8px 0; border-radius:12px; overflow:hidden; background:#000; }
+.set-pane .scanbox[hidden] { display:none; }
+.set-pane .scanbox video { width:100%; height:100%; object-fit:cover; display:block; }
+.set-pane .scanbox .scanframe { position:absolute; inset:18%; border:2px solid rgba(255,255,255,.85); border-radius:12px; box-shadow:0 0 0 999px rgba(0,0,0,.25); pointer-events:none; }
 .set-pane .madd input[data-k="url"] { flex:1; min-width:0; font-family:var(--mono); font-size:calc(11.5px * var(--ui-k)); }
 .set-pane .madd input[data-k="name"] { width:160px; font-family:var(--mono); font-size:calc(11.5px * var(--ui-k)); }
 .set-pane .madd .mhint { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

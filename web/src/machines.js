@@ -43,11 +43,16 @@ function qrSvg(text) {
   const q = qrcode(0, "M"); q.addData(text); q.make();
   return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
 }
+function servedHere() { return ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname); }  // (this page is on its server's machine)
 function machinesPane(pane, keys) {
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {  // the app shows another machine's server
-    setRow(pane, "Machines", `This window shows ${esc(location.host)}'s server: set its machines up on that machine.`);
-    return;
-  }
+  // This server's own sharing (HTTPS, plain HTTP, its token and codes) is set on its machine; the machines it reaches
+  // (Other machines, below) from any screen of it: a tablet or the phone adds one as the Mac does.
+  if (!servedHere())
+    setRow(pane, "This server", `${esc(location.host)}: its HTTPS and sharing are set on that machine. The machines it reaches are below.`);
+  else thisServerSection(pane);
+  otherMachinesSection(pane, keys);
+}
+function thisServerSection(pane) {
   setHeading(pane, "This server");
   // HTTPS by Tailscale: what other machines and the phone use (a phone's browser asks HTTPS for its app, the
   // microphone, notifications). This Mac's own window stays on http://127.0.0.1, so it works with Tailscale down.
@@ -117,11 +122,17 @@ function machinesPane(pane, keys) {
     }
   });
   api("GET", "/api/sharing?fresh=1").then(st => { drawHttps(st.https); drawShare(st); }).catch(e => { urlBox.innerHTML = `<div class="set-line"><span class="set-desc">${esc(e.message)}</span></div>`; });
-
+}
+/* A camera here (a tablet, a phone, a Mac with one; HTTPS or this machine: getUserMedia needs a secure page). */
+const canScan = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext);
+function otherMachinesSection(pane, keys) {
   setHeading(pane, "Other machines");
   const list = document.createElement("div"); list.className = "set-block"; pane.appendChild(list);
   const form = document.createElement("div"); form.className = "set-block madd";
-  form.innerHTML = `<div class="set-line"><input class="fin" data-k="url" placeholder="https://gpu-box.tailnet.ts.net:8443/?token=…" title="Copy URL on that machine (Settings → Machines), or run orbit url there" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+  form.innerHTML = (canScan() && matchMedia("(pointer: coarse)").matches ? `<div class="set-line"><button type="button" class="btn" data-scan>${I("scan", 14)} Scan its code</button>
+      <span class="set-desc">On that machine: Settings → Machines → Add to another Orbit…</span></div>
+      <div class="scanbox" hidden><video playsinline muted autoplay></video><span class="scanframe"></span></div>` : "") +
+      `<div class="set-line"><input class="fin" data-k="url" placeholder="https://gpu-box.tailnet.ts.net:8443/?token=…" title="Copy URL on that machine (Settings → Machines), or run orbit url there" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
       <div class="set-line"><input class="fin" data-k="name" placeholder="name" spellcheck="false" autocomplete="off" autocapitalize="off">
       <span class="set-desc mhint">its sessions show as <b>name</b>/…</span>
       <button type="button" class="btn primary" data-addremote disabled>Add</button></div><div class="set-desc merr"></div>`;
@@ -218,7 +229,34 @@ function machinesPane(pane, keys) {
       toast(`Added ${r.label || r.name}: a section of its own in the left panel`); loadList();
     } catch (e2) { err.textContent = e2.message; }
   };
-  form.addEventListener("click", e => { if (e.target.closest("[data-addremote]")) add(); });
+  form.addEventListener("click", e => { if (e.target.closest("[data-addremote]")) add(); if (e.target.closest("[data-scan]")) scan(); });
+  /* Scan its code (the phone's Add a machine, the same): the camera, jsQR on each frame, the URL filled in. */
+  let cam = null;
+  const box = form.querySelector(".scanbox");
+  const stopCam = () => { if (cam) { cam.getTracks().forEach(t => t.stop()); cam = null; } if (box) box.hidden = true; };
+  new MutationObserver((_, o) => { if (!form.isConnected) { stopCam(); o.disconnect(); } }).observe(document.body, { childList: true, subtree: true });  // (Settings closed: the camera off)
+  const scan = async () => {
+    if (cam) { stopCam(); return; }
+    try {
+      if (!window.jsQR) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/vendor/jsQR.js"; s.onload = ok; s.onerror = () => no(new Error("The scanner did not load")); document.head.appendChild(s); });
+      cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    } catch (e) { err.textContent = e && e.name === "NotAllowedError" ? "The camera was refused: allow it for this site, or paste the URL." : (e && e.message) || "No camera"; return; }
+    const v = box.querySelector("video"), cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    box.hidden = false; err.textContent = ""; v.srcObject = cam; v.play().catch(() => {});
+    const look = () => {
+      if (!cam) return;
+      if (v.readyState >= 2 && v.videoWidth) {
+        const k = Math.min(1, 640 / v.videoWidth);
+        cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+        cx.drawImage(v, 0, 0, cv.width, cv.height);
+        const hit = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" });
+        if (hit && /^https?:\/\/.+[?&]token=/.test(hit.data)) { stopCam(); urlIn.value = hit.data; named = false; refresh(); if (navigator.vibrate) navigator.vibrate(30); return; }
+        if (hit) err.textContent = "That code is not an Orbit machine's.";
+      }
+      setTimeout(look, 150);
+    };
+    look();
+  };
   // ⏎ in the add fields adds
   keys.push({ isOpen: () => !!(document.activeElement && form.contains(document.activeElement) && document.activeElement.tagName === "INPUT"),
     onKey: (e, combo) => { if (combo !== "Enter") return false; add(); return true; } });

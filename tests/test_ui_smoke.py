@@ -4089,6 +4089,31 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_tablet_adds_a_machine_in_settings(self):
+        """Settings → Machines on a screen not on the server's machine (an iPad or an Android tablet, at its Tailscale
+        address): this server's own sharing is left to its machine, Other machines and Add are there, and a touch
+        screen with a camera has Scan its code."""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 1180, "height": 820}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/")
+                page.wait_for_function(READY, timeout=15000)
+                page.evaluate("servedHere = () => false; settingsDialog('machines'); 0")
+                page.wait_for_selector(".set-pane .madd [data-k='url']", timeout=5000)
+                text = page.inner_text(".set-pane")
+                self.assertIn("other machines", text.lower(), name)
+                self.assertIn("its HTTPS and sharing are set on that machine", text, name)
+                if name == "chromium":  # (a touch screen, a secure page: the camera may be asked)
+                    self.assertTrue(page.is_visible(".set-pane [data-scan]"), name)
+                self.assertNotIn("HTTPS for other machines", text, name)
+                page.fill(".set-pane .madd [data-k='url']", "http://127.0.0.1:9/?token=T0K&name=Den")
+                page.dispatch_event(".set-pane .madd [data-k='url']", "input")
+                self.assertEqual(page.input_value(".set-pane .madd [data-k='name']"), "Den", name)
+                self.assertFalse(page.is_disabled(".set-pane [data-addremote]"), name)
+            finally:
+                ctx.close()
+
     def test_phone_settings_lists_machines_and_adds_one_by_its_code(self):
         """Settings on the phone: the other machines this server reaches (a tap: turn off / on, remove), then Add a machine:
         its code (its URL, token and name, as its Mac shows it) read by the scanner fills the URL and the name; the server
