@@ -37,7 +37,9 @@ function nativeDrop(id) {
   SITEVIEW.views.delete(id);
   nativeAsk("close", { id });
 }
-const OVER = ".menu, .dialog, .finder, .backdrop, .settings-modal, #lightbox:not([hidden])";
+// (a popover too: the status bar's Usage, the meetings', a file's: drawn above it, it would be cut where the site is;
+// not a tooltip or the dictation pill: the site would blink out as the pointer passes)
+const OVER = ".menu, .dialog, .finder, .backdrop, .settings-modal, #lightbox:not([hidden]), #usagepop, #meetpop, .afpop";
 function covered(r) {  // a menu, a dialog over the place: the webview hides (it would cover it)
   for (const o of document.querySelectorAll(OVER)) {
     const b = o.getBoundingClientRect();

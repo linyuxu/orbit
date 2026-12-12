@@ -1123,6 +1123,11 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual([a[0] for a in asks[n:]], ["hide"], name)
                 page.keyboard.press("Escape"); page.wait_for_timeout(500)
                 self.assertEqual(asks[-1][0], "bounds", name)
+                n = len(asks)  # a popover over it (the status bar's Usage): hidden too, back when it closes
+                page.evaluate("usagePop(); const p = document.getElementById('usagepop'); p.style.left = '%dpx'; p.style.top = '%dpx'" % (r[0] - 100, r[1] + 20)); page.wait_for_timeout(500)
+                self.assertEqual([a[0] for a in asks[n:]], ["hide"], name)
+                page.evaluate("usagePop()"); page.wait_for_timeout(500)
+                self.assertEqual(asks[-1][0], "bounds", name)
                 page.click("#sideweb [data-sw=back]"); page.wait_for_timeout(200)
                 self.assertEqual((asks[-1][0], asks[-1][1].get("op")), ("nav", "back"), name)
                 # Its zoom: its own, per host (⌘− in it, the bar's %), times the page's
