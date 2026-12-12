@@ -225,6 +225,11 @@ function sessionRows() {
      Its count is its whole subtree's (working/all), so a folded group still says when something works inside. A
      filter shows a group when anything inside it matches. */
   const block = (v, depth) => {
+    if (groupMuted(v.gid)) {  // (muted.js: its name alone, greyed; a filter finds it by its name only)
+      const hit = !q || fuzzy(q, v.name) >= 0;
+      return { rows: [{ kind: "group", gid: v.gid, name: v.name, ix: v.ix, key: v.key, depth, count: "", k: "g:" + v.gid, shut: true, fold: false, muted: true }],
+               hit, working: 0, total: 0 };
+    }
     const ss = [...S.sessions.values()].filter(s => inView(s, v.gid) && machineOk(s));
     const scored = ss.map(s => ({ s, sc: q ? Math.max(fuzzy(q, s.name), fuzzy(q, tilde(s.cwd)) - 1, fuzzy(q, v.path) - 2) : 0 })).filter(x => x.sc >= 0);
     // its other tabs (files, notes, views; the server's layout, every screen's), smaller, after its sessions, in the tab row's order
@@ -409,7 +414,7 @@ function renderLeft() {
     if (r.kind === "fleetgrp") return `<div class="prow grp fleetgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${r.sec || 0}" title="Fleet helpers: quick asks (⌘K), meeting Prep, --fleet schedules. One opens beside, in the side pane"><span class="ix">${I("zap", 11)}</span><span class="nm">Fleet</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "group") {
       const gc = (groupOf(r.gid) || {}).color;
-      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}${gc ? `;--gc:${gc}` : ""}" title="${esc(r.depth ? groupPath(r.gid) : r.name)}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
+      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}${r.muted ? " muted" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}${gc ? `;--gc:${gc}` : ""}" title="${esc((r.depth ? groupPath(r.gid) : r.name) + (r.muted ? " · muted (right-click → Unmute)" : ""))}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     }
     if (r.kind === "ftab") {
       const isCur = S.file === r.path && r.gid === S.group, m = /^\/@([\w-]+)(\/.*)$/.exec(r.path);
@@ -786,6 +791,7 @@ function openRow(r, { focus = true, pinned = false } = {}) {
     try { openFile(rowPath(r), { pinned, focus }); } finally { fromList = false; }
     return;
   }
+  if (r.kind === "group" && r.muted) { S.pcursor = r.k; renderLeft(); toast(mutedWord(r.gid)); return; }  // (muted: nothing in it opens)
   if (r.kind === "group") { openHome(r.gid, { focus: false }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
   if (r.kind === "newgroup") { newGroup("", r.m || ""); return; }
   if (r.kind === "machine") { setFolded(r.gid, !r.shut); return; }  // (a machine's section: it folds)
@@ -907,7 +913,10 @@ function groupMenu(gid, where) {
     { label: "New subgroup…", disabled: deep >= GROUP_DEPTH, run: () => newGroup(gid) },
     { label: "Rename group", key: "⌘R", run: () => renameGroup(gid) },
     { label: "Its look: icon, colour, cover…", run: () => groupLookDialog(gid) },
-    { label: "Open its home", run: () => openHome(gid) },
+    { label: "Open its home", disabled: groupMuted(gid), run: () => openHome(gid) },
+    groupMuted(gid) && !mutedGids().has(gid) ? { label: "Unmute (its parent group is muted)", disabled: true }
+      : { label: mutedGids().has(gid) ? "Unmute" : "Mute", run: () => { const on = !mutedGids().has(gid); setGroupMuted(gid, on);
+            toast(on ? `Muted “${g.name}” on this screen: its name alone, greyed; its sessions run on` : `Unmuted “${g.name}”`); } },
     { sep: true },
     { label: "Move up", key: "⌘⌃H", disabled: i <= 0, run: () => api("POST", `/api/groups/${gid}/move`, { delta: -1 }).catch(e => toast(e.message)) },
     { label: "Move down", key: "⌘⌃L", disabled: i >= sib.length - 1, run: () => api("POST", `/api/groups/${gid}/move`, { delta: 1 }).catch(e => toast(e.message)) },
@@ -923,6 +932,15 @@ function groupMenu(gid, where) {
     { label: "Delete group…", danger: true, disabled: S.groups.filter(x => (x.remote || "") === (g.remote || "")).length < 2, run: () => deleteGroup(gid) },
   ], where);
 }
+/* Muted (muted.js) changed, here or in another window: the list redraws; this window leaves a group muted now. */
+function mutedChanged() {
+  if (!EMBED && S.group && groupMuted(S.group)) {
+    const to = S.groups.find(g => !groupMuted(g.id) && (g.remote || "") === "") || S.groups.find(g => !groupMuted(g.id));
+    if (to) switchGroup(to.id, { focus: false, quiet: true });
+  }
+  renderLeft(); renderTabs();
+}
+const mutedWord = gid => `“${(groupOf(gid) || { name: "?" }).name}” is muted: right-click it → Unmute`;
 /* Tab: into the sibling above (as its last subgroup); ⇧Tab: out a level, right after the group it was in. */
 function indentGroup(gid) {
   const g = groupOf(gid); if (!g) return;

@@ -67,6 +67,7 @@ function record(key, gid = S.group) {
 function switchTo(sid, { focus = true, rec = true, group } = {}) {
   const s = S.sessions.get(sid);
   if (!s) return;
+  if (sessionMuted(s) && !EMBED) { toast(mutedWord(s.group)); return; }  // (muted.js: nothing in it opens)
   if (s.fleet && !EMBED) { openSide({ kind: "session", sid }, { focus }); return; }  // a Fleet helper has no tab
   saveDraft();
   if (group) S.group = group;
@@ -79,6 +80,7 @@ function switchTo(sid, { focus = true, rec = true, group } = {}) {
 }
 function switchGroup(gid, { focus = true, quiet = false } = {}) {
   if (!S.groups.some(g => g.id === gid)) return;
+  if (groupMuted(gid) && !EMBED) { toast(mutedWord(gid)); return; }
   saveDraft();
   S.group = gid;
   const want = String(S.lastTab[gid] || "");

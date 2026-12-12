@@ -17,7 +17,7 @@ const LS = {
 const ACTIVE = new Set(["thinking", "running"]);
 const FINAL = new Set(["completed", "error", "cancelled"]);
 const S = {
-  sessions: new Map(),          // every open session, in the server's order (also read by markdown.js for @@ links)
+  sessions: new SessionMap(),   // every open session (a muted group's left out of its iteration: muted.js), in the server's order (also read by markdown.js for @@ links)
   groups: [],                   // [{id, name, parent?}]: a tree, in the user's order (orbit/desk/groups.py)
   machines: [],                 // other machines: [{name, ok, error}]
   harnesses: [],                // /api/harnesses (brands.js reads its labels)

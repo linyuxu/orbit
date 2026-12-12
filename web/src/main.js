@@ -27,7 +27,7 @@ $("#findbar [data-f='1']").innerHTML = I("down", 13);
 $("#findbar [data-f='close']").innerHTML = I("x", 12);
 setZoom(S.zoom, false);
 (async () => {
-  try { const d = await api("GET", "/api/sessions"); S.machines = d.machines || []; setSessions(d.sessions, d.groups); } catch {}
+  try { const d = await api("GET", "/api/sessions"); S.machines = d.machines || []; setSessions(d.sessions, d.groups); if (!EMBED && S.group && groupMuted(S.group)) mutedChanged(); } catch {}
   try { const sc = await api("GET", "/api/schedules"); S.schedules = sc.schedules; S.schedArchived = sc.archived || []; S.settings = await api("GET", "/api/settings"); } catch {}
   rebindCustomKeys();
   api("GET", "/api/harnesses").then(d => { if (d.harnesses && d.harnesses.length) { S.harnesses = d.harnesses; renderStatus(); } }).catch(() => {});

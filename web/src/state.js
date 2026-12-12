@@ -1,7 +1,7 @@
 "use strict";
 /* ===================================================================== state */
 const S = {
-  sessions: new Map(),            // open sessions, in tab order (the server's order)
+  sessions: new SessionMap(),     // open sessions (a muted group's left out of its iteration: muted.js), in tab order (the server's order)
   groups: [],                     // [{id, name}] in left-panel order
   cards: new Map(),               // sid → [card], loaded on first view
   cardState: new Map(),           // "sid:cid" → last seen state (notifications)
@@ -153,7 +153,7 @@ const noteTitle = p => basename(p).replace(/\.md$/i, "");
 const panelRoot = () => S.left.tab === "notes" ? S.vault : ctxRoot();
 
 function setSessions(list, groups) {
-  S.sessions = new Map(list.filter(s => !s.closed).map(s => [s.id, s]));
+  S.sessions = new SessionMap(list.filter(s => !s.closed).map(s => [s.id, s]));
   if (groups) S.groups = groups;
   if (EMBED) { if (EMBED.sid) S.current = EMBED.sid; return; }
   const asked = PARAMS.get("session");  // ?session=ID: opened on that session (a remote's page opened from another machine)

@@ -1441,6 +1441,41 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.keyboard.press("Escape")
             page.evaluate("input.value = ''; saveDraft()")
 
+    def test_a_muted_group_is_its_name_alone(self):
+        """Mute (a group's menu; a long-press on the phone): this device's own (localStorage), its row greyed, its
+        sessions not listed, found by the filter, opened or counted; they run on (UI only). The phone's is its own: a
+        group muted on the Mac is open there. Unmute brings them back."""
+        gid = self.group("Hush")
+        sid = self.session_in(gid, "quiet one")
+        row = f"#plist .prow[data-k='s:{gid}:{sid}']"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('sessions')")
+            self.assertTrue(page.is_visible(row))
+            page.evaluate(f"setGroupMuted({json.dumps(gid)}, true)")
+            page.wait_for_selector(row, state="detached")
+            self.assertTrue(page.locator(f"#plist .prow.grp.muted[data-k='g:{gid}']").is_visible())
+            self.assertFalse(page.evaluate(f"[...S.sessions.keys()].includes({json.dumps(sid)})"))
+            page.evaluate("S.filter = 'quiet'; renderLeft()")
+            self.assertFalse(page.query_selector(row))
+            page.evaluate("S.filter = ''; renderLeft()")
+            page.evaluate(f"switchTo({json.dumps(sid)})")
+            self.assertNotEqual(page.evaluate("S.current"), sid)  # (nothing in it opens)
+            other = page.context.new_page()  # another window of the Mac: the same choice
+            self.open(other)
+            self.assertTrue(other.evaluate(f"groupMuted({json.dumps(gid)})"))
+            other.close()
+            phone = page.context.new_page()  # the phone's page: its own choice, the group open there
+            self.open(phone, "/m/")
+            phone.wait_for_selector(f"#slist [data-open='{sid}']")
+            phone.evaluate(f"setGroupMuted({json.dumps(gid)}, true)")
+            phone.wait_for_selector(f"#slist [data-muted='{gid}']")
+            self.assertFalse(phone.query_selector(f"#slist [data-open='{sid}']"))
+            phone.close()
+            page.evaluate(f"setGroupMuted({json.dumps(gid)}, false)")
+            page.wait_for_selector(row)
+        self.assertFalse(self.desk.get(sid).closed)  # (the server's session as it was)
+
     def test_space_folds_a_group_in_the_left_panel(self):
         gid = self.group("Foldme")
         sid = self.session_in(gid, "inside")

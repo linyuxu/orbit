@@ -92,6 +92,7 @@
   opacity:.5; transition:opacity .12s; }
 .prow.grp .fold svg { transition:transform .12s; transform:rotate(90deg); }
 .prow.grp.shut .fold svg { transform:none; }
+.prow.grp.muted { opacity:.42; font-weight:calc(500 + var(--wd)); }  /* a muted group (muted.js): its name alone */
 .prow.grp:hover .fold, .prow.grp.kc .fold, .prow.grp.shut .fold { opacity:1; }
 .prow.grp .fold:hover { background:var(--btn-hover); color:var(--ink); }
 /* subgroups (groups are a tree, left.js): each level indents a step (--d: its depth), its sessions and tabs with it;

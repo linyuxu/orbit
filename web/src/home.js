@@ -25,6 +25,7 @@ const homeOn = () => xKind() === "home";
 /* ---------- opening it */
 function openHome(gid = S.group, { focus = true, rec = true } = {}) {
   if (EMBED) return;
+  if (gid && groupMuted(gid)) { toast(mutedWord(gid)); return; }
   saveDraft();
   if (gid && gid !== S.group) S.group = gid;
   if (XN && XN.editing) leaveCalNote(false);

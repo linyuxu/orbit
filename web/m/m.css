@@ -93,6 +93,7 @@ body.offline .offline-bar { display:flex; }
 .shead .gstar { display:grid; place-items:center; color:var(--ink-3); }
 .shead .chev { display:grid; place-items:center; color:var(--ink-3); transition:transform .2s var(--ease); }
 .grp.shut .shead .chev { transform:rotate(-90deg); }
+.grp.muted .shead, .frow.muted { opacity:.42; }  /* a muted group (muted.js): its name alone */
 .shead .cnt { margin-left:auto; font-weight:500; letter-spacing:0; font-variant-numeric:tabular-nums; text-transform:none; }
 button.shead:active { background:var(--hover); }
 /* A machine's section (with other machines): its head a step up from a group's (its name as given, an icon, a dot that

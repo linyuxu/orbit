@@ -52,6 +52,7 @@ function listSections() {
 }
 /* A subgroup: one row (a folder, its name, working/all of its whole subtree, a chevron); a tap opens it as a page. */
 function subRow(g) {
+  if (groupMuted(g.id)) return `<button class="frow grow muted" data-muted="${esc(g.id)}"><span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm">${esc(g.name)}</span></button>`;
   const ids = new Set(groupSubtree(g.id)), ss = [...S.sessions.values()].filter(s => !s.fleet && ids.has(s.group));
   const working = ss.filter(isMoving).length;
   return `<button class="frow grow" data-sub="${esc(g.id)}" style="${g.color ? `--gc:${esc(g.color)}` : ""}"><span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm">${esc(g.name)}</span>` +
@@ -146,6 +147,7 @@ function groupPage(gid) {
     const src = e.target.closest("[data-src]"); if (src) { const m = /orbit:\/\/session\/([^#)]+)/.exec(src.dataset.src); if (m && S.sessions.has(m[1])) openSession(m[1]); return; }
     const o = e.target.closest("[data-open]"); if (o) { openSession(o.dataset.open); return; }
     const ft = e.target.closest("[data-ftab]"); if (ft) { openFtab(ft.dataset.ftab); return; }
+    const mu = e.target.closest("[data-muted]"); if (mu) { mutedSheet(mu.dataset.muted); return; }
     const sb = e.target.closest("[data-sub]"); if (sb) openGroupPage(sb.dataset.sub);
   });
   page.onClose = () => GROUP_PAGES.delete(page);
@@ -153,7 +155,20 @@ function groupPage(gid) {
   page.refresh();
   return page;
 }
-function openGroupPage(gid) { MD_FILES.clear(); pushPage(groupPage(gid), "sessions"); }  // (its notes and pins read fresh)
+/* A muted group (muted.js): a tap offers Unmute, nothing in it opens. */
+function mutedSheet(gid) {
+  const g = S.groups.find(x => x.id === gid); if (!g) return;
+  actionSheet(`${g.name} · muted`, [{ label: "Unmute", icon: "play", run: () => { setGroupMuted(gid, false); toast(`Unmuted “${g.name}”`); } }]);
+}
+function mutedChanged() { if (S.loaded) renderList(); }
+/* A long-press on a group (its head, or a subgroup's row): Mute, on this phone only. */
+function groupPressSheet(gid) {
+  const g = S.groups.find(x => x.id === gid); if (!g) return;
+  if (groupMuted(gid)) { mutedSheet(gid); return; }
+  actionSheet(g.name, [{ label: "Mute on this phone", sub: "Its name alone, greyed; its sessions run on", icon: "x",
+    run: () => { setGroupMuted(gid, true); toast(`Muted “${g.name}” on this phone`); } }]);
+}
+function openGroupPage(gid) { if (groupMuted(gid)) { mutedSheet(gid); return; } MD_FILES.clear(); pushPage(groupPage(gid), "sessions"); }  // (its notes and pins read fresh)
 function rowHtml(s, inSec) {  // inSec: in its machine's section (no machine tag)
   const pv = sessionPreview(s), unread = isUnread(s), stopped = s.state === "stopped";
   return `<button class="srow${unread ? " unread" : ""}${stopped ? " stopped" : ""}" data-open="${esc(s.id)}">` +
@@ -207,6 +222,8 @@ function renderList() {
   const box = $("#slist");
   const none = !secs.some(sec => sec.views.some(v => v.ss.length));  // (the groups show anyway, empty ones too)
   const groupHtml = (v, inSec) => {
+    if (!v.fleet && groupMuted(v.gid)) return `<section class="grp shut muted"><button class="shead" data-muted="${esc(v.gid)}" title="Muted">` +
+      `${groupIcon(S.groups.find(g => g.id === v.gid), 14)}<span class="gn">${esc(v.name)}</span><span class="chev">${I("chevd", 12)}</span></button></section>`;
     const shut = S.folded.has(v.gid);
     const all = v.kids ? [...S.sessions.values()].filter(s => !s.fleet && groupSubtree(v.gid).includes(s.group)) : v.ss;  // (its count: its whole subtree)
     const working = all.filter(isMoving).length;
@@ -245,16 +262,22 @@ $("#lscroll").addEventListener("scroll", updateTitleBar, { passive: true });
 /* A long-press on a session: its menu (rename, close, …) without opening it. The click that ends the press does not open it. */
 const PRESS = { tm: 0, x: 0, y: 0, fired: false };
 $("#slist").addEventListener("pointerdown", e => {
-  const o = e.target.closest("[data-open]"); if (!o || e.button > 0) return;
+  if (e.button > 0) return;
+  const o = e.target.closest("[data-open]");
+  const gEl = !o && e.target.closest("[data-fold], [data-sub], [data-muted]");  // (a group: its head or a subgroup's row)
+  const gid = gEl && (gEl.dataset.sub || gEl.dataset.muted || gEl.dataset.fold);
+  if (!o && !(gid && S.groups.some(g => g.id === gid))) return;
   PRESS.fired = false; PRESS.x = e.clientX; PRESS.y = e.clientY;
   clearTimeout(PRESS.tm);
-  PRESS.tm = setTimeout(() => { PRESS.fired = true; if (navigator.vibrate) navigator.vibrate(8); sessionMenu(o.dataset.open); }, 520);
+  PRESS.tm = setTimeout(() => { PRESS.fired = true; if (navigator.vibrate) navigator.vibrate(8); o ? sessionMenu(o.dataset.open) : groupPressSheet(gid); }, 520);
 });
 $("#slist").addEventListener("pointermove", e => { if (Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > 10) clearTimeout(PRESS.tm); });
 for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("#slist").addEventListener(ev, () => clearTimeout(PRESS.tm));
 $("#slist").addEventListener("contextmenu", e => { if (e.target.closest("[data-open]")) e.preventDefault(); });
 $("#slist").addEventListener("click", e => {
   if (PRESS.fired) { PRESS.fired = false; e.preventDefault(); return; }
+  const mu = e.target.closest("[data-muted]");
+  if (mu) { mutedSheet(mu.dataset.muted); return; }
   const hm = e.target.closest("[data-home]");  // a group's name: its home page (the chevron folds it)
   if (hm) { openGroupPage(hm.dataset.home); return; }
   const f = e.target.closest("[data-fold]");

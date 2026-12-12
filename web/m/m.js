@@ -15,7 +15,7 @@ async function loadAll() {
   loadLayoutTabs();  // (the tabs every screen shares: under their groups)
 }
 function setSessions(list, groups) {
-  S.sessions = new Map(list.filter(s => !s.closed).map(s => [s.id, s]));
+  S.sessions = new SessionMap(list.filter(s => !s.closed).map(s => [s.id, s]));
   if (groups) S.groups = groups;
   for (const sid of [...S.active.keys()]) { const s = S.sessions.get(sid); if (!s || s.state !== "working") S.active.delete(sid); }
   S.loaded = true;
