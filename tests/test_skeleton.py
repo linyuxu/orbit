@@ -139,6 +139,37 @@ class SkeletonTest(unittest.TestCase):
         self.wait_card(s["id"], 1, ("cancelled",))
         self.assertEqual(self.wait_card(s["id"], 2, ("cancelled",))["started"], None)
 
+    def test_end_its_agent(self):
+        """End Its Agent: this session's process alone ends (refused while a request runs); the session stays open and
+        its next request starts a process that resumes the conversation."""
+        s, other = self.new_session("ends"), self.new_session("runs on")
+        for x in (s, other):
+            self.req("POST", f"/api/sessions/{x['id']}/send", {"text": "one"})
+            self.wait_card(x["id"], 1, ("completed",))
+        self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "slow"})
+        self.wait_card(s["id"], 2, ("running",))
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/end-agent")
+        self.assertEqual(code, 400)
+        self.assertIn("stop it first", r["error"])
+        self.req("POST", f"/api/sessions/{s['id']}/stop")
+        self.wait_card(s["id"], 2, ("cancelled",))
+        old = self.desk.get(s["id"]).driver
+        proc = old.proc
+        code, r = self.req("POST", f"/api/sessions/{s['id']}/end-agent")
+        self.assertEqual(code, 200, r)
+        self.assertEqual(r["state"], "stopped")
+        self.assertFalse(r["closed"])
+        end = time.time() + 5
+        while proc is not None and proc.poll() is None and time.time() < end:
+            time.sleep(0.05)
+        self.assertFalse(old.alive())
+        self.assertTrue(proc is None or proc.poll() is not None)  # its process is gone
+        self.assertIsNone(self.desk.get(s["id"]).driver)
+        self.assertTrue(self.desk.get(other["id"]).driver.alive())  # the other session's agent runs on
+        _, c = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "again"})
+        self.assertEqual(self.wait_card(s["id"], c["id"], ("completed",))["answer"], "answer: again")
+        self.assertTrue(self.desk.get(s["id"]).driver.resume)
+
     def test_error_and_followup(self):
         s = self.new_session()
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "fail"})

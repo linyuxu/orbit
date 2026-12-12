@@ -124,6 +124,7 @@ function tabMenu(sid = S.current, where) {
       { label: "Stop", disabled: !working && !s.queued, run: () => sessionAction(sid, "stop") },
       { label: "Resume", disabled: s.state === "ready" || s.state === "working", run: () => sessionAction(sid, "resume") },
       { label: "Restart", run: () => sessionAction(sid, "restart") },
+      { label: "End Its Agent", disabled: working || s.state === "stopped", run: () => sessionAction(sid, "end-agent") },
     ] },
     EMBED ? null : { label: "More", sub: moreItems },
     { sep: true },
@@ -143,7 +144,7 @@ async function copyResumeCommand(sid) {
     const busy = s.state === "working" || s.agents > 0, alive = (await asked).alive;  // alive: its agent's process runs here
     toast(s.remote ? `Copied: run it on ${s.remote}`
       : busy ? "Copied. It is working here: stop it before you go on in the terminal"
-      : alive ? "Copied. Its agent is still open here: after the terminal, use Session → Restart so it continues from what you did there (those turns won't show as cards)"
+      : alive ? "Copied. Its agent is still open here: after the terminal, use Session → End Its Agent before you go on there (its next request here continues from what you did; those turns won't show as cards)"
       : "Copied: paste it in a terminal");
   } catch (e) { toast(await got.then(() => "Copy failed", x => x.message)); }  // (why the server said no, else the clipboard)
 }

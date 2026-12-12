@@ -234,6 +234,7 @@ async function sessionAction(sid, action) {
     const r = await api("POST", `/api/sessions/${sid}/${action}`);
     if (action === "clone") { S.sessions.set(r.id, r); switchTo(r.id); toast("Forked: the copy continues from this conversation"); }
     else if (action === "restart") toast("Restarted");
+    else if (action === "end-agent") toast("Its agent ended: the session stays, and its next request (or Resume) continues the conversation");
   } catch (e) { toast(`${action} failed: ${e.message}`); }
 }
 /* ⌘W: the side tab, else the file tab, else the session tab (asked first). */

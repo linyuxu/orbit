@@ -513,6 +513,25 @@ class Driving:
         self.save()
         return self.restart(sid)
 
+    def end_agent(self, sid: str) -> dict:
+        """End this session's agent process alone (⌥⌘Q ends every one): the session stays open, its conversation kept,
+        and the next request (or Resume) starts a new process on it, so work done meanwhile elsewhere (the resume
+        command in a terminal, another machine) is in it. Refused while a request runs: Stop it first."""
+        s = self.get(sid)
+        if s.current_request() is not None:
+            raise ValueError("a request is running: stop it first")
+        old, s.driver = s.driver, None  # detach first: the old process's last events are ignored
+        if old:
+            threading.Thread(target=getattr(old, "end", old.close), daemon=True).start()
+        elif s.harness in DRIVERS:  # not followed since the server started: its agent may run all the same
+            threading.Thread(target=self._end_link, args=(DRIVERS[s.harness], s.id), daemon=True).start()
+        with self.lock:
+            s.state, s.error, s.catching_up = "stopped", "", False
+            self._end_background(s)  # (its background subagents and its own turn go with the process)
+            self._end_auto(s)
+            self._session_changed(s)
+        return s.public()
+
     def restart(self, sid: str) -> dict:
         s = self.get(sid)
         old, s.driver = s.driver, None  # detach first: the old process's last events are ignored

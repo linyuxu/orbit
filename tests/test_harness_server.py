@@ -506,6 +506,23 @@ class HostedDeskTest(Base):
         self.assertFalse(any("restarted" in x["text"] for x in got))
         self.assertEqual(len(b.cards(sid)), 2)
 
+    def test_end_its_agent_alone(self):
+        """End Its Agent on a hosted session: its process ends, the Harness Server and another session's process run
+        on; its next request runs on a new process."""
+        a = self.desk()
+        sid, other = a.create(self.work, name="ends")["id"], a.create(self.work, name="stays")["id"]
+        for x in (sid, other):
+            a.send(x, "one")
+            self.card(a, x, 1, ("completed",))
+        pid, other_pid, hs = a.sessions[sid].driver.proc.pid, a.sessions[other].driver.proc.pid, a.hosting["pid"]
+        self.assertEqual(a.end_agent(sid)["state"], "stopped")
+        self.assertTrue(until(lambda: not alive(pid), 10))
+        self.assertTrue(alive(other_pid) and alive(hs))
+        a.send(sid, "two")
+        self.assertEqual(self.card(a, sid, 2, ("completed",))["answer"], "answer: two")
+        self.assertNotEqual(a.sessions[sid].driver.proc.pid, pid)
+        self.assertEqual(a.sessions[other].driver.proc.pid, other_pid)
+
     def test_restart_the_harness_server(self):
         """Restart Harness Server: its agent processes end (the session stays), a new Harness Server runs; the request
         that was at work goes on by itself, and one sent meanwhile waits, then runs, both on a new process."""

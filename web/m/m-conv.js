@@ -438,7 +438,8 @@ async function sessionAction(sid, action) {
     else if (action === "restart") toast("Restarted");
     else if (action === "resume") toast("Resumed");
     else if (action === "stop") toast("Stopped");
-  } catch (e) { if (!(e instanceof NotPaired)) toast(`${action[0].toUpperCase() + action.slice(1)} failed: ${e.message}`); }
+    else if (action === "end-agent") toast("Its agent ended: the next request continues the conversation");
+  } catch (e) { if (!(e instanceof NotPaired)) toast(`${action[0].toUpperCase() + action.slice(1).replace('-', ' ')} failed: ${e.message}`); }
 }
 /* Permission mode (the desktop's mode chip, /mode): the agent restarts on the same conversation with it, so the server
    refuses while a request runs (said in a toast). */
@@ -473,6 +474,7 @@ function sessionMenu(sid = S.current) {
     { label: "Fork", icon: "fork", run: () => sessionAction(s.id, "fork") },
     { label: "Resume", icon: "play", disabled: s.state === "ready" || working, run: () => sessionAction(s.id, "resume") },
     { label: "Restart", icon: "refresh", run: () => sessionAction(s.id, "restart") },
+    { label: "End its agent", icon: "x", disabled: working || s.state === "stopped", run: () => sessionAction(s.id, "end-agent") },
     { label: "Copy link", icon: "link", run: () => copyText(`orbit://session/${s.id}`, "Link copied: it opens this session in Orbit on the Mac") },
     ...(sid === S.current && typeof asidesMenuItems === "function" ? asidesMenuItems().map(x => ({ label: x.label, icon: "chat",  // (asked in place: go to one)
       run: () => actionSheet(x.label, x.sub().map(y => ({ label: y.label, sub: y.key, icon: "chat", run: y.run }))) })) : []),

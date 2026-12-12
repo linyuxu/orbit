@@ -1492,7 +1492,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(\w+)", p)
             if m:
                 return self._remote_action(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer|sidequestion|delnote)", p)
+            m = re.fullmatch(r"/api/sessions/([\w-]+)/(send|stop|close|rename|restart|end-agent|reopen|resume|update|move|clone|fork|continue|withdraw|edit|mention|mode|steer|model|note|voice|aside|answer|sidequestion|delnote)", p)
             if m:
                 sid, action = m.groups()
                 if action == "sidequestion":  # {question}: a side question, answered from its conversation and kept out of it
@@ -1576,6 +1576,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     return self._json(self.desk.rename(sid, b.get("name", "")))
                 if action == "restart":
                     return self._json(self.desk.restart(sid))
+                if action == "end-agent":  # its agent process alone ends; the session stays (the next request resumes it)
+                    return self._json(self.desk.end_agent(sid))
         except Stopping as e:
             return self._json({"error": str(e)}, 503)
         except KeyError:
