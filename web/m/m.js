@@ -185,6 +185,13 @@ $("#vconv").addEventListener("touchend", () => {
 function fitViewport() {
   const vv = window.visualViewport; if (!vv) return;
   const r = document.documentElement.style;
+  if (Math.abs((vv.scale || 1) - 1) > 0.01) {  // pinch-zoomed: the visual viewport is a magnified part of the page, not
+    // the keyboard: the layout stays whole (following it resized and moved the page each frame, and scrolled it back:
+    // the screen flashed) and the zoom pans over it
+    r.removeProperty("--vvh"); r.removeProperty("--vvtop");
+    document.body.classList.remove("kb");
+    return;
+  }
   r.setProperty("--vvh", vv.height + "px");
   r.setProperty("--vvtop", vv.offsetTop + "px");
   document.body.classList.toggle("kb", innerHeight - vv.height > 120);

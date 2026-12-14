@@ -4124,6 +4124,27 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_zoom_is_not_the_keyboard(self):
+        """The phone's page follows the visual viewport for the keyboard (fitViewport); a pinch zoom also shrinks and
+        moves it: zoomed (scale ≠ 1), the layout stays whole and no keyboard mode, else the page resized, moved and
+        scrolled back each frame (the iPhone app flashed). Unzoomed, a shorter viewport is still the keyboard."""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                fit = """([h, top, scale]) => {
+                  Object.defineProperty(window, "visualViewport", { configurable: true, value: { height: h, offsetTop: top, scale,
+                    addEventListener() {} } });
+                  fitViewport();
+                  return [document.documentElement.style.getPropertyValue("--vvh"), document.body.classList.contains("kb")]; }"""
+                self.assertEqual(page.evaluate(fit, [380, 210, 2.2]), ["", False], name)  # zoomed in: left alone
+                self.assertEqual(page.evaluate(fit, [444, 0, 1]), ["444px", True], name)  # the keyboard (400 px of it)
+                self.assertEqual(page.evaluate(fit, [380, 210, 2.2]), ["", False], name)  # (and back to whole when zoomed)
+            finally:
+                ctx.close()
+
     def test_phone_settings_lists_machines_and_adds_one_by_its_code(self):
         """Settings on the phone: the other machines this server reaches (a tap: turn off / on, remove), then Add a machine:
         its code (its URL, token and name, as its Mac shows it) read by the scanner fills the URL and the name; the server
