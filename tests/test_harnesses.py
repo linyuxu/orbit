@@ -704,28 +704,29 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         argv = [json.loads(l) for l in (self.store / "argv.log").read_text().splitlines()]
         self.assertEqual(next(a["argv"] for a in argv if a["pid"] == got[0]["pid"]),
                          ["serve", "--hostname", "127.0.0.1", "--port", "0"])
-        self.assertEqual([x["path"] for x in self.http() if x["pid"] == got[0]["pid"] and x["path"].endswith("prompt_async")],
-                         [f"/session/{conv}/prompt_async"] * 2)
+        self.assertEqual([x["path"] for x in self.http() if x["pid"] == got[0]["pid"] and x["path"].endswith("/prompt")],
+                         [f"/api/session/{conv}/prompt"] * 2)
         self.assertTrue(self.drv(s["id"]).password)
         d = self.drv(s["id"])
         with self.assertRaises(urllib.error.HTTPError) as e:  # (no password, no entry)
-            urllib.request.urlopen(d.base + "/session/status", timeout=5)
+            urllib.request.urlopen(d.base + "/api/session/active", timeout=5)
         self.assertEqual(e.exception.code, 401)
 
     def test_mode_and_model_flags(self):
-        """The model (provider/model) and plan mode's agent go with each request; a model without a provider is refused."""
+        """The model (provider/model) and plan mode's agent are set on the OpenCode session (POST /api/session/:id/model,
+        /agent) before its requests; a model without a provider is refused."""
         s = self.new_session(mode="plan", model="fake/two")
         self.send(s["id"], "flags")
         self.wait_card(s["id"], 1, ("completed",))
         last = self.inputs()[-1]
-        self.assertEqual((last["model"], last["agent"]), ({"providerID": "fake", "modelID": "two"}, "plan"))
+        self.assertEqual((last["model"], last["agent"]), ("fake/two", "plan"))
         self.assertEqual(self.session(s["id"])["model_seen"], "fake/two")
         b = self.new_session(model="two")
         self.send(b["id"], "flags")
         self.assertIn("provider/model", self.wait_card(b["id"], 1, ("error",))["error"])
 
     def test_stop_aborts_the_session(self):
-        """Stop is POST /session/:id/abort; the server stays and takes the next request."""
+        """Stop is POST /api/session/:id/interrupt; the server stays and takes the next request."""
         s = self.new_session()
         self.send(s["id"], "slow")
         self.wait_card(s["id"], 1, ("running",))
@@ -733,7 +734,7 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         c = self.wait_card(s["id"], 1, ("cancelled",))
         self.assertEqual([(x["name"], x["error"]) for x in c["steps"] if x.get("kind") == "tool"], [("Bash", True)])  # (cut short)
         conv = self.drv(s["id"]).linked()
-        self.assertIn(f"/session/{conv}/abort", [x["path"] for x in self.http()])
+        self.assertIn(f"/api/session/{conv}/interrupt", [x["path"] for x in self.http()])
         self.send(s["id"], "after")
         self.wait_card(s["id"], 2, ("completed",))
         self.assertEqual(len({x["pid"] for x in self.inputs()[self.mark:] if x["conv"] == conv}), 1)
@@ -749,17 +750,17 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         s = self.new_session("perm ask", mode="acceptEdits")
         self.send(s["id"], "ask")
         att = self.wait_for(lambda: self.session(s["id"])["attention"], what="the attention mark")
-        self.assertEqual(att, "Allow bash?")
+        self.assertEqual(att, "Allow shell?")
         a = self.wait_ask(s["id"])
         self.assertEqual(([o["id"] for o in a["options"]], a["detail"]), (["once", "always", "reject"], "rm -rf build"))
         me = self.session(s["id"])
         self.assertTrue(me["terminal"])
         d = self.drv(s["id"])
-        self.assertEqual(d.terminal[-4:], ["attach", d.base, "--session", d.conv])
+        self.assertEqual(d.terminal[-4:], ["--server", d.base, "--session", d.conv])  # (2.x: no attach; the TUI on this server)
         self.assertNotIn(d.password, " ".join(d.terminal))  # (ps shows argv: the password is in ⌘T's environment)
         self.assertEqual(d.terminal_env, {"OPENCODE_SERVER_PASSWORD": d.password})
-        ask = self.oc(s["id"], "GET", "/permission")[0]
-        self.oc(s["id"], "POST", f"/permission/{ask['id']}/reply", {"reply": "reject"})  # (answered in its TUI)
+        ask = self.oc(s["id"], "GET", f"/api/session/{d.conv}/permission")["data"][0]
+        self.oc(s["id"], "POST", f"/api/session/{d.conv}/permission/{ask['id']}/reply", {"decision": "reject"})  # (answered in its TUI)
         c = self.wait_card(s["id"], 1, ("completed",))
         self.assertEqual(c["answer"], "answer: refused")
         self.assertEqual(self.session(s["id"])["attention"], "")
@@ -775,8 +776,9 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         s = self.new_session("question", mode="bypassPermissions")
         self.send(s["id"], "question")
         self.assertEqual(self.wait_for(lambda: self.session(s["id"])["attention"], what="the attention mark"), "Which color?")
-        qid = list(self.drv(s["id"])._ask_ids)[0]  # (the question's id, as its TUI shows it)
-        self.oc(s["id"], "POST", f"/question/{qid}/reply", {"answers": [["blue"]]})
+        conv = self.drv(s["id"]).conv
+        form = self.oc(s["id"], "GET", f"/api/session/{conv}/form")["data"][0]  # (the question, as its TUI shows it)
+        self.oc(s["id"], "POST", f"/api/session/{conv}/form/{form['id']}/reply", {"answer": {"q0": "blue"}})
         self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: blue")
         self.assertEqual(self.session(s["id"])["attention"], "")
         # answered on the card: its option
@@ -788,8 +790,8 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "answer: red")
 
     def test_subagent_under_its_step(self):
-        """A task is an Agent step; its child session's steps and words go under it, its report is the result.
-        Rebuilt from OpenCode's store, the same."""
+        """A subagent call is an Agent step; its child session's steps and words go under it, its report (the child's
+        last words) is the result. Rebuilt from OpenCode's store, the same."""
         s = self.new_session("task")
         self.send(s["id"], "task")
         c = self.wait_card(s["id"], 1, ("completed",))
@@ -804,7 +806,8 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         self.assertEqual((hg["result"], [x["summary"] for x in hg["sub"]]), ("checker: all good", ["make test", "checker: all good"]))
 
     def test_commands_and_compact(self):
-        """A request naming one of OpenCode's commands runs it (POST /session/:id/command); /compact summarizes."""
+        """A request naming one of OpenCode's commands runs it (POST /api/session/:id/command); /compact compacts
+        (POST /api/session/:id/compact)."""
         s = self.new_session("cmds")
         self.send(s["id"], "hello")
         self.wait_card(s["id"], 1, ("completed",))
@@ -815,8 +818,8 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
         self.wait_card(s["id"], 3, ("completed",))
         self.assertEqual(self.session(s["id"])["compactions"], 1)
         conv = self.drv(s["id"]).linked()
-        self.assertEqual([x["path"] for x in self.http() if x["path"].startswith(f"/session/{conv}/") and
-                          x["method"] == "POST"][-2:], [f"/session/{conv}/command", f"/session/{conv}/summarize"])
+        self.assertEqual([x["path"] for x in self.http() if x["path"].startswith(f"/api/session/{conv}/") and
+                          x["method"] == "POST"][-2:], [f"/api/session/{conv}/command", f"/api/session/{conv}/compact"])
 
     def test_resume_an_opencode_session(self):
         """OpenCode's own sessions are offered to resume (read-only from its store); attached, the history shows

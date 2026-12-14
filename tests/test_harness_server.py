@@ -1076,8 +1076,8 @@ class PhaseTwoDeskTest(HostedDeskTest):
         self.assertFalse(any("restarted" in x["text"] for x in got))
 
     def test_opencode_request_ended_in_the_gap(self):
-        """A request that ended while no server listened ends when the next one catches up (its parts, then
-        `/session/status`)."""
+        """A request that ended while no server listened ends when the next one catches up (its messages, then
+        `/api/session/active`)."""
         a = self.desk()
         sid, pid = self.running(a, "opencode", "slow 1")
         self.handed(a, sid)
@@ -1195,10 +1195,11 @@ class CheckpointTest(unittest.TestCase):
     def test_opencode(self):
         from orbit.drivers.opencode import OpenCodeDriver
         d = self.make(OpenCodeDriver)
-        d.base, d.conv, d.commands, d._sent, d._said, d._subs = "http://127.0.0.1:4096", "ses_1", ["review"], True, {"p2", "p1"}, {"ses_2": "p3"}
-        d._task_steps, d._asks, d.turn_text, d.busy = {"p3"}, {"per_1": "OpenCode asks permission: bash"}, ["so far"], True
+        d.base, d.conv, d.commands, d._sent, d._said, d._subs = "http://127.0.0.1:4096", "ses_1", ["review"], True, {"m:1", "m:0"}, {"ses_2": "p3"}
+        d._child_of, d._names, d._sub_last, d.turn_text, d.busy = {"p3": "ses_2"}, {"p3": "subagent"}, {"ses_2": "ok"}, ["so far"], True
         fresh = self.round_trip(d)
-        self.assertEqual((fresh._said, fresh._subs, fresh.password, fresh._open), ({"p1", "p2"}, {"ses_2": "p3"}, d.password, True))
+        self.assertEqual((fresh._said, fresh._subs, fresh._child_of, fresh._names, fresh._sub_last, fresh.password, fresh._open),
+                         ({"m:0", "m:1"}, {"ses_2": "p3"}, {"p3": "ses_2"}, {"p3": "subagent"}, {"ses_2": "ok"}, d.password, True))
 
     def test_codex_safety(self):
         """can_hand_off: the handshake done, the thread open, nothing queued for it, no Stop pending, a running
