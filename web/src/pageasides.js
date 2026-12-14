@@ -107,6 +107,11 @@
   addEventListener("scroll", onScroll, true);
   addEventListener("resize", onScroll);
   document.addEventListener("mousedown", function () { post({ orbit: "page-press" }); }, true);
+  document.addEventListener("click", function (e) {  // a session link (orbit://…): Orbit opens it (from this sandboxed
+    // page's own origin the navigation goes nowhere)
+    var a = e.target && e.target.closest && e.target.closest('a[href^="orbit://"]');
+    if (a) { e.preventDefault(); post({ orbit: "page-link", url: a.getAttribute("href") }); }
+  }, true);
   document.addEventListener("click", function (e) {
     var m = e.target && e.target.closest && e.target.closest("mark.orbit-ahl");
     if (!m || String(window.getSelection() || "").trim()) return;

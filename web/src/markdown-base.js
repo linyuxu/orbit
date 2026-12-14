@@ -9,6 +9,7 @@ const md = window.markdownit({ html: false, linkify: true, breaks: false, typogr
     }
     return "";
   } });
+md.linkify.add("orbit:", { validate: /^\/\/session\/[\w~-]+(?:#\d+)?/ });  // (a bare session link: a link, as an https one)
 md.renderer.rules.fence = (tokens, idx, opts) => {
   const t = tokens[idx], lang = (t.info || "").trim().split(/\s+/)[0];
   const body = opts.highlight(t.content, lang) || esc(t.content);

@@ -225,9 +225,9 @@ function linkAt(view, pos) {
       if (url) return view.state.sliceDoc(url.from, url.to).replace(/^<|>$/g, "");
     }
   }
-  // bare URLs in any file
+  // bare URLs in any file (a session link too: orbit://session/<id>[#n], "Copy link" gives it bare)
   const line = view.state.doc.lineAt(pos);
-  const re = /https?:\/\/[^\s<>()"'`]+/g;
+  const re = /(?:https?|orbit):\/\/[^\s<>()"'`]+/g;
   let m;
   while ((m = re.exec(line.text))) {
     const from = line.from + m.index, to = from + m[0].length;

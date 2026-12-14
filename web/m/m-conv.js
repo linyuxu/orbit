@@ -231,8 +231,8 @@ $("#cards").addEventListener("click", e => {
   if (cont) { api("POST", `/api/sessions/${encodeURIComponent(s.id)}/continue`, { cid: +cont.dataset.continue }).catch(err => toast(err.message)); return; }
   const img = t.closest(".md img, .rimg");
   if (img) { openLightbox(img.src); return; }
-  const a = t.closest("a.mention");
-  if (a) { e.preventDefault(); const sid = (a.getAttribute("href") || "").replace("orbit://session/", ""); if (S.sessions.has(sid)) openSession(sid); return; }
+  const a = t.closest('a.mention, a[href^="orbit://session/"]');  // (a mention, or a session link: bare ones are links too)
+  if (a) { e.preventDefault(); const sid = (/^orbit:\/\/session\/([\w~-]+)/.exec(a.getAttribute("href") || "") || [])[1] || ""; if (S.sessions.has(sid)) openSession(sid); else toast("That session is not open here"); return; }
 });
 
 /* ===================================================================== the subagents strip */

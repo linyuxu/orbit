@@ -887,6 +887,7 @@ function pageMessage(fr, m) {
     const z = (LS.get("pageZoom", {}) || {})[info.source];  // (its zoom, kept per source: ⌘= ⌘- ⌘0 in it)
     if (z && z !== 1) pagePost(fr, { orbit: "page-zoom", z });
   }
+  else if (m.orbit === "page-link" && typeof m.url === "string" && /^orbit:\/\/session\/[\w~-]+(#\d+)?$/.test(m.url)) openUrl(m.url);
   else if (m.orbit === "page-zoom" && info.source && isFinite(m.z)) {
     const all = LS.get("pageZoom", {}) || {};
     if (+m.z === 1) delete all[info.source]; else all[info.source] = Math.max(0.3, Math.min(4, +m.z));

@@ -2404,6 +2404,38 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(fr.evaluate(f"{ed}.getDoc()"), p.read_text(), name)
             page.evaluate("closeAllSides(); 0")
 
+    def test_bare_session_links_open_their_session(self):
+        """Req #66: orbit://session/<id>[#n] opens its session wherever it appears: bare in an answer (linkified), bare
+        in a Markdown file (a link, ⌘-click), and in a page Orbit shows (sandboxed: its click is passed to Orbit)."""
+        target = self.new_session("link target")["id"]
+        sid = self.new_session("link host")["id"]
+        md = os.path.join(self.work, "links.md")
+        Path(md).write_text(f"See orbit://session/{target}#1 for the run.\n")
+        for name, page in self.each():
+            html = os.path.join(self.work, f"links-{name}.html")
+            Path(html).write_text(f'<!doctype html><html><body><a id="go" href="orbit://session/{target}">the run</a></body></html>')
+            self.open(page)
+            # an answer: a bare link is a link
+            got = page.evaluate(f"md.render('See orbit://session/{target}#1 now')")
+            self.assertIn(f'href="orbit://session/{target}#1"', got, name)
+            # a Markdown file: the bare link looks like one, and linkAt finds it
+            page.evaluate(f"openFile({json.dumps(md)}, {{pinned: true}}); 0")
+            page.wait_for_selector(".cm-lp-link", timeout=5000)
+            self.assertIn(f"orbit://session/{target}#1", page.inner_text(".cm-lp-link"), name)
+            # a page Orbit shows: a click on its link opens the session
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(200)
+            page.evaluate(f"showAsPage({json.dumps(html)}); 0")
+            fr = None
+            for _ in range(80):
+                fr = next((f for f in page.frames if "/show/" in f.url and
+                           f.evaluate("window.__ORBIT_PAGE__ ? window.__ORBIT_PAGE__.source : ''") == html), None)
+                if fr is not None and fr.evaluate("!!document.getElementById('go')"):
+                    break
+                page.wait_for_timeout(100)
+            self.assertIsNotNone(fr, name)
+            fr.click("#go")
+            page.wait_for_function(f"() => S.current === {json.dumps(target)}", timeout=5000)
+
     def test_ask_anywhere_in_a_page(self):
         """Ask Anywhere in a page Orbit shows (an .html file shown as a page, beside): it runs in an origin of its own, so
         its script (pageasides.js) reports the selection → the Ask button over it → the question to the session, kept

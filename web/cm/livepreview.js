@@ -475,6 +475,12 @@ function build(state, opts) {
       const a = l.from + m.index, b = a + m[0].length;
       if (!near(a, b)) decos.push(Decoration.replace({ widget: new TextWidget(e, "cm-lp-emoji") }).range(a, b));
     }
+    // a bare session link (orbit://session/<id>[#n]): a link, as GFM's autolink makes an https one (it knows no other scheme)
+    const ore = /(?<![(<\w])orbit:\/\/session\/[\w~-]+(?:#\d+)?/g;
+    while ((m = ore.exec(l.text))) {
+      if (!free(m.index, m.index + m[0].length)) continue;
+      decos.push(mark("cm-lp-link").range(l.from + m.index, l.from + m.index + m[0].length));
+    }
     if (!notes) continue;
     // ==highlight==
     const hre = /==(?=\S)([^=\n]*?\S)==/g;
