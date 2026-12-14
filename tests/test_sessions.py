@@ -445,11 +445,12 @@ class SessionsTest(test_skeleton.SkeletonTest):
     def test_rename_sets_and_clears_named(self):
         s = self.new_session("")
         self.assertFalse(s["named"])
+        self.assertEqual(s["name"], "unnamed")  # (no name given: a quick start)
         _, r = self.req("POST", f"/api/sessions/{s['id']}/rename", {"name": "Named"})
         self.assertTrue(r["named"])
         _, r = self.req("POST", f"/api/sessions/{s['id']}/rename", {"name": ""})
         self.assertFalse(r["named"])
-        self.assertEqual(r["name"], Path(self.work).name)
+        self.assertEqual(r["name"], "unnamed")
 
     def test_clone_forks_conversation(self):
         s = self.new_session("orig")

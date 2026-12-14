@@ -35,6 +35,7 @@ SETTINGS: dict[str, Any] = {
     "key_voice": "MS:KeyV",    # the key that starts / ends a voice call: ⌘⇧V
     **LIVE_DEFAULTS,  # GPT Live voice (Settings → Voice): live_model, live_voice, … (orbit/services/live/config.py)
 }
+UNNAMED = "unnamed"  # a session given no name (⌘N with the field empty, a rename to nothing): a quick start, named later
 OPEN_IN = ("default", "jetbrains", "vscode", "side")
 KEY_COMBO = re.compile(r"Fn|(?:Alt|Meta|Control|Shift)Right|(?:M?C?A?S?):(?:|Key[A-Z]|Digit\d|F\d{1,2}|Space|Enter|Backspace|Tab|Backquote|Minus|Equal|"
                        r"BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Arrow(?:Up|Down|Left|Right))")
@@ -118,7 +119,7 @@ class Stopping(RuntimeError):
 class Session:
     def __init__(self, meta: dict[str, Any]):
         self.id: str = meta["id"]
-        self.name: str = meta.get("name") or Path(meta["cwd"]).name
+        self.name: str = meta.get("name") or UNNAMED
         self.cwd: str = meta["cwd"]
         self.model: str = meta.get("model", "")
         self.mode: str = meta.get("mode", "default")

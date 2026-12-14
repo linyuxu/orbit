@@ -28,7 +28,7 @@ from orbit.desk.requests import Requests
 from orbit.desk.layout import Layout
 from orbit.desk.places import Places
 from orbit.desk.sides import Sides
-from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, SETTINGS, Session
+from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, SETTINGS, Session, UNNAMED
 from orbit.drivers.base import session_link
 from orbit.drivers.process import ProcessDriver
 from orbit.services.calendar import Calendar
@@ -272,7 +272,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
 
     def rename(self, sid: str, name: str) -> dict:
         s = self.get(sid)
-        s.name = name.strip() or Path(s.cwd).name
+        s.name = name.strip() or UNNAMED
         s.named = bool(name.strip())
         self.save()
         self._session_changed(s)

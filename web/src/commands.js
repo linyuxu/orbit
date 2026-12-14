@@ -50,7 +50,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
     title: src ? `Fork “${src.name}” to…` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎",
     ...(src ? { body: "Same machine and folder: it continues the conversation (another harness: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it as a file, it reads them, checks the working tree, reports and waits." } : {}),
     fields: [
-      { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "optional, kept when the tab closes; e.g. softcensor review" },
+      { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "unnamed (a name keeps it when the tab closes; e.g. softcensor review)" },
       ...(ups.length ? [{ key: "machine", label: "Machine", type: "dropdown", value: machine,
         options: [{ value: "", label: "This Mac" }, ...ups.map(m => ({ value: m.name, label: m.name }))],
         onChange: m => {
@@ -94,7 +94,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
 }
 async function renameSession(sid = S.current) {
   const s = S.sessions.get(sid); if (!s) return;
-  const v = await dialog({ title: "Rename session", fields: [{ key: "name", label: "Name (empty: the folder name)", value: s.name }] });
+  const v = await dialog({ title: "Rename session", fields: [{ key: "name", label: "Name (empty: unnamed)", value: s.name }] });
   if (v) try { await api("POST", `/api/sessions/${sid}/rename`, v); } catch (e) { toast(e.message); }
 }
 function tabMenu(sid = S.current, where) {
