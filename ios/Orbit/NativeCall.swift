@@ -70,6 +70,10 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         provider = CXProvider(configuration: cfg)
         super.init()
         provider.setDelegate(self, queue: nil)
+        let born = Date()  // (a Live Activity started before this process is a dead one's: no call of ours runs it)
+        DispatchQueue.main.async { [weak self] in
+            self?.endActivities("left by an earlier run of the app") { $0.attributes.started < born.addingTimeInterval(-1) }
+        }
         rtcAudio.useManualAudio = true   // (the audio starts when the session is active: CallKit's, or ours)
         rtcAudio.isAudioEnabled = false
         let nc = NotificationCenter.default
@@ -86,7 +90,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             self?.resignedAt = Date(); self?.wasActive = true
         }
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.wasActive = false; self?.resignedAt = .distantPast
+            guard let self else { return }
+            self.wasActive = false; self.resignedAt = .distantPast
+            if !self.busy && self.activity == nil {  // (no call here: whatever is on the lock screen is stale)
+                self.endActivities("no call (the app came to the front)") { _ in true }
+            }
         }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.pc != nil else { return }
@@ -124,10 +132,28 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         Task { await a.update(.init(state: st, staleDate: nil)) }
     }
 
-    private func activityEnd() {
-        guard let a = activity else { return }
+    /// The call is over: every Live Activity of Orbit's ends, not only the one this process started (one a process
+    /// that died left behind went on counting on the lock screen and in the Dynamic Island: 2026-12-14, a call at
+    /// 07:48 whose app process went, its activity still there at 08:38). A background task holds the app awake until
+    /// iOS has it (it may suspend the app as soon as the call's audio stops).
+    private func activityEnd(_ why: String = "the call ended") {
         activity = nil
-        Task { await a.end(nil, dismissalPolicy: .immediate) }
+        endActivities(why) { _ in true }
+    }
+
+    /// End the Live Activities `which` picks (none kept while no call runs: activityEnd, the app's start, coming to
+    /// the front), logged "live activity off" (page.log) with how many.
+    private func endActivities(_ why: String, which: @escaping (Activity<CallAttributes>) -> Bool) {
+        let all = Activity<CallAttributes>.activities.filter(which)
+        guard !all.isEmpty else { return }
+        let app = UIApplication.shared
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = app.beginBackgroundTask(withName: "orbit.activity.end") { app.endBackgroundTask(bg); bg = .invalid }
+        log("live activity off", ["why": why, "n": all.count])
+        Task {
+            for a in all { await a.end(nil, dismissalPolicy: .immediate) }
+            await MainActor.run { if bg != .invalid { app.endBackgroundTask(bg); bg = .invalid } }
+        }
     }
 
     /// The page's phase ("Listening", "Speaking", …) for the lock screen.
