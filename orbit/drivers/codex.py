@@ -58,6 +58,7 @@ from typing import Any
 
 from orbit.drivers.base import ORBIT_PREFIX, DriverEvent, HistoryCard, strip_orbit_line, tool_summary
 from orbit.drivers.codex_store import find_rollout, open_rollout, sessions_root
+from orbit.drivers.codex_runtime import control_failure, runtime_stamp
 from orbit.drivers.process import ProcessDriver
 
 
@@ -85,6 +86,11 @@ BG_TAIL = 8000  # characters of a background command's output kept
 QUIET = ["item/fileChange/outputDelta", "command/exec/outputDelta",
          "process/outputDelta", "item/reasoning/textDelta", "account/rateLimits/updated", "hook/started",
          "hook/completed", "mcpServer/startupStatus/updated", "remoteControl/status/changed"]
+# (on a failed control step and the refresh notice only, not every session's [orbit] line: most never use it)
+CONTROL_HINT = (" For desktop control, use the available Codex Desktop native Computer Use integration. "
+                "A browser access host error concerns the browser bridge; verify the native app connection separately "
+                "before declaring Computer Use unavailable. Follow the tools/skills actually available in this session; "
+                "do not assume a transport failure means permissions need changing.")
 APP_HINT = (" Subagents you spawn keep running after your turn ends, and Orbit shows the user each one's report when it "
             "arrives: wait for one (wait_agent) only when your answer needs its result.")
 EXEC_HINT = (" Subagents you spawn stop when your turn ends (Orbit runs Codex one process per request): "
@@ -421,6 +427,9 @@ class CodexDriver(ProcessDriver):
         self._queued: str | None = None  # a request sent before the thread was open
         self._stop_pending = False  # Stop came before the turn had an id
         self._subs: dict[str, dict] = {}  # subagent thread -> {id, name, done, last, steps, root}
+        self._runtime_stamp: str | None = None
+        self._control_failure = ""
+        self._control_retry_stamp: str | None = None  # one transport recovery per configuration, never a request replay
 
     def _set_exec(self, on: bool) -> None:
         self.exec = on
@@ -468,9 +477,69 @@ class CodexDriver(ProcessDriver):
         return cmd
 
     def send(self, text: str) -> None:
+        self._refresh_runtime()
+        notice, self._runtime_notice = getattr(self, "_runtime_notice", ""), ""
+        if notice:
+            if text.startswith(ORBIT_PREFIX):
+                head, sep, rest = text.partition("\n")
+                text = head + " " + notice + sep + rest
+            else:
+                text = ORBIT_PREFIX + notice + "\n\n" + text
         if self.exec:
             text = self._exec_text(text)
         super().send(text)
+
+    def env(self) -> dict[str, str]:
+        env = super().env()
+        self._runtime_stamp = runtime_stamp(self.cwd, self.program())
+        return env
+
+    def _refresh_runtime(self) -> None:
+        """Retire just this idle process; ProcessDriver's existing launch path waits, then resumes its thread.
+        Never interrupt a turn, approval, background command/subagent or a pending RPC. Never replay a request."""
+        with self.lock:
+            p = self.proc
+            if (self.exec or self.busy or self.auto or self.closing or not self._initialized or not self._thread
+                    or self._turn or self._queued is not None or self._calls or getattr(self, "_waits", {})
+                    or self._cmds or any(not s["done"] for s in self._subs.values())
+                    or p is None or p.poll() is not None or p is self.doomed):
+                return
+            current = runtime_stamp(self.cwd, self.program())
+            if current is None or self._runtime_stamp is None:
+                return
+            changed = current != self._runtime_stamp
+            recover = bool(self._control_failure) and self._control_retry_stamp != current
+            if not changed and not recover:
+                return
+            # Keep _initialized true until the old reader exits: this is not an app-server startup failure.
+            self.doomed, self._thread = p, None
+            self._control_retry_stamp = current
+            self._control_failure = ""
+            self._runtime_notice = ("Orbit refreshed only this session's Codex process "
+                                    + ("because its MCP/plugin runtime changed. " if changed else "after a control connection failure. ")
+                                    + "It resumes the same conversation; the previous request was not replayed. "
+                                    "Verify the control connection and current page state before continuing. "
+                                    "If control still fails, report the specific failed connection." + CONTROL_HINT)
+            try:
+                if p.stdin:
+                    p.stdin.close()
+            except OSError:
+                pass  # _launch waits for it, escalating only this already-idle process if it does not exit
+
+    def _tool_end(self, item: dict) -> dict:
+        failure = control_failure(item)
+        event = {"id": str(item.get("id") or ""), "error": _failed(item) or bool(failure)}
+        if failure:
+            self._control_failure = failure
+            attempted = self._control_retry_stamp == self._runtime_stamp
+            event["result"] = failure + (" Codex exec already starts a fresh process per request; "
+                                          "inspect the unavailable component/host."
+                                          if self.exec else " This session has already refreshed its control connection; "
+                                          "inspect the unavailable component/host before restarting again."
+                                          if attempted else " Orbit will refresh this session once before a later request, "
+                                          "when its turns and background work are idle; no request is retried.")
+            event["result"] += CONTROL_HINT
+        return event
 
     def _exec_text(self, text: str) -> str:
         """Exec: the [orbit] line says subagents end with the request (the class's hint says they run on)."""
@@ -651,6 +720,9 @@ class CodexDriver(ProcessDriver):
             return {**super().checkpoint(), "exec": False, "rpc_id": self._rpc_id,
                     "calls": {str(k): m for k, m in self._calls.items()}, "thread": self._thread, "model": self._model,
                     "turn": self._turn, "started_items": sorted(self.started_items), "rollouts": dict(self._rollouts),
+                    "runtime_stamp": self._runtime_stamp, "control_failure": self._control_failure,
+                    "control_retry_stamp": self._control_retry_stamp,
+                    "cmds": {k: dict(v) for k, v in self._cmds.items()},
                     "subs": subs}
 
     def restore(self, cp: dict[str, Any]) -> None:
@@ -663,6 +735,11 @@ class CodexDriver(ProcessDriver):
         self._calls = {int(k): str(m) for k, m in (cp.get("calls") or {}).items()}
         self._thread = str(cp["thread"]) if cp.get("thread") else None
         self._model = str(cp.get("model") or "")
+        self._runtime_stamp = (cp["runtime_stamp"] if "runtime_stamp" in cp
+                               else runtime_stamp(self.cwd, self.program()))
+        self._control_failure = str(cp.get("control_failure") or "")
+        self._control_retry_stamp = cp.get("control_retry_stamp")
+        self._cmds = {str(k): dict(v) for k, v in (cp.get("cmds") or {}).items()}
         self._turn = str(cp["turn"]) if cp.get("turn") else None
         self.started_items = {str(x) for x in cp.get("started_items") or []}
         self._rollouts = {str(k): str(v) for k, v in (cp.get("rollouts") or {}).items()}
@@ -753,7 +830,7 @@ class CodexDriver(ProcessDriver):
                 self.started_items.add(iid)
                 self.tool_started(_step_dict(iid, item, step))
             if t == "item.completed":
-                self.emit(DriverEvent("tool_end", {"id": iid, "error": _failed(item)}))
+                self.emit(DriverEvent("tool_end", self._tool_end(item)))
         elif t == "turn.completed":
             self._usage(msg.get("usage") or {})
             self.finish(True)
@@ -1021,7 +1098,7 @@ class CodexDriver(ProcessDriver):
             self.started_items.add(iid)
             self.tool_started(_step_dict(iid, item, step))
         if done:
-            self.emit(DriverEvent("tool_end", {"id": iid, "error": _failed(item)}))
+            self.emit(DriverEvent("tool_end", self._tool_end(item)))
 
     def _to_background(self, iid: str, min_age: float) -> None:
         """A command that runs on while the model goes on (or past its turn): its step a background one."""

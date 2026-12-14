@@ -143,6 +143,16 @@ edits need no rebuild:
 | Python (`orbit/`) | View → Restart Server |
 | The shell (`app/src/main.rs`) | `app/build-app.sh` again |
 
+Codex sessions refresh their own process before a later request when MCP/plugin configuration or a referenced
+local control component changes. The conversation is resumed; no finished request is replayed. Running turns,
+pending approvals/RPCs, background commands and subagents defer the refresh until a safe later request.
+Known native-pipe/browser-host startup failures also allow one refresh per runtime configuration. A repeated
+failure is shown on the tool step for diagnosis, without repeatedly restarting agents or changing permissions.
+This can recover stale session processes; it cannot install a missing component or provide a desktop-only host.
+For the Codex Desktop native Computer Use integration, the configured app bundle's `Info.plist` and service
+executable are watched too. A browser bridge/extension-host failure does not establish native Computer Use status:
+the agent is told to test the available native app connection separately, using its installed tool/skill API.
+
 The server log is `~/.orbit/server.log` (View → Show Server Log). The page logs its errors, slow file opens and
 folder lists (over 300 ms, with the fetch's share) and refused empty saves to `~/.orbit/page.log`. A blank editor never
 saves over a file that has content: auto-save skips it and ⌘S asks.

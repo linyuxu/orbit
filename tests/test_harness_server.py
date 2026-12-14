@@ -1176,10 +1176,12 @@ class CheckpointTest(unittest.TestCase):
         d = self.make(CodexDriver)
         d._rpc_id, d._calls, d._thread, d._model, d._turn = 7, {7: "turn/steer"}, "th", "m", "turn-1"
         d.started_items, d._rollouts = {"b", "a"}, {"th": "/x/rollout-th.jsonl"}
+        d._cmds = {"cmd-1": {"pid": "42", "t0": 1.0, "bg": True, "tail": "work continues"}}
         top = {"id": "call_top", "name": "top", "done": False, "last": "", "steps": {"s2", "s1"}, "root": None}
         d._subs = {"sub-th": top, "inner-th": {"id": "call_top", "root": top, "done": False}}
         fresh = self.round_trip(d)
         self.assertEqual(fresh._calls, {7: "turn/steer"})
+        self.assertEqual(fresh._cmds, d._cmds)  # runtime refresh must also defer for a command carried across hand-off
         self.assertIs(fresh._subs["inner-th"]["root"], fresh._subs["sub-th"])
         self.assertTrue(fresh._initialized and not fresh.exec)
         with self.assertRaises(ValueError):  # (an exec process is never handed off)

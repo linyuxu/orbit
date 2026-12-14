@@ -182,6 +182,13 @@ class Turn:
         self.item({"type": "userMessage", "id": str(uuid.uuid4()), "content": [{"type": "text", "text": self.raw}]})
         item_done(self.rollout, self.thread, {"type": "UserMessage", "content": [{"type": "text", "text": self.raw}]})
         t = self.text
+        if t == "controlfail":
+            self.item({"type": "mcpToolCall", "id": "control-fail", "server": "cua_repl", "tool": "js",
+                       "status": "completed", "arguments": {},
+                       "result": {"content": [{"type": "text", "text": "App discovery timed out"}]}})
+            self.say("control unavailable", "final_answer")
+            self.end()
+            return
         words = t.split()
         secs = float(words[1]) if len(words) > 1 and words[1].replace(".", "", 1).isdigit() else 10.0
         if t.startswith("slow"):

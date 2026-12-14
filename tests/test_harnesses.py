@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -325,6 +326,87 @@ class CodexTest(HarnessCases, unittest.TestCase):
         start = next(r for r in self.rpc("thread/start") if r["pid"] in self.pids(th))
         self.assertEqual((start["params"]["sandbox"], start["params"]["approvalPolicy"]), ("danger-full-access", "never"))
         self.assertEqual(len([r for r in self.rpc("turn/start") if r["params"]["threadId"] == th]), 2)
+
+    def runtime_config(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"CODEX_HOME": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        config = Path(tmp.name) / "config.toml"
+        config.write_text('[mcp_servers.control]\ncommand = "version-one"\n')
+        return config
+
+    def test_runtime_update_resumes_without_replaying_or_affecting_another_session(self):
+        config = self.runtime_config()
+        s = self.new_session("updated runtime")
+        other = self.new_session("left running")
+        self.send(s["id"], "one")
+        self.wait_card(s["id"], 1, ("completed",))
+        other_proc = self.desk.get(other["id"]).driver.proc
+        thread = self.thread_of(s["id"])
+        config.write_text('[mcp_servers.control]\ncommand = "version-two"\n')
+        self.send(s["id"], "two")
+        self.assertEqual(self.wait_card(s["id"], 2, ("completed",))["answer"], "answer: two")
+        self.assertEqual(self.thread_of(s["id"]), thread)
+        self.assertEqual(len(self.pids(thread)), 2)
+        self.assertEqual(len([r for r in self.inputs()[self.mark:] if r.get("thread") == thread]), 2)
+        self.assertIs(self.desk.get(other["id"]).driver.proc, other_proc)
+        self.assertIsNone(other_proc.poll())
+        self.send(s["id"], "three")
+        self.wait_card(s["id"], 3, ("completed",))
+        self.assertEqual(len(self.pids(thread)), 2)  # not a restart every turn
+
+    def test_runtime_update_waits_for_a_running_request_and_preserves_its_queue(self):
+        config = self.runtime_config()
+        s = self.new_session("queued runtime")
+        self.send(s["id"], "slow 0.6")
+        self.wait_for(lambda: self.desk.get(s["id"]).driver._turn, what="the running turn")
+        proc = self.desk.get(s["id"]).driver.proc
+        config.write_text('[mcp_servers.control]\ncommand = "version-two"\n')
+        self.send(s["id"], "after")
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["state"], "completed")
+        self.assertEqual(self.wait_card(s["id"], 2, ("completed",))["answer"], "answer: after")
+        self.assertEqual(len(self.pids(self.thread_of(s["id"]))), 2)
+
+    def test_runtime_update_does_not_kill_background_work(self):
+        config = self.runtime_config()
+        with mock.patch.dict(os.environ, {"FAKE_BG_END": "1.5"}):
+            s = self.new_session("background runtime")
+            self.send(s["id"], "bgterm")
+            self.wait_card(s["id"], 1, ("completed",))
+            config.write_text('[mcp_servers.control]\ncommand = "version-two"\n')
+            self.send(s["id"], "while background runs")
+            self.wait_card(s["id"], 2, ("completed",))
+            self.assertEqual(len(self.pids(self.thread_of(s["id"]))), 1)
+            self.wait_for(lambda: not self.desk.get(s["id"]).driver._cmds, what="background completion")
+            self.send(s["id"], "after background")
+            self.wait_card(s["id"], 3, ("completed",))
+            self.assertEqual(len(self.pids(self.thread_of(s["id"]))), 2)
+
+    def test_control_failure_refreshes_only_once_and_preserves_diagnostics_on_handoff(self):
+        self.runtime_config()
+        s = self.new_session("control recovery")
+        self.send(s["id"], "controlfail")
+        card = self.wait_card(s["id"], 1, ("completed",))
+        failed = next(st for st in card["steps"] if st["id"] == "control-fail")
+        self.assertTrue(failed["error"])
+        self.assertIn("no request is retried", failed["result"])
+        driver = self.desk.get(s["id"]).driver
+        self.assertTrue(driver.checkpoint()["control_failure"])
+        self.send(s["id"], "controlfail")
+        card = self.wait_card(s["id"], 2, ("completed",))
+        failed = next(st for st in card["steps"] if st["id"] == "control-fail")
+        self.assertIn("already refreshed", failed["result"])
+        self.send(s["id"], "three")
+        self.wait_card(s["id"], 3, ("completed",))
+        self.assertEqual(len(self.pids(self.thread_of(s["id"]))), 2)
+        self.assertEqual(len([r for r in self.inputs()[self.mark:] if r.get("thread") == self.thread_of(s["id"])]), 3)
+        restored = type(driver)(session_id="restored", cwd=self.work, model="", mode="default", emit=lambda ev: None,
+                                resume=True, state_dir=str(self.state))
+        restored.restore(driver.checkpoint())
+        self.assertEqual(restored._control_retry_stamp, driver._control_retry_stamp)
 
     def test_mode_and_model_flags(self):
         code, s = self.req("POST", "/api/sessions", {"cwd": self.work, "name": "flags", "harness": "codex", "mode": "plan",
