@@ -1503,8 +1503,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.evaluate("PROWS.some(r => (r.rel || '').startsWith('.trash'))"), name)
 
     def test_a_folder_made_here_shows_at_once(self):
-        """New folder in the vault (its folder menu) while a session's folder is the context: the Notes tree shows it
-        at once, not at the next 5 s poll (it refreshed the context's tree only)."""
+        """New folder in the vault (its folder menu) while a session's folder is the context: a row with a name field
+        opens in its folder, as a file manager's; ⏎ makes it and the Notes tree shows it at once, not at the next 5 s
+        poll (it refreshed the context's tree only). Esc drops a field; a name taken stays on the row as an error."""
         root = self.req("GET", "/api/notes/info")[1]["root"]
         Path(root, "Here").mkdir(parents=True, exist_ok=True)
         sid = self.new_session("ctx")["id"]
@@ -1512,10 +1513,46 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.open(page)
             page.evaluate(f"switchTo({json.dumps(sid)}); S.left.shown = true; applyLeft(); setPanelTab('notes')")
             page.wait_for_function("() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Here')", timeout=5000)
-            page.evaluate("toggleDir('Here', true, panelRoot())")
+            here = json.dumps(root + "/Here")
+            page.evaluate(f"newFolderIn({here}); 0")  # (Here shut: opened for the new row)
+            page.wait_for_function("() => document.activeElement && document.activeElement.classList.contains('newname')", timeout=1500)
+            i = page.evaluate("PROWS.findIndex(r => r.kind === 'new')")
+            self.assertEqual(page.evaluate(f"PROWS[{i} - 1].rel"), "Here")
+            self.assertEqual(page.evaluate(f"PROWS[{i}].depth"), page.evaluate(f"PROWS[{i} - 1].depth") + 1)
             made = f"Made-{name}"
-            page.evaluate(f"dialog = async () => ({{ name: {json.dumps(made)} }}); newFolderIn({json.dumps(root + '/Here')}); 0")
+            page.keyboard.type(made)
+            page.evaluate("renderLeft()")  # (a redraw while typing keeps the field, its text, the keyboard)
+            self.assertEqual(page.evaluate("document.activeElement.value"), made)
+            page.keyboard.press("Enter")
             page.wait_for_function(f"() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Here/{made}')", timeout=1500)
+            self.assertTrue(Path(root, "Here", made).is_dir())
+            self.assertFalse(page.query_selector("input.newname"))
+            page.evaluate(f"newFolderIn({here}); 0")  # a name taken: the error on the row, the field kept
+            page.wait_for_selector("input.newname", timeout=1500)
+            page.keyboard.type(made)
+            page.keyboard.press("Enter")
+            page.wait_for_selector(".newrow .newerr", timeout=1500)
+            page.keyboard.press("Escape")  # Esc: dropped, the keyboard back in the panel
+            page.wait_for_function("() => !document.querySelector('input.newname') && document.activeElement === plist", timeout=1500)
+            self.assertFalse(page.evaluate("PROWS.some(r => r.kind === 'new')"))
+
+    def test_a_new_file_is_named_in_the_files_tree(self):
+        """New file in the Files tab: the field in its folder; ⏎ makes the file (a/b.txt makes a) and opens it."""
+        for name, page in self.each():
+            d = Path(self.work) / f"nf-{name}"
+            d.mkdir(parents=True, exist_ok=True)
+            code, s = self.req("POST", "/api/sessions", {"cwd": str(d), "name": f"nf-{name}"})
+            self.assertEqual(code, 200, s)
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(s['id'])}); S.left.shown = true; applyLeft(); setPanelTab('files'); 0")
+            page.wait_for_function(f"() => S.trees.has({json.dumps(str(d))})", timeout=5000)
+            page.evaluate(f"newFileIn({json.dumps(str(d))}); 0")
+            page.wait_for_function("() => document.activeElement && document.activeElement.classList.contains('newname')", timeout=1500)
+            self.assertEqual(page.evaluate("(PROWS[PROWS.findIndex(r => r.kind === 'new') - 1] || {}).root"), str(d))
+            page.keyboard.type("sub/x.txt")
+            page.keyboard.press("Enter")
+            page.wait_for_function(f"() => S.file === {json.dumps(str(d / 'sub' / 'x.txt'))}", timeout=3000)
+            self.assertTrue((d / "sub" / "x.txt").is_file())
 
     def test_space_folds_a_group_in_the_left_panel(self):
         gid = self.group("Foldme")

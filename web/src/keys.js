@@ -89,6 +89,8 @@ function onKey(e) {
   if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
   let combo = emacsQuit(comboOf(e));  // ⌃G: Esc (not an editor's or the terminal's own)
   const consume = () => { e.preventDefault(); e.stopPropagation(); };
+  // A new file / folder's name typed in the tree (left.js): ⏎ makes it, Esc drops it, every other key is the field's.
+  if (e.target && e.target.classList && e.target.classList.contains("newname")) { if (combo === "Enter") { consume(); createCommit(); } else if (combo === "Escape") { consume(); createCancel(); } return; }
   if (wordKey && wordKeyToEditor(e, combo)) return;
   // The image viewer first: every key stops there while it shows (a view with keys of its own never sees Esc).
   if (typeof lbOn === "function" && lbOn()) { consume(); e.stopImmediatePropagation(); lightboxKey(combo); return; }

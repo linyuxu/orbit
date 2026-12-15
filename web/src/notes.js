@@ -30,6 +30,7 @@ async function openWiki(name, from) {
   } catch (e) { toast(e.message); }
 }
 async function newNote(folder = "") {
+  if (S.vault && S.left.tab === "notes" && createInPlace(folder ? S.vault + "/" + folder : S.vault, "note")) return;  // (in the tree)
   const v = await dialog({ title: "New note", ok: "Create",
     fields: [{ key: "name", label: folder ? `In ${folder} (a/b makes folders)` : "Name (a/b makes folders)" }],
     validate: v => v.name.trim() ? null : "Give the note a name." });

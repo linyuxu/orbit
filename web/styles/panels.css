@@ -220,6 +220,11 @@
 .prow.ft.st-M .nm, .prow.ft.st-R .nm { color:var(--warn); }
 .prow.ft.st-A .nm, .prow.ft.st-U .nm { color:var(--add); }
 .prow.ft.st-D .nm { color:var(--del); text-decoration:line-through; }
+/* A new file / folder named in place (left.js createInPlace): the field fills the row, as a file manager's. */
+.prow.ft.newrow { cursor:default; }
+.prow.ft.newrow input.newname { flex:1; min-width:0; height:calc(var(--row) - 6px); margin:0; padding:0 5px; font:inherit; color:var(--ink);
+  background:var(--bg); border:1px solid var(--focus); border-radius:4px; outline:none; }
+.prow.ft.newrow .newerr { flex:none; max-width:45%; margin-left:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--del); font-size:.85em; }
 .dicon path { fill:var(--folder); stroke:var(--folder-line); }
 .dicon.open path { fill:var(--folder-open); stroke:var(--folder-open-line); }
 .ficon { display:block; }

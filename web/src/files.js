@@ -466,6 +466,7 @@ function fileMenu(path, where) {
   ].filter(Boolean), where || { anchor: document.querySelector(`.tab[data-file="${CSS.escape(path)}"]`) || $("#fhead") });
 }
 async function newFileIn(dir) {
+  if (createInPlace(dir, "file")) return;  // (in the tree, as a file manager does; the dialog where no tree shows)
   const v = await dialog({ title: "New file", fields: [{ key: "name", label: `In ${tilde(dir)} (a/b.txt makes folders; end with / for a folder)` }], ok: "Create",
     validate: v => v.name.trim() ? null : "Give it a name." });
   if (!v) return;
@@ -478,6 +479,7 @@ async function newFileIn(dir) {
   } catch (e) { toast(e.message); }
 }
 async function newFolderIn(dir) {
+  if (createInPlace(dir, "folder")) return;
   const v = await dialog({ title: "New folder", fields: [{ key: "name", label: `In ${tilde(dir)} (a/b makes both)` }], ok: "Create",
     validate: v => v.name.trim().replace(/\/+$/, "") ? null : "Give it a name." });
   if (!v) return;

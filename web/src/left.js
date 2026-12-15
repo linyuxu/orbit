@@ -632,7 +632,7 @@ function leftShowsSession(old, s) {
   return old.name !== s.name;
 }
 function renderFilesRoots() {
-  PROWS = filesTabRows();
+  PROWS = withCreate(filesTabRows());
   FILES.drawn = S.filter ? "" : PROWS.map(r => r.k).join("\n");
   cursorToBest();
   const w = FILES.want;
@@ -646,6 +646,7 @@ function renderFilesRoots() {
   const curFile = S.file || "";
   plist.innerHTML = PROWS.map(r => {
     const kc = r.k === S.pcursor ? " kc" : "", guides = '<span class="ig"></span>'.repeat(r.depth || 0);
+    if (r.kind === "new") return createRowHtml(r);
     if (r.kind === "fsec") return `<div class="prow fsec${kc}${r.fold ? " fold" : ""}${r.fold && !r.open ? " shut" : ""}" data-k="${esc(r.k)}"><span class="nm">${esc(r.name)}</span>` +
       `${r.fold ? `<span class="fold">${I("chev", 10)}</span>` : ""}${r.n != null ? `<span class="cnt">${r.n}</span>` : ""}</div>`;
     if (r.kind === "goto") return `<div class="prow ft fgoto${kc}" data-k="goto"><span class="tw"></span><span class="ic">${I("plus", 12)}</span><span class="nm">Add a folder…</span></div>`;
@@ -668,6 +669,7 @@ function renderFilesRoots() {
       `<span class="nm">${hitName(r, name)}</span>${r.flat ? `<span class="fd">${esc(basename(r.root.replace(/^\/@[^/]+/, "")) || r.root)}</span>` : ""}${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
   }).join("");
   if (typeof opsDecorate === "function") opsDecorate();  // (fileops.js: draggable rows, the cut ones dimmed)
+  createFocus();
   revealCursor();
 }
 function toggleRoot(r, open) {
@@ -707,6 +709,7 @@ function renderFilesPanel() {
   PROWS = fileRows(root, notesTab);
   cursorToBest();
   if (notesTab && !S.filter) PROWS.unshift({ kind: "week", k: "w", depth: 0 });  // ⌘⇧D, one ⏎ away
+  PROWS = withCreate(PROWS);
   if (!PROWS.some(r => r.k === S.pcursor)) S.pcursor = (S.file && PROWS.find(r => r.k === "f:" + relTo(root, S.file)) || PROWS[0] || {}).k || null;
   // The tree head: the folder as ~/… (11px, quiet), the branch or the note count at the right.
   const head = `<div class="thead" title="${esc(root)}"><span class="tp">${notesTab ? "Notes · " : ""}${esc(tilde(root))}</span><span class="tc">${notesTab ? `${(t.notes || []).length} notes`
@@ -718,6 +721,7 @@ function renderFilesPanel() {
     // A tree row (ui.md §6): an indent guide per depth, the twisty cell, the icon cell, the name; git status letter
     // at the right, the name tinted the same.
     const guides = '<span class="ig"></span>'.repeat(r.depth);
+    if (r.kind === "new") return createRowHtml(r);
     if (r.kind === "week") return `<div class="prow ft${kc}" data-k="w" title="${esc(journalName()[0].toUpperCase() + journalName().slice(1))} (⌘⇧D)"><span class="tw"></span><span class="ic">${I("calendar", 13)}</span><span class="nm">${esc(JOURNAL.label)}</span><span class="fd">⌘⇧D</span></div>`;
     if (r.kind === "dir") {
       return `<div class="prow ft dir${kc}" data-k="${esc(r.k)}" data-tip="${esc(tilde(root + "/" + r.rel))}">${guides}<span class="tw${r.open ? " open" : ""}">${I("chev", 10)}</span><span class="ic">${folderIcon(r.open)}</span><span class="nm">${hitName(r, basename(r.rel))}</span>${!notesTab && t.dirty.has(r.rel) ? '<span class="dd2"></span>' : ""}</div>`;
@@ -728,6 +732,7 @@ function renderFilesPanel() {
     if (notesTab) name = name.replace(/\.md$/i, "");
     return `<div class="prow ft${kc}${r.rel === curRel ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(root + "/" + r.rel))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span><span class="nm">${hitName(r, name)}</span>${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
   }).join("");
+  createFocus();
   revealCursor();
 }
 /* The cursor row brought into view (and its cut-off name's tip) when the cursor moved: a key, a click, Follow; not on
@@ -1130,6 +1135,93 @@ plist.addEventListener("contextmenu", e => {
 });
 plist.addEventListener("focus", () => renderLeft());
 plist.addEventListener("blur", () => setTimeout(() => { if (!panelFocused()) renderLeft(); }, 0));
+/* New file / folder / note in place, as a file manager makes one: a row in its folder (opened) with a field for its
+   name. ⏎ makes it (a file or a note opens), Esc or an empty field drops it, leaving the field with a name makes it; an
+   error (one there already) stays on the row. The tree's redraws keep the field, its text and caret; keys typed there
+   stay there (keys.js). CREATE: {dir, root, kind: "file" | "folder" | "note", value, caret, err}. */
+let CREATE = null;
+function createInPlace(dir, kind) {
+  if (EMBED || !S.left.shown || !treeTab()) return false;
+  dir = dir.replace(/\/+$/, "");
+  const notes = S.left.tab === "notes";
+  const root = notes ? panelRoot() : [...S.trees.keys()].filter(r => dir === r || dir.startsWith(r + "/")).sort((a, b) => b.length - a.length)[0];
+  if (!root || !(dir === root || dir.startsWith(root + "/"))) return false;
+  if (S.filter) { S.filter = ""; const fb = $("#pfbox"); if (fb) fb.value = ""; }
+  if (!notes) setRootOpen(root, true);
+  if (dir !== root) {
+    const parts = relTo(root, dir).split("/"), open = expandedSet(root);
+    for (let i = 1; i <= parts.length; i++) open.add(parts.slice(0, i).join("/"));
+    setExpanded(root, open);
+  }
+  CREATE = { dir, root, kind, value: "", err: "" };
+  renderLeft();
+  return true;
+}
+function withCreate(rows) {
+  const c = CREATE;
+  if (!c) return rows;
+  let at = rows.findIndex(r => (r.kind === "dir" && rowRoot(r) === c.root && rowRoot(r) + "/" + r.rel === c.dir) || (r.kind === "root" && r.root === c.dir));
+  let depth = at >= 0 ? (rows[at].depth || 0) + 1 : 0;
+  if (at < 0) {
+    if (S.left.tab !== "notes" || c.dir !== c.root) return rows;  // (its folder not drawn yet: its tree on its way)
+    at = rows[0] && rows[0].kind === "week" ? 0 : -1;  // the vault itself: at the top, under This week
+  }
+  const out = rows.slice();
+  out.splice(at + 1, 0, { kind: "new", depth, k: "new" });
+  return out;
+}
+function createRowHtml(r) {
+  const c = CREATE, guides = '<span class="ig"></span>'.repeat(r.depth || 0);
+  const ph = c.kind === "folder" ? "New folder" : c.kind === "note" ? "New note" : "New file (a/b.txt makes folders)";
+  const icon = c.kind === "folder" ? folderIcon(false) : fileIcon(c.kind === "note" ? "x.md" : c.value || "x.txt");
+  return `<div class="prow ft newrow">${guides}<span class="tw"></span><span class="ic">${icon}</span>` +
+    `<input class="newname" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${esc(ph)}" value="${esc(c.value)}">` +
+    (c.err ? `<span class="newerr" title="${esc(c.err)}">${esc(c.err)}</span>` : "") + `</div>`;
+}
+function createFocus() {
+  const inp = plist.querySelector("input.newname");
+  if (!inp || !CREATE) return;
+  if (document.activeElement !== inp) {
+    inp.focus({ preventScroll: true });
+    const n = CREATE.caret ?? inp.value.length;
+    inp.setSelectionRange(n, n);
+    inp.scrollIntoView({ block: "nearest" });
+  }
+  inp.oninput = () => { CREATE.value = inp.value; CREATE.caret = inp.selectionStart; if (CREATE.err) { CREATE.err = ""; inp.parentElement.querySelector(".newerr")?.remove(); } };
+  inp.onkeyup = () => { if (CREATE) CREATE.caret = inp.selectionStart; };
+  inp.onblur = () => setTimeout(() => {  // (a redraw moves the keyboard to the new field: not a leave)
+    if (CREATE && !CREATE.busy && !(document.activeElement && document.activeElement.classList.contains("newname"))) createCommit(true);
+  }, 0);
+}
+async function createCommit(left = false) {
+  const c = CREATE;
+  if (!c || c.busy) return;
+  const raw = c.value.trim(), name = raw.replace(/\/+$/, "");
+  if (!name) return createCancel(!left);
+  if (c.kind === "file" && raw.endsWith("/")) c.kind = "folder";  // (a/ : a folder, as the dialog took it)
+  if (/(^|\/)\.\.?(\/|$)/.test(name)) { c.err = "No . or .. in a name"; if (left) { toast(c.err); CREATE = null; } renderLeft(); return; }
+  c.busy = true;
+  const path = c.dir + "/" + name;
+  try {
+    let open = null;
+    if (c.kind === "note") { open = (await api("POST", "/api/notes/create", { name: relTo(c.root, path) })).path; loadNoteNames(); }
+    else { await api("POST", "/api/files/create", { path, folder: c.kind === "folder" }); if (c.kind === "file") open = path; }
+    CREATE = null;
+    await pathsChanged(open || path);
+    if (c.kind === "folder") S.pcursor = "d:" + (S.left.tab === "files" ? c.root + "|" : "") + relTo(c.root, path);
+    renderLeft();
+    if (open) openFile(open, { pinned: true }); else if (!left) plist.focus();
+  } catch (e) {
+    c.busy = false;
+    if (left) { toast(e.message); CREATE = null; } else c.err = e.message;
+    renderLeft();
+  }
+}
+function createCancel(focus = true) {
+  CREATE = null;
+  renderLeft();
+  if (focus) plist.focus();
+}
 /* A path made, renamed or deleted here: every tree that holds it (Files' roots, the vault: Notes) and its folder's
    listing, at once. The 5 s poll is for changes made elsewhere; coming back to the window catches those at once. */
 function pathsChanged(...paths) {
