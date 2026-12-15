@@ -12,10 +12,45 @@ function drawSoon(...fns) {
     const f = [...LIVE_DRAW.fns]; LIVE_DRAW.fns.clear(); f.forEach(x => x());
   }, Math.max(0, LIVE_DRAW.last + 250 - Date.now()));
 }
+/* One stream per window. Its Orbit pages in side panes (same origin: EMBED) take the window's events instead of a
+   stream each: a browser keeps 6 connections to a server, and with four streams open (the page, three side tabs) and
+   the ⌘J shell's, every request (a key typed in the shell, a request sent, cards) waited for the one left, behind
+   whatever was slow there (a call to another machine): the shell froze. */
+const LIVE_SUBS = new Set();
+window.liveSubscribe = fn => { LIVE_SUBS.add(fn); return () => LIVE_SUBS.delete(fn); };
+window.liveHome = () => HOME_DIR;
+function liveOut(data) {
+  for (const fn of [...LIVE_SUBS]) { try { fn(data); } catch { LIVE_SUBS.delete(fn); } }  // (a frame gone: dropped)
+}
+/* A side pane's page: the window's events, from now on (kept until it has the state as of now: a hello made from
+   /api/sessions, then what came meanwhile). False: no window page to share with (its own stream then). */
+function liveFromTop() {
+  let top = null;
+  try { top = window.top !== window && window.top.location.origin === location.origin && window.top.liveSubscribe ? window.top : null; } catch {}
+  if (!top) return false;
+  let held = [];
+  const off = top.liveSubscribe(data => { if (held) held.push(data); else liveIn(JSON.parse(data)); });
+  addEventListener("pagehide", () => off());
+  (async function hello() {
+    for (let k = 0; ; k++) {
+      try {
+        const d = await api("GET", "/api/sessions");
+        liveIn({ t: "hello", sessions: d.sessions, groups: d.groups, machines: d.machines || [], home: top.liveHome() });
+        break;
+      } catch { await new Promise(ok => setTimeout(ok, Math.min(5000, 500 * (k + 1)))); }
+    }
+    const later = held; held = null;
+    for (const data of later) liveIn(JSON.parse(data));
+  })();
+  return true;
+}
 function connect() {
+  if (EMBED && liveFromTop()) return;
   const es = new EventSource("/api/events?delta=1");  // (a streaming card's changes as patches: cardpatch.js)
-  es.onmessage = ev => {
-    const m = JSON.parse(ev.data);
+  es.onmessage = ev => { liveOut(ev.data); liveIn(JSON.parse(ev.data)); };
+  es.onerror = () => { if (!EMBED) $("#sb-state").innerHTML = `<span class="dot notready"></span><span>server unreachable — retrying</span>`; };
+}
+function liveIn(m) {
     if (typeof homeSoon === "function" && HOME_EVENTS.has(m.t)) homeSoon();  // (a group's home in front: drawn again, soon)
     if (m.t === "machines") { S.machines = m.machines || []; renderLeft(); renderTabs(); return; }
     if (m.t === "live") { if (!EMBED) voiceEvent(m); return; }
@@ -95,8 +130,6 @@ function connect() {
       if (EMBED) { S.sessions.delete(m.id); if (m.id === S.current && !EMBED_REVIEW && !S.file) renderConv(); return; }
       if (S.sessions.has(m.id)) removeSession(m.id);
     }
-  };
-  es.onerror = () => { if (!EMBED) $("#sb-state").innerHTML = `<span class="dot notready"></span><span>server unreachable — retrying</span>`; };
 }
 /* An agent ran `orbit-agent open` / `orbit-agent show`: add the tab, never move the keyboard (interaction.md rule 5). */
 function agentOpened(m) {

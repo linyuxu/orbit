@@ -2958,6 +2958,27 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue(all(x.get("hidden") for x in cards if (x.get("origin") or {}).get("id") == c["origin"]["id"]), name)
             page.evaluate("getSelection().removeAllRanges(); 0")
 
+    def test_side_tabs_share_the_windows_event_stream(self):
+        """Orbit pages in side tabs take the window's live events, no stream of their own (a browser keeps 6
+        connections to a server: four streams and the ⌘J shell's left one for every request, and the shell froze);
+        they start from the state as of then and follow what changes."""
+        g = self.group("Shared stream")
+        main, beside = self.session_in(g, "stream main"), self.session_in(g, "stream beside")
+        p = Path(self.work) / "stream-side.md"
+        p.write_text("# Side\n")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(main)}); closeAllSides(); 0")
+            page.wait_for_timeout(1500)
+            n0 = len(self.desk.clients)
+            page.evaluate(f"openSide({{kind: 'session', sid: {json.dumps(beside)}}}); openSide({{kind: 'file', path: {json.dumps(str(p))}}}); 0")
+            page.wait_for_function("() => [...document.querySelectorAll('#side iframe')].filter(f => { try { return f.contentWindow.eval('S.sessions.size') > 0; } catch { return false; } }).length >= 2", timeout=15000)
+            page.wait_for_timeout(500)
+            self.assertLessEqual(len(self.desk.clients), n0, name)  # (none more: the other browser's page may have gone)
+            fr = page.frame(url=lambda u: "embed" in u and beside in urllib.parse.unquote(u))
+            self.req("POST", f"/api/sessions/{beside}/rename", {"name": f"renamed {name}"})
+            fr.wait_for_function(f"() => S.sessions.get({json.dumps(beside)}).name === {json.dumps('renamed ' + name)}", timeout=5000)
+
     def test_a_session_beside_has_its_own_shell_under_it(self):
         """A session in a side tab with the keyboard: ⌘J opens its own shell (its folder), under it and as wide as the side
         panel, not across both panes; the main page's shell stays as it was. ⌘⇧V there calls that session."""
