@@ -1486,6 +1486,22 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector(row)
         self.assertFalse(self.desk.get(sid).closed)  # (the server's session as it was)
 
+    def test_an_empty_folder_shows_in_notes(self):
+        """A folder made in the vault with nothing in it yet shows in the Notes tree (it listed folders from its notes
+        only), as in Files; a hidden one (.obsidian, .trash) does not."""
+        root = self.req("GET", "/api/notes/info")[1]["root"]
+        Path(root, "Projects", "Empty plans").mkdir(parents=True, exist_ok=True)
+        Path(root, ".trash", "gone").mkdir(parents=True, exist_ok=True)
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('notes')")
+            page.wait_for_selector("#plist .prow.dir", timeout=5000)
+            page.evaluate("refreshTree(panelRoot(), true)")
+            page.wait_for_function("() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Projects')", timeout=5000)
+            page.evaluate("toggleDir('Projects', true, panelRoot())")
+            page.wait_for_function("() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Projects/Empty plans')", timeout=5000)
+            self.assertFalse(page.evaluate("PROWS.some(r => (r.rel || '').startsWith('.trash'))"), name)
+
     def test_space_folds_a_group_in_the_left_panel(self):
         gid = self.group("Foldme")
         sid = self.session_in(gid, "inside")

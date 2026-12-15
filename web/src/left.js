@@ -12,7 +12,7 @@ async function refreshTree(root, force = false) {
     if (!force && t && !t.error && t.sig === d.sig) { t.at = d.at; return; }
     d.index = buildIndex(d.files, d.dirs || []);  // (the empty folders too: no file lists them)
     d.notes = d.files.filter(f => /\.md$/i.test(f));
-    d.noteIndex = buildIndex(d.notes);
+    d.noteIndex = buildIndex(d.notes, (d.dirs || []).filter(x => !x.split("/").some(s => s.startsWith("."))));  // (an empty folder made in the vault shows in Notes too: a note goes there next; not .obsidian, .trash)
     d.dirty = new Set();
     for (const p of Object.keys(d.status)) { const parts = p.split("/"); for (let i = 1; i < parts.length; i++) d.dirty.add(parts.slice(0, i).join("/")); }
     S.trees.set(root, d);
