@@ -29,6 +29,7 @@ SETTINGS: dict[str, Any] = {
     "meeting_notes": "{vault}/Meetings/{date} {title}.md",  # where a meeting's note is (desk/meetings.py)
     "open_in": "default",  # where ↗ / "Open in …" open a file: default | jetbrains | vscode | side
     "serve_remote": False,  # other machines may reach this server (its Tailscale / LAN address, with the token)
+    "serve_lan": False,    # and plain HTTP on the home network too, for a device without Tailscale (Orbit voice)
     "experimental": False,  # Settings → Experimental shown; hidden, every experimental feature is off
     "exp_ask": False,      # Experimental: Ask Anywhere (web/src/asides.js), on every screen of this server
     "key_dictate": "AltRight",  # the key that dictates (web/src/dictate.js): right ⌥ alone (or as keys.js comboOf writes one: "A:Space")

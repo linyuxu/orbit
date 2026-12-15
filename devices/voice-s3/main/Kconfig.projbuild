@@ -1,0 +1,20 @@
+menu "Orbit voice"
+    config ORBIT_WIFI_SSID
+        string "Wi-Fi network"
+        default ""
+    config ORBIT_WIFI_PASS
+        string "Wi-Fi password"
+        default ""
+    config ORBIT_HOST
+        string "Orbit server address on this network (its LAN IP, e.g. 192.168.1.20)"
+        default ""
+    config ORBIT_PORT
+        int "Orbit server port"
+        default 8770
+    config ORBIT_TOKEN
+        string "Orbit token (on the Mac: orbit url, the part after token=)"
+        default ""
+    config ORBIT_SID
+        string "Session to call (empty: the last call's session)"
+        default ""
+endmenu

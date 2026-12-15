@@ -92,6 +92,43 @@ class RemoteTest(test_skeleton.SkeletonTest):
         with self.assertRaises(OSError):
             socket.create_connection((addr, self.port), 1).close()
 
+    def test_home_network_switch(self):
+        """Settings → Machines → Home network: plain HTTP on the Mac's private LAN address too (an Orbit voice device
+        cannot join Tailscale), token required, whatever HTTPS and the plain-HTTP switch are; remembered; never a
+        Tailscale or public address; another machine cannot switch it."""
+        import socket
+        from unittest import mock
+        from orbit.server import Sharing
+        with mock.patch("orbit.machines.remote.addresses", return_value=["100.90.1.2", "10.1.2.3", "192.168.1.9", "172.20.0.4", "172.40.0.1", "8.8.8.8"]):
+            self.assertEqual(Sharing.lan_addresses(), ["10.1.2.3", "192.168.1.9", "172.20.0.4"])
+        lan = Sharing.lan_addresses()
+        if not lan:
+            self.skipTest("no private home network here")
+        code, st = self.req("POST", "/api/sharing/lan", {"on": True})
+        self.assertEqual(code, 200, st)
+        try:
+            self.assertTrue(st["on"])
+            self.assertTrue(self.desk.settings["serve_lan"])
+            addr = st["addresses"][0]
+            req = urllib.request.Request(f"http://{addr}:{self.port}/api/live")
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(cm.exception.code, 401)  # the token is needed
+            own = remote.token(self.desk.state_dir)  # (this server's token, as the device has it)
+            req = urllib.request.Request(f"http://{addr}:{self.port}/api/live", headers={"Authorization": f"Bearer {own}"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                self.assertEqual(r.status, 200)
+            self.assertEqual(self.req("GET", "/api/sharing")[1]["lan"]["addresses"], st["addresses"])
+            self.assertEqual(self.raw("/api/sharing/lan", method="POST", body={"on": False},
+                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})[0], 403)
+        finally:
+            code, st = self.req("POST", "/api/sharing/lan", {"on": False})
+        self.assertFalse(st["on"])
+        self.assertFalse(self.desk.settings["serve_lan"])
+        time.sleep(0.5)
+        with self.assertRaises(OSError):
+            socket.create_connection((addr, self.port), 1).close()
+
     def test_a_machine_offers_itself_by_a_code(self):
         """The code another Orbit adds this machine by (remote.join_url): its URL, its token and its own name, which
         parse_url ignores (the name is offered to whoever adds it)."""

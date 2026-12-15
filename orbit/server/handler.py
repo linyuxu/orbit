@@ -827,6 +827,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 st = self.sharing.status()
                 st["urls"] = [remote.url(self.desk.state_dir, h, st["port"]) for h in st["addresses"]] if st["on"] else []
                 st["https"] = self._https_status(fresh=q.get("fresh") == "1")
+                st["lan"] = self.sharing.lan_status()
                 return self._json(st)
             if p == "/api/remotes":  # the servers on other machines this one reaches (and their sessions)
                 return self._json({"remotes": self.desk.federation.status() if self.desk.federation
@@ -1292,6 +1293,15 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                     self.sharing.set(False)
                     self.desk.set_settings({"serve_remote": False})
                 return self._json(self._https_status())
+            if p == "/api/sharing/lan":  # plain HTTP on the home network too (a device without Tailscale)
+                if self.from_remote:
+                    return self._json({"error": "only on the server's own machine"}, 403)
+                try:
+                    st = self.sharing.set_lan(bool(b.get("on")))
+                except (OSError, ValueError) as e:
+                    return self._json({"error": str(e)}, 400)
+                self.desk.set_settings({"serve_lan": st["on"]})
+                return self._json(st)
             if p in ("/api/sharing", "/api/sharing/rotate"):  # switch serving other machines; or a new token
                 if self.from_remote:
                     return self._json({"error": "only on the server's own machine"}, 403)

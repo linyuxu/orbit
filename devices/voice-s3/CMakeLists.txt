@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# (Waveshare's BSP 2.0.3 logs a uint32_t with %X in bsp_touch_new: a warning, not an error, for its sake)
+idf_build_set_property(COMPILE_OPTIONS "-Wno-error=format" APPEND)
+project(orbit_voice)

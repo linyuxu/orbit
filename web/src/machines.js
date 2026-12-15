@@ -121,7 +121,21 @@ function thisServerSection(pane) {
       try { drawShare(await api("POST", "/api/sharing/rotate", {})); toast("New token: copy the URL again"); } catch (err) { toast(err.message); }
     }
   });
-  api("GET", "/api/sharing?fresh=1").then(st => { drawHttps(st.https); drawShare(st); }).catch(e => { urlBox.innerHTML = `<div class="set-line"><span class="set-desc">${esc(e.message)}</span></div>`; });
+  // The home network: plain HTTP on this Mac's private LAN address too, for a device that cannot join Tailscale (an
+  // Orbit voice device, devices/voice-s3); whatever HTTPS and the switch above are. Its token is readable to anyone
+  // watching that network's traffic: a home network only.
+  const lanCtl = setRow(pane, "Home network (a device without Tailscale)", "Plain HTTP on this Mac's home-network address too, for an Orbit voice device. The token crosses that network unencrypted: switch it on at home only.");
+  const lanBox = document.createElement("div"); lanBox.className = "set-block"; pane.appendChild(lanBox);
+  let lsw = null;
+  const drawLan = st => {
+    if (!st) return;
+    if (!lsw) lsw = toggleSwitch(lanCtl, { on: st.on, label: "Home network",
+      onChange: async on => { try { drawLan(await api("POST", "/api/sharing/lan", { on })); } catch (e) { toast(e.message); lsw.set(false); } } });
+    lsw.set(st.on);
+    lanBox.innerHTML = `<div class="set-line"><span class="set-desc">${st.on ? `On: ${esc(st.addresses.map(a => `http://${a}:${st.port}`).join(", "))} (the device's Orbit address)`
+      : st.available.length ? `Off. Turning it on listens on ${esc(st.available.join(", "))}:${st.port}.` : "Off. This Mac is on no private home network now."}</span></div>`;
+  };
+  api("GET", "/api/sharing?fresh=1").then(st => { drawHttps(st.https); drawShare(st); drawLan(st.lan); }).catch(e => { urlBox.innerHTML = `<div class="set-line"><span class="set-desc">${esc(e.message)}</span></div>`; });
 }
 /* A camera here (a tablet, a phone, a Mac with one; HTTPS or this machine: getUserMedia needs a secure page). */
 const canScan = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext);

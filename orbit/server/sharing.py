@@ -16,6 +16,7 @@ class Sharing:
     def __init__(self, port: int, handler):
         self.port, self.handler = port, handler
         self.servers: dict[str, ThreadingHTTPServer] = {}
+        self.lan: dict[str, ThreadingHTTPServer] = {}  # the home network's (Settings → Machines → Home network)
         self.lock = threading.Lock()
 
     @staticmethod
@@ -45,6 +46,41 @@ class Sharing:
         else:
             self.stop()
         return self.status()
+
+    @staticmethod
+    def lan_addresses() -> list[str]:
+        """This machine's private LAN addresses (10/8, 172.16/12, 192.168/16): not Tailscale's, not public ones."""
+        def private(a: str) -> bool:
+            p = [int(x) for x in a.split(".")]
+            return p[0] == 10 or (p[0] == 172 and 16 <= p[1] <= 31) or (p[0] == 192 and p[1] == 168)
+        return [a for a in remote.addresses() if not a.startswith("100.") and private(a)]
+
+    def set_lan(self, on: bool) -> dict:
+        """Plain HTTP on the home network as well, for a device that cannot join Tailscale (an Orbit voice device):
+        its LAN addresses (as found now: a Mac on another network later needs it switched again), with the token,
+        whatever HTTPS and the plain-HTTP switch are."""
+        with self.lock:
+            old, self.lan = list(self.lan.values()), {}
+        for srv in old:
+            threading.Thread(target=lambda s=srv: (s.shutdown(), s.server_close()), daemon=True).start()
+        if on:
+            addrs = self.lan_addresses()
+            if not addrs:
+                raise ValueError("this Mac is on no private home network now (10.x, 172.16–31.x or 192.168.x)")
+            for a in addrs:
+                if a in self.servers:
+                    continue  # (served already by the plain-HTTP switch)
+                srv = Server((a, self.port), self.handler)
+                srv.daemon_threads = True
+                with self.lock:
+                    self.lan[a] = srv
+                threading.Thread(target=srv.serve_forever, daemon=True, name=f"serve-lan-{a}").start()
+        return self.lan_status()
+
+    def lan_status(self) -> dict:
+        with self.lock:
+            on = sorted(self.lan)
+        return {"on": bool(on), "addresses": on, "available": self.lan_addresses(), "port": self.port}
 
     def stop(self) -> None:
         with self.lock:

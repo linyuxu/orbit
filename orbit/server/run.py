@@ -153,6 +153,12 @@ def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None
             print(f"orbit: other machines reach it at {', '.join(st['addresses'])}:{a.port} (Settings → Machines)", flush=True)
         except (OSError, ValueError) as e:
             print(f"orbit: could not serve other machines: {e}", flush=True)
+    if not (a.remote or a.bind) and desk.settings.get("serve_lan"):  # Settings → Machines → Home network: on
+        try:
+            st = sharing.set_lan(True)
+            print(f"orbit: the home network reaches it at {', '.join(st['addresses'])}:{a.port}", flush=True)
+        except (OSError, ValueError) as e:
+            print(f"orbit: not on the home network: {e}", flush=True)
     # Requests the last server cut off when it stopped go on (their agents resume their conversations).
     # Agents that ran on outside Orbit (a driver's link_alive) are followed first: those requests go to them.
     threading.Timer(1.0, lambda: (desk.follow_living(), desk.resume_interrupted())).start()
