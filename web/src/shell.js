@@ -5,7 +5,7 @@
 /* A session in a side tab has its own (the embedded page: under it, its width, its own height; hidden when it loads). */
 const SH_LS = EMBED ? "sideShell" : "shell";
 const SH = { shown: EMBED ? false : LS.get("shellShown", false), h: LS.get(SH_LS + "H", 0.38), term: null, fit: null, id: null, key: null, mode: "shell",
-             es: null, dead: false, escAt: 0, out: Promise.resolve(), loading: null, info: null };
+             unwatch: null, gone: false, dead: false, escAt: 0, out: Promise.resolve(), loading: null, info: null };
 const shellEl = $("#shell");
 const shellFocused = () => (!EMBED || EMBED.kind === "session") && SH.shown && shellEl.contains(document.activeElement);
 function loadXterm() {
@@ -181,22 +181,68 @@ function toggleTerminal() {
   SH.mode = "term";
   showShell(true);
 }
+/* The window's shells over one stream (the server's shellmux.py): a browser keeps 6 connections to a server, and a
+   stream per shell (the window's, each side tab's) left the requests too few: the shell froze. The window's page holds
+   it (a side tab's page uses the window's: shellHub), opened with the first shell, shut a while after the last. A
+   viewer is a key: its events (screen, data, reset, exit; gone: the shell is not there) come to it alone. */
+const SHMUX = { es: null, mid: "", subs: new Map(), n: 0, idle: 0 };
+function muxWatch(key) {
+  const s = SHMUX.subs.get(key), mid = SHMUX.mid;
+  if (!s || !mid) return;  // (no stream yet: its "mux" event adds every viewer)
+  api("POST", `/api/shells/mux/${mid}/watch`, { key, id: s.id }).catch(e => {
+    if (e.status === 404 && mid === SHMUX.mid) muxDeliver(key, JSON.stringify({ t: "gone", key }));  // (410: the stream went; its next one adds it)
+  });
+}
+function muxDeliver(key, data) {
+  const s = SHMUX.subs.get(key);
+  if (s) { try { s.fn(data); } catch { SHMUX.subs.delete(key); } }  // (a side tab gone: dropped)
+}
+function muxOpen() {
+  const es = SHMUX.es = new EventSource("/api/shells/stream");
+  es.onmessage = ev => {
+    if (es !== SHMUX.es) return;
+    const m = JSON.parse(ev.data);
+    if (m.t === "mux") { SHMUX.mid = m.mid; for (const k of SHMUX.subs.keys()) muxWatch(k); return; }
+    muxDeliver(m.key, ev.data);
+  };
+  es.onerror = () => {  // (connecting again by itself; closed for good: opened again, a moment later)
+    if (es !== SHMUX.es) return;
+    SHMUX.mid = "";
+    if (es.readyState === 2) { SHMUX.es = null; setTimeout(() => { if (SHMUX.subs.size && !SHMUX.es) muxOpen(); }, 1000); }
+  };
+}
+window.shellWatch = (id, fn) => {
+  const key = id + "#" + (++SHMUX.n);
+  SHMUX.subs.set(key, { id, fn });
+  clearTimeout(SHMUX.idle);
+  if (!SHMUX.es) muxOpen(); else muxWatch(key);
+  return () => {
+    if (!SHMUX.subs.delete(key)) return;
+    if (SHMUX.mid) api("POST", `/api/shells/mux/${SHMUX.mid}/unwatch`, { key }).catch(() => {});
+    if (!SHMUX.subs.size) SHMUX.idle = setTimeout(() => { if (!SHMUX.subs.size && SHMUX.es) { SHMUX.es.close(); SHMUX.es = null; SHMUX.mid = ""; } }, 30000);
+  };
+};
+function shellHub() {
+  try { if (window.top !== window && window.top.location.origin === location.origin && window.top.shellWatch) return window.top.shellWatch; } catch {}
+  return window.shellWatch;
+}
+addEventListener("pagehide", () => { if (SH.unwatch) SH.unwatch(); });  // (a side tab closed: its viewer off the window's stream)
 async function connectShell(sid, { force = false } = {}) {
   const s = S.sessions.get(sid), mode = SH.mode === "term" && s && s.terminal ? "term" : "shell";
-  if (!force && SH.key === sid && SH.connected === mode && SH.es && SH.es.readyState !== 2) return;
+  if (!force && SH.key === sid && SH.connected === mode && SH.unwatch && !SH.gone) return;
   SH.mode = mode;
   const info = await api("POST", "/api/shell", mode === "term" ? { key: sid, terminal: true } : { key: sid });
   SH.connected = mode;
-  if (SH.es) SH.es.close();
-  SH.id = info.id; SH.key = sid; SH.info = info; SH.dead = !info.alive;
+  if (SH.unwatch) SH.unwatch();
+  SH.id = info.id; SH.key = sid; SH.info = info; SH.dead = !info.alive; SH.gone = false;
   SH.term.reset();
-  const es = SH.es = new EventSource(`/api/shell/${info.id}/stream`);
-  es.onmessage = ev => {
-    if (es !== SH.es) return;
-    const m = JSON.parse(ev.data);
+  const id = info.id;
+  SH.unwatch = shellHub()(id, data => {
+    if (SH.id !== id) return;
+    const m = JSON.parse(data);
     if (m.t === "screen") { SH.term.reset(); SH.term.write(b64bytes(m.d)); SH.info = m; SH.dead = !m.alive; shellTitle();
                            if (SH.note) { SH.term.write(SH.note); SH.note = ""; }
-                           const { cols, rows } = SH.term; api("POST", `/api/shell/${info.id}/resize`, { cols, rows }).catch(() => {}); }
+                           const { cols, rows } = SH.term; api("POST", `/api/shell/${id}/resize`, { cols, rows }).catch(() => {}); }
     else if (m.t === "data") SH.term.write(b64bytes(m.d));
     else if (m.t === "reset") SH.term.reset();
     else if (m.t === "exit") {
@@ -204,9 +250,9 @@ async function connectShell(sid, { force = false } = {}) {
       SH.term.write(SH.mode === "term" ? `\r\n\x1b[2m[detached from the agent's terminal: ⏎ attaches again]\x1b[0m\r\n`
         : `\r\n\x1b[2m[the shell exited${m.code != null ? " with code " + m.code : ""}: ⏎ starts a new one]\x1b[0m\r\n`);
     }
-  };
-  // its stream closed for good (the server back without it: 404; EventSource retries only while it cannot connect)
-  es.onerror = () => { if (es === SH.es && es.readyState === 2 && SH.shown) shellLost(); };
+    // not there (the server back without it): a new one, now if it shows, else when it shows next
+    else if (m.t === "gone") { SH.gone = true; if (SH.shown) shellLost(); }
+  });
   shellTitle();
 }
 async function restartShell() {

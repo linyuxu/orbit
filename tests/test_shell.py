@@ -85,6 +85,61 @@ class ShellTest(test_skeleton.SkeletonTest):
             time.sleep(0.05)
         self.assertFalse(any(x["id"] == sh["id"] for x in self.req("GET", "/api/shells")[1]["shells"]))
 
+    def mux(self):
+        """A window's shell stream (/api/shells/stream): its id and its events, in a queue."""
+        q, mid = queue.Queue(), queue.Queue()
+
+        def read():
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/shells/stream", timeout=20) as r:
+                for line in r:
+                    if line.startswith(b"data: "):
+                        ev = json.loads(line[6:])
+                        (mid.put(ev["mid"]) if ev["t"] == "mux" else q.put(ev))
+
+        threading.Thread(target=read, daemon=True).start()
+        return mid.get(timeout=5), q
+
+    def test_a_windows_shells_share_one_stream(self):
+        """Two shells (and two views of one) over one stream: each event tagged with its viewer's key, a view's own
+        screen first; one taken off gets nothing more; a shell not there: 404 (the page makes a new one); a stream
+        gone: 410."""
+        a, b = self.new_session("mux-a"), self.new_session("mux-b")
+        sa = self.req("POST", "/api/shell", {"key": a["id"]})[1]
+        sb = self.req("POST", "/api/shell", {"key": b["id"]})[1]
+        mid, q = self.mux()
+        for key, shid in (("ka", sa["id"]), ("kb", sb["id"]), ("ka2", sa["id"])):
+            self.assertEqual(self.req("POST", f"/api/shells/mux/{mid}/watch", {"key": key, "id": shid})[0], 200)
+        self.req("POST", f"/api/shell/{sa['id']}/input", {"data": "echo alpha-$((1+1))\n"})
+        self.req("POST", f"/api/shell/{sb['id']}/input", {"data": "echo beta-$((2+2))\n"})
+        got, end = {}, time.time() + 8
+        while time.time() < end and not all(w in got.get(k, b"") for k, w in (("ka", b"alpha-2"), ("kb", b"beta-4"), ("ka2", b"alpha-2"))):
+            try:
+                ev = q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if ev.get("d"):
+                got[ev["key"]] = got.get(ev["key"], b"") + base64.b64decode(ev["d"])
+        self.assertIn(b"alpha-2", got.get("ka", b""))
+        self.assertIn(b"alpha-2", got.get("ka2", b""))
+        self.assertIn(b"beta-4", got.get("kb", b""))
+        self.assertNotIn(b"beta-4", got["ka"])  # (each view: its shell's only)
+        self.req("POST", f"/api/shells/mux/{mid}/unwatch", {"key": "kb"})
+        time.sleep(0.2)
+        while not q.empty():
+            q.get()
+        self.req("POST", f"/api/shell/{sb['id']}/input", {"data": "echo gamma\n"})
+        self.req("POST", f"/api/shell/{sa['id']}/input", {"data": "echo delta\n"})
+        keys, end = set(), time.time() + 3
+        while time.time() < end:
+            try:
+                keys.add(q.get(timeout=0.2)["key"])
+            except queue.Empty:
+                pass
+        self.assertNotIn("kb", keys)
+        self.assertIn("ka", keys)
+        self.assertEqual(self.req("POST", f"/api/shells/mux/{mid}/watch", {"key": "kx", "id": "nosuchshell"})[0], 404)
+        self.assertEqual(self.req("POST", "/api/shells/mux/nosuchmux/watch", {"key": "k", "id": sa["id"]})[0], 410)
+
     def test_errors(self):
         code, _ = self.req("POST", "/api/shell", {})
         self.assertEqual(code, 400)

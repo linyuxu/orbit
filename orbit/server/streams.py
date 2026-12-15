@@ -65,6 +65,31 @@ class Streams:
             sh.unsubscribe(q)
             self.close_connection = True  # (an event stream has no length: it ends only with its connection)
 
+    def _shell_mux(self) -> None:
+        """GET /api/shells/stream: a window's ⌘J shells over one stream (shellmux.py)."""
+        from orbit.server import shellmux
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        m = shellmux.new()
+        try:
+            self._sse_write({"t": "mux", "mid": m.id})
+            while not self.desk.shells.closed:
+                try:
+                    ev = m.q.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                self._sse_write(ev)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            shellmux.drop(m)
+            self.close_connection = True
+
     def _sse_write(self, ev: dict | str) -> None:
         data = ev if isinstance(ev, str) else json.dumps(ev, ensure_ascii=False)
         self.wfile.write(b"data: " + data.encode() + b"\n\n")

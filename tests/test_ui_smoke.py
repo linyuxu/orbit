@@ -3020,6 +3020,40 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         for sid in (main, beside):
             self.req("POST", f"/api/sessions/{sid}/close")
 
+    def test_a_windows_shells_share_one_stream(self):
+        """The window's ⌘J shell and a side tab's go over one stream (a stream each, with the window's events, left too
+        few of the browser's 6 connections for the requests: the shell froze after a few keys); both take keys and
+        show what they print; hidden, a shell's view stays on it (its screen there when shown again)."""
+        from orbit.server import shellmux
+        g = self.group("Mux shells")
+        main, beside = self.session_in(g, "mux main"), self.session_in(g, "mux beside")
+        screen = lambda w: f"(() => {{ const b = {w}SH.term.buffer.active; let t = ''; for (let i = 0; i < b.length; i++) t += b.getLine(i).translateToString(true) + '\\n'; return t; }})()"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(main)}); closeAllSides(); 0"); page.wait_for_timeout(300)
+            n0 = len(shellmux.MUXES)
+            page.evaluate("showShell(true); 0")
+            page.wait_for_function("() => SH.id && SH.unwatch && SHMUX.mid", timeout=8000)
+            page.evaluate(f"openSide({{kind: 'session', sid: {json.dumps(beside)}}}, {{focus: true}})")
+            page.wait_for_function("() => { const f = sideFrame(); try { return f.contentWindow.eval('typeof SH !== \"undefined\" && !!SH') && f.contentDocument.querySelector('#inputhost .cm-content'); } catch { return false; } }", timeout=10000)
+            fr = page.frame(url=lambda u: "embedtab" in u)
+            fr.evaluate("showShell(true); 0")
+            fr.wait_for_function("() => SH.id && SH.unwatch", timeout=8000)
+            self.assertEqual(len(shellmux.MUXES), n0 + 1, name)  # (one stream for the window: both shells on it)
+            self.assertEqual(fr.evaluate("SHMUX.es"), None, name)  # (the side tab's page: none of its own)
+            for i in range(6):  # (keys, one after another: none held up)
+                page.evaluate(f"shellInput('printf %s-%s main {i}; echo\\r'); 0")
+                fr.evaluate(f"shellInput('printf %s-%s side {i}; echo\\r'); 0")
+            page.wait_for_function(f"() => {screen('')}.includes('main-5')", timeout=8000)
+            fr.wait_for_function(f"() => {screen('')}.includes('side-5')", timeout=8000)
+            self.assertNotIn("side-5", page.evaluate(screen("")))
+            page.evaluate("hideShell(); 0")
+            page.evaluate("shellInput('printf %s-%s while hidden; echo\\r'); 0")
+            page.wait_for_timeout(500)
+            page.evaluate("showShell(true); 0")
+            page.wait_for_function(f"() => {screen('')}.includes('while-hidden')", timeout=8000)
+            page.evaluate("hideShell(); closeAllSides(); 0")
+
     def test_the_shell_fits_its_panel(self):
         """The shell (⌘J) fits its panel at any zoom: its last row above the status bar, its last column inside the panel
         (xterm's fit reads the panel's size: its padding is the terminal's own, and the page's zoom is undone)."""
@@ -3963,7 +3997,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.open(page)
             page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(200)
             page.evaluate("showShell(true); 0")
-            page.wait_for_function("() => SH.id && SH.es && SH.es.readyState === 1", timeout=8000)
+            page.wait_for_function("() => SH.id && SH.unwatch && SHMUX.mid", timeout=8000)
             page.evaluate("shellInput('printf %s-%s one 42; echo\\r'); 0")
             page.wait_for_function(f"() => {screen}.includes('one-42')", timeout=8000)
             # its input goes to a shell the server no longer has (gone without a word, as in a restart)
@@ -3976,7 +4010,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             # the server restarted (on its port, its shells gone with its process): the stream, back, finds none
             old = page.evaluate("SH.id")
             self.restart_same_port()
-            page.wait_for_function(f"() => SH.id && SH.id !== {json.dumps(old)} && SH.es && SH.es.readyState === 1", timeout=20000)
+            page.wait_for_function(f"() => SH.id && SH.id !== {json.dumps(old)} && SH.unwatch && SHMUX.mid", timeout=20000)
             page.evaluate("shellInput('printf %s-%s three 44; echo\\r'); 0")
             page.wait_for_function(f"() => {screen}.includes('three-44')", timeout=8000)
             page.evaluate("hideShell(); 0")

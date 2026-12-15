@@ -591,6 +591,21 @@ class RemoteTest(test_skeleton.SkeletonTest):
                         if ev.get("d"):
                             seen += base64.b64decode(ev["d"])
             self.assertIn(b"orbit-42", seen)
+            # through a window's shell stream (one for all its shells): read over there by this server
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/shells/stream", timeout=10) as st:
+                mid = json.loads(st.readline()[6:])["mid"]
+                self.assertEqual(self.req("POST", f"/api/shells/mux/{mid}/watch", {"key": "k1", "id": sh["id"]})[0], 200)
+                self.req("POST", f"/api/shell/{sh['id']}/input", {"data": "echo far-2''5\n"})
+                seen, end = b"", time.time() + 8
+                while time.time() < end and b"far-25" not in seen:
+                    line = st.readline()
+                    if line.startswith(b"data: "):
+                        ev = json.loads(line[6:])
+                        self.assertEqual(ev["key"], "k1")
+                        if ev.get("d"):
+                            seen += base64.b64decode(ev["d"])
+                self.assertIn(b"far-25", seen)
+                self.req("POST", f"/api/shells/mux/{mid}/unwatch", {"key": "k1"})
             self.assertEqual(self.req("POST", f"/api/shell/{sh['id']}/kill", {})[0], 200)
             self.req("POST", f"/api/sessions/{s['id']}/close", {})
         finally:

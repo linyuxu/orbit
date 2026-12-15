@@ -746,6 +746,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._json({"fleet": self.desk.fleet()})
         if p == "/api/shells":
             return self._json({"shells": self.desk.shells.list()})
+        if p == "/api/shells/stream":
+            return self._shell_mux()
         m = re.fullmatch(r"/api/shell/(\w+)/stream", p)
         if m:
             return self._shell_stream(m.group(1))
@@ -1005,6 +1007,13 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         m = re.fullmatch(r"/api/shell/(\w[\w-]*~\w+)/(\w+)", p)
         if m:
             return self._remote_shell(m.group(1), m.group(2), b)
+        m = re.fullmatch(r"/api/shells/mux/(\w+)/(watch|unwatch)", p)
+        if m:  # a shell added to a window's shell stream, or taken off (shellmux.py)
+            from orbit.server import shellmux
+            key = str(b.get("key") or "")
+            r, code = (shellmux.watch(self.desk, m.group(1), key, str(b.get("id") or "")) if m.group(2) == "watch"
+                       else shellmux.unwatch(m.group(1), key))
+            return self._json(r, code)
         try:
             if p in ("/api/dictate/learn", "/api/dictate/dictionary"):  # a message sent: its words (and corrections of
                 from orbit.services import dictate  # what was dictated); Settings: the words given, a learned one forgotten
