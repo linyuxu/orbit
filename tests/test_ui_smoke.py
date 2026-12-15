@@ -1502,6 +1502,21 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_function("() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Projects/Empty plans')", timeout=5000)
             self.assertFalse(page.evaluate("PROWS.some(r => (r.rel || '').startsWith('.trash'))"), name)
 
+    def test_a_folder_made_here_shows_at_once(self):
+        """New folder in the vault (its folder menu) while a session's folder is the context: the Notes tree shows it
+        at once, not at the next 5 s poll (it refreshed the context's tree only)."""
+        root = self.req("GET", "/api/notes/info")[1]["root"]
+        Path(root, "Here").mkdir(parents=True, exist_ok=True)
+        sid = self.new_session("ctx")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); S.left.shown = true; applyLeft(); setPanelTab('notes')")
+            page.wait_for_function("() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Here')", timeout=5000)
+            page.evaluate("toggleDir('Here', true, panelRoot())")
+            made = f"Made-{name}"
+            page.evaluate(f"dialog = async () => ({{ name: {json.dumps(made)} }}); newFolderIn({json.dumps(root + '/Here')}); 0")
+            page.wait_for_function(f"() => PROWS.some(r => r.kind === 'dir' && r.rel === 'Here/{made}')", timeout=1500)
+
     def test_space_folds_a_group_in_the_left_panel(self):
         gid = self.group("Foldme")
         sid = self.session_in(gid, "inside")

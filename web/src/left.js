@@ -1130,6 +1130,22 @@ plist.addEventListener("contextmenu", e => {
 });
 plist.addEventListener("focus", () => renderLeft());
 plist.addEventListener("blur", () => setTimeout(() => { if (!panelFocused()) renderLeft(); }, 0));
+/* A path made, renamed or deleted here: every tree that holds it (Files' roots, the vault: Notes) and its folder's
+   listing, at once. The 5 s poll is for changes made elsewhere; coming back to the window catches those at once. */
+function pathsChanged(...paths) {
+  const roots = new Set(), dirs = new Set();
+  for (const p of paths.filter(Boolean)) {
+    for (const root of S.trees.keys()) if (p === root || p.startsWith(root + "/")) roots.add(root);
+    dirs.add(dirname(p));
+  }
+  if (typeof loadDir === "function" && FILES.dirs) for (const d of dirs) if (FILES.dirs.has(d)) loadDir(d, true);
+  return Promise.all([...roots].map(r => refreshTree(r, true)));
+}
+addEventListener("focus", () => {  // (back from Finder, a terminal: what was made there shows now, not at the next poll)
+  if (document.hidden || !S.left.shown || !treeTab() || EMBED) return;
+  if (S.left.tab !== "files") refreshTree(panelRoot(), true);
+  else { const R = filesRoots(); [R.cur, ...R.all.map(f => f.path).filter(p => p !== R.cur && rootOpen(p))].filter(Boolean).slice(0, 6).forEach(p => refreshTree(p, true)); }
+});
 setInterval(() => {
   if (document.hidden || !S.left.shown || !treeTab()) return;
   if (S.left.tab !== "files") return refreshTree(panelRoot());

@@ -473,7 +473,7 @@ async function newFileIn(dir) {
   const path = dir.replace(/\/$/, "") + "/" + name.replace(/\/$/, "");
   try {
     await api("POST", "/api/files/create", { path, folder });
-    await refreshTree(ctxRoot(), true);
+    await pathsChanged(path);
     if (!folder) openFile(path, { pinned: true });
   } catch (e) { toast(e.message); }
 }
@@ -484,8 +484,7 @@ async function newFolderIn(dir) {
   const path = dir.replace(/\/$/, "") + "/" + v.name.trim().replace(/\/+$/, "");
   try {
     await api("POST", "/api/files/create", { path, folder: true });
-    if (typeof loadDir === "function" && FILES.dirs && FILES.dirs.has(dir)) loadDir(dir, true);
-    await refreshTree(ctxRoot(), true);
+    await pathsChanged(path);
     toast(`Made ${tilde(path)}/`);
   } catch (e) { toast(e.message); }
 }
@@ -535,7 +534,7 @@ function pathRenamed(path, to) {
     sideOp(key, { op: "replace", id: x.id, spec: x });
   }
   saveUi(); renderAll(); renderSide(); if (S.file === to) renderFileHead();
-  refreshTree(ctxRoot(), true);
+  pathsChanged(path, to);
   if (S.vault && to.startsWith(S.vault + "/")) loadNoteNames();
 }
 /* A week note's title (notes.js isTitledNote): its name, above its text and apart from it (⌘A in the text never takes
@@ -574,7 +573,7 @@ async function trashPath(path) {
     for (const p of [...EDITORS.keys()]) if (p === path || p.startsWith(path + "/")) disposeEditor(p);
     if (S.file && (S.file === path || S.file.startsWith(path + "/"))) { S.file = null; showCurrent(true); }
     else { saveUi(); renderTabs(); }
-    refreshTree(ctxRoot(), true);
+    pathsChanged(path);
     toast("Moved to the Trash");
   } catch (e) { toast(e.message); }
 }
