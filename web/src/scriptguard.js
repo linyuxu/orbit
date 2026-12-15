@@ -4,7 +4,8 @@
    one global scope, so one duplicate top-level const in another script drops a whole file, silently, and whatever
    it defines (a key, a panel) with it. One notice per script; loaded first, before every other script.
    Counted: a script element's load error; a SyntaxError from a page script at any time (one loaded later too);
-   another error from a page script while the page loads (its top level). Not counted: errors once the page runs. */
+   another error from a page script while the page loads (its top level). Not counted: errors once the page runs.
+   One that could not be fetched while the page loads: the page loads again first (retry below). */
 (() => {
   const told = new Set();
   let started = false;  // (the page loaded, plus a moment: its scripts' top levels have run)
@@ -45,6 +46,17 @@
     };
     document.body ? show() : addEventListener("DOMContentLoaded", show);
   };
+  // A script not fetched while the page loads: mostly the server restarting under it (the page loaded from the one going,
+  // or a connection of the old one reused), and the page half works (no Markdown: no conversation). Loaded again, a
+  // moment later, twice at most in a minute; then the notice.
+  const retry = () => {
+    let n = [];
+    try { n = JSON.parse(sessionStorage.getItem("orbit.scriptRetry") || "[]").filter(t => Date.now() - t < 60000); } catch {}
+    if (n.length >= 2) return false;
+    try { sessionStorage.setItem("orbit.scriptRetry", JSON.stringify([...n, Date.now()])); } catch { return false; }
+    if (!retry.on) { retry.on = true; setTimeout(() => location.reload(), 800); }
+    return true;
+  };
   // WebKit names no file for some top-level errors (a duplicate variable): the script's load event comes right after
   // the error and names it; failing that, the latest page script that never loaded. (An element's load event never
   // reaches the window: listened for on the document.)
@@ -65,6 +77,7 @@
     if (t && t !== window && t.nodeType === 1) {  // (an element's error, seen in the capture phase: a script's fetch failed;
       if (t.tagName !== "SCRIPT") return;          //  a picture, a stylesheet, a video that failed is no script)
       const src = pageScript(t.src);
+      if (src && document.readyState !== "complete" && retry()) return;
       if (src) say(src, "it could not be fetched");
       return;
     }

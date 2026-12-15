@@ -4780,6 +4780,32 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_script_not_fetched_while_the_page_loads_loads_it_again(self):
+        """A script the page could not fetch as it loaded (the server restarting under it: markdown-it, and no
+        conversation could show) loads the page again by itself, and it comes up whole, no notice; twice at most."""
+        self.new_session("retry")
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 1280, "height": 860})
+            page = ctx.new_page()
+            try:
+                n = {"md": 0}
+                def md(r):
+                    n["md"] += 1
+                    return r.abort() if n["md"] == 1 else r.continue_()
+                page.route("**/vendor/markdown-it.min.js", md)
+                self.open(page)
+                page.wait_for_function("() => typeof window.markdownit === 'function' && typeof renderMd === 'function'", timeout=10000)
+                self.assertGreaterEqual(n["md"], 2, name)
+                self.assertIn("<strong>", page.evaluate("renderMd('**ok**')"))
+                self.assertEqual(page.evaluate("document.querySelectorAll('#scripterr .scripterr-line').length"), 0, name)
+                page.unroute("**/vendor/markdown-it.min.js")
+                page.route("**/vendor/markdown-it.min.js", lambda r: r.abort())  # never fetched: two loads more, then the notice
+                page.evaluate("location.reload()")
+                page.wait_for_function("() => (document.querySelector('#scripterr') || {}).textContent?.includes('markdown-it.min.js did not load')", timeout=15000)
+                self.assertEqual(page.evaluate("JSON.parse(sessionStorage.getItem('orbit.scriptRetry')).length"), 2, name)
+            finally:
+                ctx.close()
+
     def test_file_links_in_a_note_open(self):
         """(#31) A note's links to files: beside it (relative), ~/… and file:// open; text in Orbit, anything else in its
         default app; a link's context menu."""
