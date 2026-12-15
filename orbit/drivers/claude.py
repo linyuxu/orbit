@@ -262,6 +262,9 @@ class ClaudeDriver(ProcessDriver):
         self.bg_calls: dict[str, str] = {}  # Bash calls running in the background: tool call id → its task id
         self.stops: dict[str, str] = {}  # TaskStop calls not answered yet: tool call id → the task it stops
         self.labels: dict[str, list[str]] = {}  # recent tool calls: [name, what] (a turn their end wakes is titled by it)
+        self.first_call: dict[str, str] = {}  # background subagents: task id → the Agent call that started it
+        self.resumed: dict[str, str] = {}  # a subagent resumed by a message: its Agent call → the call now showing it
+        self.resume_calls: set[str] = set()  # the calls (SendMessage) that resumed a subagent
 
     # ------------------------------------------------------------------ process
     def program(self) -> list[str]:
@@ -437,6 +440,8 @@ class ClaudeDriver(ProcessDriver):
             return
         if t == "control_request" and (msg.get("request") or {}).get("subtype") == "can_use_tool":
             return self._can_use_tool(msg)
+        if t == "system" and st == "task_started" and msg.get("task_type") == "local_agent":
+            return self._task_started(msg)
         if t == "system" and st == "task_notification":  # a background subagent finished: its status and report
             tid = str(msg.get("tool_use_id") or "")  # (Claude Code may begin a turn of its own on it: titled by it)
             self.woke = _woke(self.labels.get(tid), str(msg.get("status") or ""),
@@ -471,7 +476,7 @@ class ClaudeDriver(ProcessDriver):
             return
         if t == "assistant":
             m = msg.get("message") or {}
-            parent = msg.get("parent_tool_use_id")
+            parent = self._parent(msg.get("parent_tool_use_id"))
             if parent:  # a subagent's turn: what it says and runs goes under its Agent step
                 for b in m.get("content") or []:
                     if b.get("type") == "text" and b.get("text", "").strip():
@@ -501,7 +506,7 @@ class ClaudeDriver(ProcessDriver):
                 self.emit(DriverEvent("usage", {"context": ctx, "model": m.get("model", "")}))
         elif t == "user":
             content = (msg.get("message") or {}).get("content")
-            parent = msg.get("parent_tool_use_id")
+            parent = self._parent(msg.get("parent_tool_use_id"))
             if isinstance(content, list):
                 for b in content:
                     if isinstance(b, dict) and b.get("type") == "tool_result":
@@ -511,7 +516,7 @@ class ClaudeDriver(ProcessDriver):
                             continue
                         ev = {"id": tid, "error": bool(b.get("is_error"))}
                         task = _bg_task(msg.get("tool_use_result")) if tid not in self.agent_calls else ""
-                        if tid in self.agent_calls and _launched(b, msg.get("tool_use_result")):
+                        if tid in self.agent_calls and (_launched(b, msg.get("tool_use_result")) or tid in self.resume_calls):
                             ev["background"] = True  # it runs on; its report comes in a task notification
                         elif tid in self.agent_calls:  # a subagent's report
                             ev["result"] = _result_text(b.get("content"))[:20000]
@@ -546,6 +551,43 @@ class ClaudeDriver(ProcessDriver):
                         paused=st == "error_max_turns")  # out of turns: Continue gives it more
 
     # ------------------------------------------------------------------ history
+    def _task_started(self, msg: dict) -> None:
+        """A subagent set to work. Started by an Agent call: noted (its task id). Started by another call, a message
+        (SendMessage) to a subagent that had finished: it works again in the background, its report comes later in a
+        task notification naming that call, so that call's step becomes the subagent's (shown at work, counted as
+        running). What it says and runs still names its first Agent call (parent_tool_use_id): passed to the new one."""
+        tid, task = str(msg.get("tool_use_id") or ""), str(msg.get("task_id") or "")
+        if not tid or not task:
+            return
+        if tid in self.agent_calls:
+            self.first_call.setdefault(task, tid)
+            return
+        first = self.first_call.get(task) or self._first_call_on_disk(task)
+        if first:
+            self.first_call[task] = first
+            self.resumed[first] = tid
+        self.agent_calls.add(tid)
+        self.resume_calls.add(tid)
+        self.labels[tid] = ["Agent", str(msg.get("description") or "")]
+        self.emit(DriverEvent("agent_resumed", {"id": tid, "agent": str(msg.get("subagent_type") or "general-purpose"),
+                                                "summary": str(msg.get("description") or "")[:200]}))
+
+    def _first_call_on_disk(self, task: str) -> str:
+        """The Agent call that started a subagent, from its .meta.json beside the transcript (one started before this
+        process: Orbit restarted since)."""
+        path = self.transcript()
+        if not path:
+            return ""
+        try:
+            m = json.loads((Path(path).with_suffix("") / "subagents" / f"agent-{task}.meta.json").read_text())
+        except (OSError, ValueError):
+            return ""
+        return str(m.get("toolUseId") or "")
+
+    def _parent(self, parent: str | None) -> str | None:
+        """A subagent's message's parent call: the call that resumed it, if a message did."""
+        return self.resumed.get(parent, parent) if parent else parent
+
     def transcript(self, sid: str | None = None) -> str | None:
         root = os.environ.get("ORBIT_CLAUDE_PROJECTS", str(Path.home() / ".claude" / "projects"))
         hits = glob.glob(os.path.join(glob.escape(root), "*", f"{sid or self.session_id}.jsonl"))

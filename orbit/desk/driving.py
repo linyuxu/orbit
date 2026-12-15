@@ -107,6 +107,16 @@ class Driving:
                     c["activity"] = d["detail"]
                     self._card_changed(c)
                 return
+            if ev.kind == "agent_resumed":  # a finished subagent set to work again by a message: that call's step shows it
+                for card in reversed(s.cards):
+                    st = next((x for x in card["steps"] if x["id"] == d["id"]), None)
+                    if st is not None:
+                        st.update(agent=d.get("agent") or "general-purpose", summary=d.get("summary") or st.get("summary", ""),
+                                  sub=[], result="", resumed=True, background=True, done=False)
+                        self._card_changed(card)
+                        self._session_changed(s)
+                        break
+                return
             if ev.kind == "agent_done":  # a background subagent finished (maybe after its request did): its report
                 card, agent = self._agent_step(s, d["id"])
                 if agent is not None:

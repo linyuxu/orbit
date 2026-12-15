@@ -219,6 +219,41 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertIn("returns early on empty input", h["result"])
         self.assertNotIn("Async agent launched", h["result"])
 
+    def test_a_subagent_resumed_by_a_message_shows_at_work(self):
+        """A finished background subagent sent a message (SendMessage) works again: that call's step is the subagent,
+        running (counted in the session's agents), its work (named by its first Agent call) under it, then its
+        report. Also after a restart, its first call found in its .meta.json."""
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work})[1]["id"]
+        info = lambda: next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == sid)
+        cards = lambda: self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "bgagent please"})
+        self.wait_card(sid, 1, "completed")
+        self._wait(lambda: next(st for st in cards()[0]["steps"] if st.get("agent"))["done"])
+        for n, restart in ((2, False), (3, True)):
+            if restart:
+                self.req("POST", f"/api/sessions/{sid}/restart", {})
+            self.req("POST", f"/api/sessions/{sid}/send", {"text": "resumeagent please"})
+            self.wait_card(sid, n, "completed")
+            step = lambda: next(st for st in cards()[n - 1]["steps"] if st["name"] == "SendMessage")
+            self._wait(lambda: any(x.get("name") == "Edit" for x in step().get("sub", [])))
+            st = step()
+            self.assertEqual((st["agent"], st["summary"], st["done"], st["background"], st.get("resumed")),
+                             ("Explore", "Find the parser", False, True, True), restart)
+            self.assertEqual(info()["agents"], 1)
+            first = next(x for x in cards()[0]["steps"] if x.get("agent"))
+            self.assertNotIn("Adding tabs.", [x.get("text") for x in first.get("sub", [])])  # (not on the old step)
+            self._wait(lambda: step()["done"])
+            self.assertEqual((step()["result"], step()["error"], info()["agents"]), (
+                "The parser now also handles tabs.", False, 0))
+
+    def _wait(self, ok, secs=10):
+        end = time.time() + secs
+        while time.time() < end:
+            if ok():
+                return
+            time.sleep(0.1)
+        self.fail("timed out")
+
     def test_a_background_subagent_ends_with_its_process(self):
         """A background subagent still at work when its agent's process goes (a restart): it is marked ended (lost),
         never left running forever."""

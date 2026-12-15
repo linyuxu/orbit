@@ -14,6 +14,9 @@ without spending API calls. Behaviour per request text:
   "subagent ..." an Agent call whose subagent says something, greps, and reports back (also in subagents/)
   "bgagent ..." the same in the background: launched at once, the answer, then the subagent works and a task
                 notification brings its report
+  "resumeagent ..." a SendMessage to the background subagent "x1" (bgagent's) after it finished: resumed (task_started
+                names the SendMessage call), the answer, then it works again (its messages name its first Agent call)
+                and a task notification naming the SendMessage call brings its report
   "bgslow ..." a background subagent that greps, then works on for $FAKE_BG_SLOW s (60) before it reports
   "bgcmd ..." a Bash call run in the background: answered at once with its task and output file, the answer, then
               the command writes two lines ($FAKE_BG_CMD s apart, 0.5) and a task notification says it completed
@@ -148,6 +151,33 @@ def subagent_work(tid, sub_dir, background=False, slow=False, agent="x1", what="
             log({"type": "attachment", "attachment": {"type": "queued_command", "prompt": note}})
         return
     tool_result(tid, [{"type": "text", "text": SUB_REPORT}])
+
+
+RESUMED_REPORT = "The parser now also handles tabs."
+
+
+def resume_agent(tid, agent="x1", what="Find the parser"):
+    """SendMessage to a finished background subagent, as Claude Code 2.1 does it: task_started names this call; the
+    subagent's messages still name the Agent call that first started it (from its .meta.json)."""
+    sub_dir = os.path.join(root, "fake", sid, "subagents")
+    with open(os.path.join(sub_dir, f"agent-{agent}.meta.json")) as f:
+        first = json.load(f)["toolUseId"]
+    assistant([{"type": "tool_use", "id": tid, "name": "SendMessage", "input": {"to": agent, "message": "Handle tabs too."}}])
+    out({"type": "system", "subtype": "task_started", "task_id": agent, "tool_use_id": tid, "description": what,
+         "subagent_type": "Explore", "is_backgrounded": True, "task_type": "local_agent", "prompt": "Handle tabs too.",
+         "session_id": sid})
+    tool_result(tid, json.dumps({"success": True, "message": f"Resuming agent {agent}", "resumedAgentId": agent}))
+
+    def work():
+        def sub(msg):
+            out({**msg, "parent_tool_use_id": first, "session_id": sid})
+        sub({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Adding tabs."}]}})
+        sub({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": tid + "e", "name": "Edit", "input": {"file_path": "/src/a.py"}}]}})
+        sub({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid + "e", "content": "ok"}]}})
+        time.sleep(float(os.environ.get("FAKE_RESUME_SLOW", "1.5")))
+        out({"type": "system", "subtype": "task_notification", "task_id": agent, "tool_use_id": tid, "status": "completed",
+             "summary": RESUMED_REPORT, "summary_is_report": True, "session_id": sid})
+    return work
 
 
 def bg_command(tid, task="bc1", what="Run the suite"):
@@ -297,6 +327,8 @@ def _handle(text, n):
         subagent(tid + "s")
     if text.startswith("bgagent"):
         later = subagent(tid + "s", background=True)
+    if text.startswith("resumeagent"):
+        later = resume_agent(tid + "m")
     if text.startswith("wake"):
         later = subagent(tid + "s", background=True, wakes=True)
     if text.startswith("bgcmd"):

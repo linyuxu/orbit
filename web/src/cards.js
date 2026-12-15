@@ -60,7 +60,7 @@ function agentHtml(c, st) {
   const sub = st.sub || [], tools = sub.filter(x => x.kind === "tool");
   const did = stepsDid(tools);
   const now = (tools.find(x => !x.done) || {}).name;
-  const state = st.lost ? "ended with its agent" : st.status === "killed" ? "stopped" : st.error ? "failed" : st.done ? "done" : st.background ? (now ? `in the background · ${now}` : "running in the background") : now || "working";
+  const state = st.lost ? "ended with its agent" : st.status === "killed" ? "stopped" : st.error ? "failed" : st.done ? "done" : st.background ? (now ? `in the background · ${now}` : st.resumed ? "resumed, in the background" : "running in the background") : now || "working";
   const rows = sub.map(x => x.kind === "note" ? `<li class="said">${esc((x.text || x.summary).replace(/\s+/g, " ").slice(0, 400))}</li>`
     : `<li>${stepMark(x)}<span class="nm">${esc(x.name)}</span><span class="sm" title="${esc(x.summary)}">${esc(x.summary)}</span></li>`).join("");
   return `<div class="steps agent${open ? " open" : ""}${st.done ? "" : " live"}">

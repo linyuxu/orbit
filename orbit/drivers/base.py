@@ -17,6 +17,7 @@ Events (`DriverEvent.kind`, data):
 | tool_end | id, error, result?, background? | it finished (background: it runs on; agent_done later) |
 | sub_text · sub_tool_start · sub_tool_end | parent + as above | a subagent at work |
 | agent_done | id, status, result | a background subagent finished |
+| agent_resumed | id, agent, summary | a call (a message to a subagent that had finished) set it to work again: that call's step is the subagent now, in the background |
 | activity | detail | a short progress line |
 | usage | context, model? | context the last model call read |
 | compaction | | the conversation was compacted |
