@@ -803,6 +803,8 @@ function pinInPdf(pop, view, at) {
 /* A click on a highlight: its card (the questions about that text and their answers, the field for the next one). */
 function pdfAsideShow(view, k, at) {
   const a = view.notes && view.notes.asides[k]; if (!a) return;
+  const open = ASIDE_CARDS.find(x => asideSameText(x.ctx, { view, page: a.page, quote: a.quote }));
+  if (open) { asideCardClose(open); return; }  // (open: a click collapses it, Req #71)
   asideCard({ view, page: a.page, quote: a.quote, prefix: "", suffix: "", at }, false);
 }
 /* Cards stay until closed (Req #68): a press in the document, a scroll, another card leave them. Esc closes the one
@@ -920,6 +922,8 @@ function pageNotesChanged(path) {
 /* A click on a highlight in a page: its card, over the page, moving with it. */
 function pageAsideShow(fr, k, at) {
   const info = PAGES.get(fr), a = info && info.notes && info.notes.asides[k]; if (!a) return;
+  const open = ASIDE_CARDS.find(x => asideSameText(x.ctx, { fr, quote: a.quote }));
+  if (open) { asideCardClose(open); return; }  // (open: a click collapses it, Req #71)
   asideCard({ fr, quote: a.quote, prefix: "", suffix: "", at, k }, false);
 }
 const pageQuoteHide = () => { if (quoteNow && quoteNow.page) hideQuoteBtn(); };  // (the page's ❝ Quote goes with its Ask)
@@ -963,6 +967,7 @@ function pageMessage(fr, m) {
     askBtn.style.left = (parseFloat(quoteBtn.style.left) + quoteBtn.offsetWidth + 4) + "px";
     askBtn.style.top = top;
     askBtn.classList.add("show");
+    placeNoteBtn(true);
   } else if (m.orbit === "page-mark") { const at = r(m.rect); if (at && Number.isInteger(m.k)) pageAsideShow(fr, m.k, at); }
   else if (m.orbit === "page-pos") { const at = r(m.rect); if (at) for (const p of pops()) if (p._pk === m.k) placeOverPage(p, at); }
   else if (m.orbit === "page-esc") {  // Esc in the page: its card in front closes (a press there leaves them: Req #68)
@@ -972,7 +977,7 @@ function pageMessage(fr, m) {
   }
 }
 if (ASIDE_DESK) document.addEventListener("mousedown", e => {  // (a press on this page, not the Ask button: a page's selection is let go)
-  if (askBtn.dataset.page && !askBtn.contains(e.target) && !quoteBtn.contains(e.target)) { delete askBtn.dataset.page; PAGE_SEL = null; hideAskBtn(); pageQuoteHide(); }
+  if (askBtn.dataset.page && !askBtn.contains(e.target) && !noteBtn.contains(e.target) && !quoteBtn.contains(e.target)) { delete askBtn.dataset.page; PAGE_SEL = null; hideAskBtn(); pageQuoteHide(); }
 }, true);
 if (ASIDE_DESK && !(typeof EMBED !== "undefined" && EMBED)) addEventListener("message", e => {
   const m = e.data; if (!m || typeof m.orbit !== "string" || !m.orbit.startsWith("page-")) return;
@@ -1032,7 +1037,8 @@ function asideCard(ctx, focus) {
   pop.className = "afpop abox anote " + (ctx.view ? "apdf" : "apage");
   pop.innerHTML = `<div class="ahead"><span class="amodes"><button class="amode" data-amode="ask" title="Ask the session about this text">Question</button>` +
     `<button class="amode" data-amode="note" title="A note for yourself: kept in the notes, not sent">Note</button></span><span class="aabout"></span><span class="ast"></span>` +
-    `<button class="btn sm" data-apnotes hidden>Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
+    `<button class="btn sm" data-apnotes hidden>Notes</button><button class="btn sm" data-afdel hidden title="Delete what is kept about this text, and its highlight">Delete</button>` +
+    `<button class="btn sm" data-afclose title="Collapse (Esc): the card goes; the highlight and what is in it stay">Collapse</button></div>` +
     `<div class="athread"></div>` +
     `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
   const nc = { ctx, pop, ed: null, mode: "ask" };
@@ -1053,6 +1059,7 @@ function asideCard(ctx, focus) {
     else if (na) asideNoteAsk(nc, +na.dataset.anask);
     else if (nd) asideNoteDelete(nc, +nd.dataset.andel);
     else if (e.target.closest("[data-afclose]")) asideCardClose(nc);
+    else if (e.target.closest("[data-afdel]")) asideCardDelete(nc);
     else if (e.target.closest("[data-apnotes]") && notes) openFile(notes.path, { pinned: true });
     else if (st) { const c = FILE_ASIDES.get(st.dataset.anstop); if (c) asideStop(c.sid, c.id); }
   });
@@ -1075,6 +1082,7 @@ function asideCardRender(nc) {
   ab.textContent = items.length ? shortQ(asideCardAsk(items[0].title), 80) : `About “${shortQ(nc.ctx.quote, 60)}”`; ab.title = nc.ctx.quote;
   nc.pop.querySelector(".ast").textContent = busy ? "answering…" : [qs > 1 ? `${qs} questions` : qs ? "answered" : "", ns > 1 ? `${ns} notes` : ns ? "a note" : ""].filter(Boolean).join(" · ");
   const nb = nc.pop.querySelector("[data-apnotes]"); nb.hidden = !(notes && notes.path); if (notes) nb.title = notes.path;
+  nc.pop.querySelector("[data-afdel]").hidden = !items.length;
   const th = nc.pop.querySelector(".athread"), end = th.scrollHeight - th.scrollTop - th.clientHeight < 8;
   th.innerHTML = asideCardThread(items); th.hidden = !items.length;
   if (end || busy) th.scrollTop = th.scrollHeight;  // (the newest in view, as it comes)
@@ -1087,7 +1095,7 @@ async function asideCardClose(nc) {
   if (!nc || nc.closing) return;
   if (nc.ed && nc.ed.getDoc().trim()) {
     nc.closing = true;
-    const ok = await confirmDialog({ title: "Close this card?", body: "What is typed in it is not kept.", ok: "Close", danger: true });
+    const ok = await confirmDialog({ title: "Collapse this card?", body: "What is typed in it is not kept.", ok: "Collapse", danger: true });
     nc.closing = false;
     if (!ok) { nc.ed.focus(); return; }
   }
@@ -1142,6 +1150,24 @@ function asideCardSend(nc) {
     asideCardRender(nc);
   };
   if (sid) go(sid); else if (ctx.view) pdfAskSession(ctx.view, go); else pageAskSession(ctx.fr, go);
+}
+/* Delete (Req #71): what is kept about this text goes from the document's notes (its questions, their answers, its
+   notes), its highlight with it, and an answered question from the conversation too; asked first, saying what goes. */
+async function asideCardDelete(nc) {
+  const ctx = nc.ctx, n = asideCardNotes(ctx), items = asideCardItems(ctx); if (!n || !items.length) return;
+  const qs = items.filter(a => a.kind !== "note"), ns = items.length - qs.length;
+  const answered = qs.some(a => /orbit:\/\/session\//.test(a.title) || a.block.split("\n").length > 3);
+  const what = [qs.length ? (qs.length > 1 ? `these ${qs.length} questions` : "this question") + (answered ? (qs.length > 1 ? " and their answers" : " and its answer") : "") : "",
+                ns ? (ns > 1 ? `these ${ns} notes` : "this note") : ""].filter(Boolean).join(" and ");
+  if (!await confirmDialog({ title: `Delete ${what} and the highlight?`, body: `From ${basename(n.path)}${answered ? ", and the answers from the conversation" : ""}.`, ok: "Delete", danger: true })) return;
+  try { for (const a of items) await asideNotesRemove(n.path, a.block); } catch (e) { toast("Delete: " + e.message); return; }
+  for (const a of qs) {  // (an answered question: its request out of the conversation, as a Markdown file's Remove does)
+    const m = /orbit:\/\/session\/([\w~-]+)#(\d+)\)/.exec(a.title);
+    if (m) api("POST", `/api/sessions/${encodeURIComponent(m[1])}/aside`, { cid: Number(m[2]), delete: true })
+      .catch(err => { if (!/no aside|not found|no session/i.test(err.message)) toast("Delete: " + err.message); });
+  }
+  asideCardDrop(nc);
+  await asideNotesReload(ctx);
 }
 /* The card's field sends a question (Question) or keeps a note (Note), as its head says. */
 function asideCardSubmit(nc) { if (nc.mode === "note") asideNoteSend(nc); else asideCardSend(nc); }
@@ -1286,7 +1312,18 @@ const askBtn = document.createElement("button");
 askBtn.id = "askbtn"; askBtn.title = "Ask about the selection, here: the answer shows under it (⌘E → Ask here)";
 askBtn.innerHTML = `${I("chat", 13)}<span>Ask</span>`;
 if (ASIDE_DESK) document.body.appendChild(askBtn);
-function hideAskBtn() { askBtn.classList.remove("show"); }
+/* Note beside Ask (Req #71), where a note can be kept: a PDF, a page, a Markdown file (an answer has no notes file). */
+const noteBtn = document.createElement("button");
+noteBtn.id = "notebtn"; noteBtn.className = "askpill"; noteBtn.title = "A note about the selection, for yourself: kept with the document, not sent";
+noteBtn.innerHTML = `${I("pencil", 13)}<span>Note</span>`;
+if (ASIDE_DESK) document.body.appendChild(noteBtn);
+function placeNoteBtn(can) {
+  if (!can || !askBtn.classList.contains("show")) { noteBtn.classList.remove("show"); return; }
+  noteBtn.style.left = (parseFloat(askBtn.style.left) + askBtn.offsetWidth + 4) + "px";
+  noteBtn.style.top = askBtn.style.top;
+  noteBtn.classList.add("show");
+}
+function hideAskBtn() { askBtn.classList.remove("show"); noteBtn.classList.remove("show"); }
 function placeAskBtn() {
   if (askBtn.dataset.page && PAGE_SEL) return;  // (a page's selection: placed by its message)
   delete askBtn.dataset.page;
@@ -1295,11 +1332,13 @@ function placeAskBtn() {
   askBtn.style.left = (parseFloat(qb.style.left) + qb.offsetWidth + 4) + "px";
   askBtn.style.top = qb.style.top;
   askBtn.classList.add("show");
+  placeNoteBtn(!!(fileAskSource() || pdfAskSource()));
 }
 if (ASIDE_DESK) {
   document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
   document.addEventListener("scroll", hideAskBtn, true);
   askBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) askPage(); else if (pdfAskSource()) askPdf(); else if (S.file) askFile(); else askHere(); });
+  noteBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) noteInPage(); else if (pdfAskSource()) noteInPdf(); else if (S.file) noteInFile(); });
 }
 
 /* ---------- the clicks and keys of marks, markers, folded lines and cards */

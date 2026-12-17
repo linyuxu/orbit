@@ -304,10 +304,11 @@ body.touch .pillbtn { height:36px; padding:0 16px; font-size:14px; }
 #voiceorb.muted .vorbst { color:var(--err); }
 
 /* ===================================================================== Ask in place (asides.js) */
-#askbtn { position:fixed; z-index:40; height:26px; padding:0 9px 0 7px; display:none; align-items:center; gap:5px; border:0;
+#askbtn, #notebtn { position:fixed; z-index:40; height:26px; padding:0 9px 0 7px; display:none; align-items:center; gap:5px; border:0;
   border-radius:var(--r-s); background:var(--ink); color:var(--bg); font-size:calc(12px * var(--ui-k)); box-shadow:var(--shadow); cursor:default; }
-#askbtn.show { display:inline-flex; }
-#askbtn:hover { opacity:.9; }
+#askbtn.show, #notebtn.show { display:inline-flex; }
+#askbtn:hover, #notebtn:hover { opacity:.9; }
+#notebtn { background:var(--link); }
 /* The text asked about: a quiet underline-ish tint; a 💬 after it (how many, past one) opens and folds its card. */
 mark.ahl { background:var(--run-soft); color:inherit; border-radius:2px; box-shadow:0 1.5px 0 var(--run); cursor:pointer; }
 mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }

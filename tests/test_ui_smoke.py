@@ -2638,7 +2638,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             fr.click("h1"); page.wait_for_timeout(200)
             self.assertEqual(page.locator(".afpop.apage").count(), 1, name)
             fr.click("mark.orbit-ahl"); page.wait_for_timeout(200)
-            self.assertEqual(page.locator(".afpop.apage").count(), 1, name)  # (its card: to the front, not a second one)
+            self.assertEqual(page.locator(".afpop.apage").count(), 0, name)  # (a click on its highlight: collapsed, Req #71)
+            fr.click("mark.orbit-ahl"); page.wait_for_selector(".afpop.apage", timeout=3000)  # (and again: open)
             fr.press("body", "Escape"); page.wait_for_timeout(200)
             self.assertEqual(page.locator(".afpop.apage").count(), 0, name)
             # off: no Ask for a selection in the page
@@ -2777,7 +2778,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.locator(".afpop.apdf").count(), 1, name)
             page.evaluate(f"{c1}.pop.querySelector('[data-afclose]').click(); 0")
             page.wait_for_selector(".dialog", timeout=3000)
-            page.click(".dialog button:text-is('Close')"); page.wait_for_timeout(150)
+            page.click(".dialog button:text-is('Collapse')"); page.wait_for_timeout(150)
             self.assertEqual(page.locator(".afpop").count(), 0, name)
             # the next card: the size kept
             ask("Value", "other factor")
@@ -2960,6 +2961,54 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(labels()[:3], ["Zoom in", "Zoom out", "Actual size"], name)
             page.keyboard.press("Escape")
             page.evaluate("closeAllSides(); 0")
+
+    def test_a_cards_highlight_toggles_it_and_delete_takes_it_out(self):
+        """(Req #71) A PDF selection gets Note beside Ask (an answer's does not: no notes file); a click on a highlight
+        opens its card and a click again collapses it; the head says Collapse and Delete; Delete (asked first, saying
+        the answer goes too) takes the question and its answer out of the notes, the highlight with it."""
+        self.experimental(True)
+        sid = self.new_session("toggle-delete")["id"]
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"del-{name}.pdf")
+            text_pdf(pdf, ["Momentum works across asset classes"])
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('Momentum'))", timeout=20000)
+            page.wait_for_timeout(300)
+            page.evaluate("""() => { const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes('Momentum'));
+              const n = s.firstChild, i = n.data.indexOf('across'), r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12);
+              getSelection().removeAllRanges(); getSelection().addRange(r); document.dispatchEvent(new Event('selectionchange')); }""")
+            page.wait_for_selector("#notebtn.show", timeout=3000)  # (Note beside Ask)
+            self.assertGreater(page.evaluate("parseFloat($('#notebtn').style.left)"), page.evaluate("parseFloat($('#askbtn').style.left)"), name)
+            page.dispatch_event("#askbtn", "mousedown")
+            page.wait_for_selector(".afpop.apdf .aed .cm-content", timeout=3000)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.afpop.apdf .ahead .btn')].filter(b => !b.hidden).map(b => b.textContent)"), ["Collapse"], name)
+            page.keyboard.type("does it hold?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apdf'); return c && /answer: About this part of/.test(c.innerText); }", timeout=10000)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.afpop.apdf .ahead .btn')].filter(b => !b.hidden).map(b => b.textContent)"), ["Notes", "Delete", "Collapse"], name)
+            page.click(".afpop.apdf [data-afclose]"); page.wait_for_timeout(150)
+            self.assertEqual(page.locator(".afpop").count(), 0, name)
+            mark = "#fbody .page[data-page-number='1'] .textLayer mark.ahl"
+            page.wait_for_selector(mark, timeout=5000)
+            page.evaluate("getSelection().removeAllRanges(); 0")
+            page.locator(mark).locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
+            page.locator(mark).locator("visible=true").first.click(); page.wait_for_timeout(200)
+            self.assertEqual(page.locator(".afpop").count(), 0, name)  # (a click again: collapsed)
+            page.locator(mark).locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
+            notes = page.evaluate("pdfShown().notes")["path"]
+            page.click(".afpop.apdf [data-afdel]")
+            page.wait_for_selector(".dialog", timeout=3000)
+            self.assertIn("this question and its answer and the highlight", page.inner_text(".dialog").lower(), name)
+            page.click(".dialog button:text-is('Delete')")
+            page.wait_for_function("() => !document.querySelector('.afpop')", timeout=5000)
+            for _ in range(50):
+                if "[!question]" not in Path(notes).read_text():
+                    break
+                page.wait_for_timeout(100)
+            self.assertNotIn("[!question]", Path(notes).read_text(), name)
+            page.wait_for_function(f"() => !document.querySelector({json.dumps(mark)})", timeout=5000)  # (its highlight gone)
+            page.evaluate("closeFile(S.file); 0")
 
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"
