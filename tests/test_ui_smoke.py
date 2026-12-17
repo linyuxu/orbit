@@ -2783,6 +2783,81 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertAlmostEqual(page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().width"), w1, delta=6, msg=name)
             page.evaluate("ASIDE_CARDS.slice().forEach(asideCardDrop); closeFile(S.file); 0")
 
+    def test_notes_in_a_pdf_and_a_markdown_file(self):
+        """(Req #68) A Note: a card's other kind, for yourself; nothing goes to an agent. In a PDF it is kept in the
+        PDF's notes as a "> [!note]" callout with the text's page, its highlight in a tint of its own; Delete (asked
+        first) takes it out; Ask about this turns it into a question (sent, answered under it). In a Markdown file it
+        is a callout under the paragraph, with Ask about this on it."""
+        self.experimental(True)
+        sid = self.new_session("notes-kind")["id"]
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"note-{name}.pdf")
+            text_pdf(pdf, ["Momentum works across asset classes"])
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('Momentum'))", timeout=20000)
+            page.wait_for_timeout(300)
+            page.evaluate("""() => { const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes('Momentum'));
+              const n = s.firstChild, i = n.data.indexOf('across'); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12);
+              getSelection().removeAllRanges(); getSelection().addRange(r); }""")
+            n0 = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+            page.evaluate("notePdf(); 0")
+            page.wait_for_selector(".afpop.apdf.amode-note .aed .cm-content", timeout=3000)
+            page.keyboard.type("check the 2008 drawdown"); page.keyboard.press("Meta+Enter")
+            page.wait_for_selector(".afpop.apdf .aitem.anoteitem", timeout=5000)
+            self.assertIn("check the 2008 drawdown", page.inner_text(".afpop.apdf .anoteitem"), name)
+            notes = page.evaluate("pdfShown().notes")
+            text = Path(notes["path"]).read_text()
+            self.assertIn("> [!note] check the 2008 drawdown\n> *p.1* › “across asset”", text, name)
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), n0, name)  # (nothing sent)
+            page.wait_for_selector("#fbody .textLayer mark.ahl.note", timeout=5000)  # (its own tint)
+            # Delete (asked first)
+            page.click(".afpop.apdf [data-andel]")
+            page.wait_for_selector(".dialog", timeout=3000); page.click(".dialog button:text-is('Delete')")
+            page.wait_for_function("() => !document.querySelector('.afpop.apdf .anoteitem')", timeout=5000)
+            self.assertNotIn("[!note]", Path(notes["path"]).read_text(), name)
+            # another, then Ask about this: a question now, answered
+            page.evaluate("ASIDE_CARDS[0].ed.focus(); 0")
+            page.keyboard.type("is it robust?"); page.keyboard.press("Meta+Enter")
+            page.wait_for_selector(".afpop.apdf [data-anask]", timeout=5000)
+            page.click(".afpop.apdf [data-anask]")
+            page.wait_for_function("() => { const c = document.querySelector('.afpop.apdf'); return c && /answer: About this part of/.test(c.innerText); }", timeout=10000)
+            t2 = Path(notes["path"]).read_text()
+            self.assertNotIn("[!note]", t2, name)
+            self.assertRegex(t2, r"> \[!question\]-? is it robust\? · \[#\d+\]\(orbit://session/")
+            self.assertFalse(page.evaluate("ASIDE_CARDS[0].pop.classList.contains('amode-note')"), name)
+            page.evaluate("ASIDE_CARDS.slice().forEach(asideCardDrop); closeFile(S.file); 0")
+            # a Markdown file: a callout under the paragraph, Ask about this on it
+            p = Path(self.work) / f"note-{name}.md"
+            p.write_text("# Plan\n\nWe rank stocks by rank IC each month.\n\nNext paragraph.\n")
+            page.evaluate(f"openFile({json.dumps(str(p))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
+            ed = f"EDITORS.get({json.dumps(str(p))}).ed"
+            page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 7 }} }}); }})()")
+            page.evaluate("noteFile(); 0")
+            page.wait_for_selector("#fbody .afield.amode-note .aed .cm-content", timeout=3000)
+            page.wait_for_function("() => !!(document.activeElement && document.activeElement.closest('.afield'))", timeout=3000)
+            page.keyboard.type("IC is noisy monthly"); page.keyboard.press("Meta+Enter")
+            page.wait_for_function(f"() => {ed}.getDoc().includes('[!note]')", timeout=5000)
+            for _ in range(50):
+                if "[!note]" in p.read_text():
+                    break
+                page.wait_for_timeout(100)
+            self.assertIn("each month.\n\n> [!note] IC is noisy monthly\n\nNext paragraph.", p.read_text(), name)
+            page.evaluate(f"{ed}.view.dispatch({{ selection: {{ anchor: 0 }} }}); 0")
+            page.wait_for_selector("#fbody .cm-lp-callout [data-cact='noteask']", timeout=5000)
+            page.dispatch_event("#fbody .cm-lp-callout [data-cact='noteask']", "mousedown")
+            page.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/')", timeout=10000)
+            for _ in range(50):
+                if "[!note]" not in p.read_text() and "answer: About" in p.read_text():
+                    break
+                page.wait_for_timeout(100)
+            t3 = p.read_text()
+            self.assertNotIn("[!note]", t3, name)
+            self.assertRegex(t3, r"each month\.\n\n> \[!question\]-? IC is noisy monthly · \[#\d+\]\(orbit://session/[\w-]+#\d+\)\n> answer: About this part of")
+            page.evaluate("closeFile(S.file); 0")
+
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"
         on the page, "retrievalaugmented" as selected (hyphens are not compared, as whitespace is not)."""

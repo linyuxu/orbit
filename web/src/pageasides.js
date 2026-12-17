@@ -7,7 +7,7 @@
                  clicked) · page-pos {k, rect} (the open box's text moved: a scroll) · page-press · page-esc ·
                  page-menu {sel} (⌘E with a selection) · page-zoom {z} (⌘= ⌘- ⌘0 here: kept per page); each
                  with the page's source, title and width (vw)
-     from Orbit  page-marks {asides: [{k, quote, title}]} (the highlights, drawn again each time) · page-open {k}
+     from Orbit  page-marks {asides: [{k, quote, title, kind}]} (the highlights, drawn again each time) · page-open {k}
                  (which text the open box is at: "sel", a highlight's k, or null) · page-unselect · page-zoom {z}
                  (the page's kept zoom) · page-zoom-step {d} (the Mac app's ⌘= ⌘- ⌘0: its menu has them)
    Text is found as Orbit finds a quote in an answer: whitespace not compared. */
@@ -43,7 +43,7 @@
     r.setStart(a[0], a[1]); r.setEnd(b[0], b[1] + 1);
     return r;
   }
-  function mark(r, k, title) {  // each text node's part of the range in a <mark> of its own
+  function mark(r, k, title, note) {  // each text node's part of the range in a <mark> of its own
     var nodes = [], w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentNode, NodeFilter.SHOW_TEXT);
     for (var n = w.nextNode(); n; n = w.nextNode()) if (r.intersectsNode(n)) nodes.push(n);
     nodes.forEach(function (t) {
@@ -53,7 +53,7 @@
       if (s > 0) part = part.splitText(s);
       if (e - s < part.data.length) part.splitText(e - s);
       var m = document.createElement("mark");
-      m.className = "orbit-ahl"; m.dataset.k = String(k); m.title = title || "";
+      m.className = "orbit-ahl" + (note ? " note" : ""); m.dataset.k = String(k); m.title = title || "";
       part.parentNode.insertBefore(m, part); m.appendChild(part);
     });
   }
@@ -62,12 +62,13 @@
     if (!styled) {
       var st = document.createElement("style");
       st.textContent = "mark.orbit-ahl{background:rgba(250,204,21,.38);color:inherit;border-radius:2px;cursor:pointer}" +
-        "mark.orbit-ahl:hover{background:rgba(250,204,21,.62)}";
+        "mark.orbit-ahl:hover{background:rgba(250,204,21,.62)}" +
+        "mark.orbit-ahl.note{background:rgba(96,165,250,.3)}mark.orbit-ahl.note:hover{background:rgba(96,165,250,.5)}";
       (document.head || document.documentElement).appendChild(st); styled = true;
     }
     var old = document.querySelectorAll("mark.orbit-ahl");
     for (var i = 0; i < old.length; i++) { var m = old[i], p = m.parentNode; while (m.firstChild) p.insertBefore(m.firstChild, m); p.removeChild(m); p.normalize(); }
-    asides.forEach(function (a) { var r = find(index(), a.quote); if (r) mark(r, a.k, a.title); });  // (indexed again: a mark splits nodes)
+    asides.forEach(function (a) { var r = find(index(), a.quote); if (r) mark(r, a.k, a.title, a.kind === "note"); });  // (indexed again: a mark splits nodes)
   }
   function sel() {
     var s = window.getSelection();

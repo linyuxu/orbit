@@ -394,6 +394,15 @@ li > .abox { margin-left:-4px; }
 .aleader.inpdf { position:absolute; z-index:4; }
 .aleader path { stroke:var(--run); stroke-width:1.6; stroke-dasharray:5 4; opacity:.85; }
 .aleader circle { fill:var(--run); stroke:var(--surface); stroke-width:2; }
+/* Notes (Req #68): the card's Question / Note switch; a note's card, its highlight and its items in a tint of their own */
+.afpop .amodes { display:inline-flex; gap:2px; flex:none; }
+.afpop .amode { all:unset; cursor:pointer; padding:1px 6px; border-radius:4px; font-size:.78em; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); }
+.afpop .amode.on { color:var(--ink); background:var(--hover); }
+.afpop.amode-note .amode.on, .abox.amode-note .akind { color:var(--link); }
+.abox.amode-note { border-left-color:var(--link); }
+.aitem.anoteitem .anotetext { padding:4px 8px; border-left:2px solid var(--link); background:var(--sel); border-radius:0 var(--r-s) var(--r-s) 0; }
+.aitem .aacts { display:flex; gap:6px; margin-top:6px; }
+.textLayer mark.ahl.note { background:rgba(96, 165, 250, .3); }
 
 /* The agent asks the user (cards.js asksHtml): what waits, its choices; what was answered, a line */
 .needs { margin:8px 0; padding:10px 12px; border:1px solid var(--run); border-radius:var(--r-s); background:var(--surface); }

@@ -109,6 +109,17 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertEqual(code, 200, r)
         self.assertTrue(Path(n["path"]).read_text().endswith("> *Answering…*\n"))
         self.assertEqual(self.req("POST", "/api/pdfnotes/append", {"path": str(Path(self.work, "x.md")), "text": "t"})[0], 400)
+        # a Note taken out (deleted, or turned into a question): its lines and the blank lines before them; nothing else
+        note = "> [!note] mine\n> *p.2* › “text”"
+        self.req("POST", "/api/pdfnotes/append", {"path": n["path"], "text": note})
+        before = Path(n["path"]).read_text()
+        code, r = self.req("POST", "/api/pdfnotes/remove", {"path": n["path"], "block": note})
+        self.assertEqual(code, 200, r)
+        after = Path(n["path"]).read_text()
+        self.assertNotIn("[!note]", after)
+        self.assertEqual(after, before.replace("\n\n" + note, ""))
+        self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": n["path"], "block": note})[0], 400)  # (not there)
+        self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": str(Path(self.work, "x.md")), "block": "t"})[0], 400)
 
     def test_a_pages_notes_are_kept_beside_the_pdfs(self):
         """A page's notes (kind "page"): <vault>/Page notes/<title>.md, found by the source, as a PDF's; an unknown kind

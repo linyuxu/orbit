@@ -158,12 +158,33 @@ def pdf_notes(source: str, title: str, create: bool, kind: str = "pdf") -> dict[
     return {"path": str(p), "text": text}
 
 
-def pdf_notes_append(path: str, text: str) -> dict[str, Any]:
-    """A placeholder callout added at the end of a PDF's or a page's notes (a file under one of NOTES_DIRS only)."""
+def _notes_file(path: str):
+    """A PDF's or a page's notes file (a Markdown file under one of NOTES_DIRS), else ValueError."""
     from orbit.workspace import notes
     p = files._abs(path)
     if p.suffix.lower() != ".md" or not any((notes.root() / d).resolve() in p.resolve().parents for d in NOTES_DIRS.values()):
         raise ValueError("not a PDF's or a page's notes")
+    return p
+
+
+def pdf_notes_remove(path: str, block: str) -> dict[str, Any]:
+    """A callout taken out of a PDF's or a page's notes (a Note deleted, or turned into a question): its exact lines and
+    the blank lines before it."""
+    p = _notes_file(path)
+    f = files.read(str(p))
+    old, block = f.get("text") or "", str(block).strip("\n")
+    i = old.find(block) if block else -1
+    if i < 0:
+        raise ValueError("that callout is not in the notes")
+    j = i
+    while j > 0 and old[j - 1] == "\n":
+        j -= 1
+    return files.save(str(p), old[:j] + old[i + len(block):], f["hash"])
+
+
+def pdf_notes_append(path: str, text: str) -> dict[str, Any]:
+    """A placeholder callout added at the end of a PDF's or a page's notes (a file under one of NOTES_DIRS only)."""
+    p = _notes_file(path)
     f = files.read(str(p))
     old = f.get("text") or ""
     new = old.rstrip("\n") + "\n\n" + str(text).strip("\n") + "\n"

@@ -1260,6 +1260,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p == "/api/pdfnotes/append":  # {path, text}: a placeholder callout at the end of a PDF's notes
                 from orbit.desk import asidefile
                 return self._json(asidefile.pdf_notes_append(str(b.get("path") or ""), str(b.get("text") or "")))
+            if p == "/api/pdfnotes/remove":  # {path, block}: a callout out of a PDF's or a page's notes (a Note deleted / asked)
+                from orbit.desk import asidefile
+                return self._json(asidefile.pdf_notes_remove(str(b.get("path") or ""), str(b.get("block") or "")))
             if p == "/api/android/built":  # android/install.sh built a new APK: the apps on Android update (the pages tell them)
                 if self.from_remote:
                     return self._json({"error": "only on the server's own machine"}, 403)

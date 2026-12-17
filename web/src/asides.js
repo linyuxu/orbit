@@ -424,28 +424,29 @@ const qLine = q => q.replace(/\s+/g, " ").trim().slice(0, 200).replace(/\]/g, "\
    with the text, the callouts put in above it); the questions asked from it stay open though answered (FILE_OPEN). */
 const FILE_OPEN = new Set();  // "aid" or "sid#cid": a file's questions asked (or followed up) from its field: shown open
 let FILE_FIELD = null;  // the field: {path, el, ed (its input), src, chain: {sid, aid, cid} | null (the question it follows)}
-function askFile(src) {
+function askFile(src, mode = "ask") {
   src = src || fileAskSource();
-  if (!src) { toast("Select some text in a Markdown file to ask about it"); return; }
+  if (!src) { toast(`Select some text in a Markdown file to ${mode === "note" ? "note" : "ask"} about it`); return; }
   const ed = EDITORS.get(src.path), doc = ed.ed.view.state.doc;
   let n = doc.lineAt(Math.min(src.to, doc.length)).number;  // under the paragraph the text ends in
   while (n < doc.lines && doc.line(n + 1).text.trim()) n++;
   ed.ed.view.dispatch({ selection: { anchor: src.to } });
-  fileField(src, doc.line(n).to, null);
+  fileField(src, doc.line(n).to, null, mode);
 }
+const noteFile = src => askFile(src, "note");
 /* The field, under the line ending at pos: a new question's card (its head: what it is about) or, under a callout, the
    field for a follow-up. */
-function fileField(src, pos, chain) {
+function fileField(src, pos, chain, mode = "ask") {
   fileFieldClose(false);
   const ed = EDITORS.get(src.path); if (!ed || !ed.ed || !ed.ed.setField) return;
-  const el = document.createElement("div");
-  el.className = "abox afield" + (chain ? " afollow" : "");
-  el.innerHTML = (chain ? "" : `<div class="ahead"><span class="akind">Question</span><span class="aabout" title="${esc(src.quote)}">About “${esc(shortQ(src.quote, 70))}”</span>` +
+  const el = document.createElement("div"), note = mode === "note";
+  el.className = "abox afield" + (chain ? " afollow" : "") + (note ? " amode-note" : "");
+  el.innerHTML = (chain ? "" : `<div class="ahead"><span class="akind">${note ? "Note" : "Question"}</span><span class="aabout" title="${esc(src.quote)}">About “${esc(shortQ(src.quote, 70))}”</span>` +
       `<button class="ibtn sm" data-afclose title="Cancel (Esc)">${I("x", 12)}</button></div>`) +
     `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): the answer is written under it, in the file" aria-label="Send">${I("up", 14)}</button></div>`;
-  const f = FILE_FIELD = { path: src.path, el, src, chain };
+  const f = FILE_FIELD = { path: src.path, el, src, chain, mode };
   f.ed = CM.createEditor({ parent: el.querySelector(".aed"), doc: "", path: "aside.md",
-    composer: { placeholder: chain ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": "Ask about this text" } },
+    composer: { placeholder: note ? "Write a note: a callout here, not sent" : chain ? "Ask a follow-up" : "Ask about this", attrs: { "aria-label": note ? "A note about this text" : "Ask about this text" } },
     preview: { resolve: x => previewSrc(x, false, src.path), inline: x => md.renderInline(x) },
     extraKeys: [...askSendKeys(fileFieldSend), { key: "Escape", run: () => { fileFieldClose(true); return true; } }] });
   el.addEventListener("mousedown", e => {
@@ -468,12 +469,47 @@ function fileFieldClose(back) {
 async function fileFieldSend() {
   const f = FILE_FIELD; if (!f) return;
   const text = f.ed.getDoc(); if (!text.trim()) return;
+  if (f.mode === "note") return fileNoteSend(f, text.trim());
   f.ed.setDoc("", false);
   const ask = sid => {
     if (FILE_FIELD === f) { f.el.classList.add("afollow"); const h = f.el.querySelector(".ahead"); if (h) h.remove(); f.ed.setPlaceholder("Ask a follow-up"); }
     fileAskSend(f, sid, text);
   };
   if (f.chain) ask(f.chain.sid); else fileAskSession(ask);
+}
+/* A note kept from the field: a "> [!note]" callout where the field is; the field goes. */
+async function fileNoteSend(f, text) {
+  const ed = EDITORS.get(f.path); if (!ed || !ed.ed) return;
+  const v = ed.ed.view, at = ed.ed.fieldAt() != null ? ed.ed.fieldAt() : v.state.doc.length;
+  const [first, ...rest] = text.split("\n");
+  v.dispatch({ changes: { from: at, insert: `\n\n> [!note] ${first.trim()}` + rest.map(l => ("\n> " + l).trimEnd()).join("") } });
+  fileFieldClose(true);
+  await saveFile(f.path);
+}
+/* Ask about this, on a note's callout in a Markdown file: it becomes a question there (the note's words, about the
+   paragraph above it), sent to the session as one asked from the field. */
+function fileNoteAsk(path, title) {
+  const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
+  const doc = ed.ed.view.state.doc;
+  let n = 1; while (n <= doc.lines && !((m => m && m[1] === title)(/^>[ \t]?\[!note\][-+]?[ \t]*(.*)$/.exec(doc.line(n).text)))) n++;
+  if (n > doc.lines) return;
+  let e = n; while (e < doc.lines && /^>/.test(doc.line(e + 1).text)) e++;
+  const text = [title, ...Array.from({ length: e - n }, (_, i) => doc.line(n + 1 + i).text.replace(/^>[ \t]?/, ""))].join("\n").trim();
+  let a = n - 1; while (a >= 1 && !doc.line(a).text.trim()) a--;
+  let b = a; while (b > 1 && doc.line(b - 1).text.trim() && !/^>/.test(doc.line(b - 1).text)) b--;
+  const quote = a >= 1 ? doc.sliceString(doc.line(b).from, doc.line(a).to) : "";
+  fileAskSession(async sid => {
+    const v = ed.ed.view, d = v.state.doc, at = calloutLines(d, doc.line(n).text); if (!at) return;
+    const aid = asideId();
+    v.dispatch({ changes: { from: d.line(at[0]).from, to: d.line(at[1]).to, insert: `> [!question] ${qLine(text)} · [#…](orbit://aside/${aid})\n> *Answering…*` } });
+    FILE_OPEN.add(aid);
+    await saveFile(path);
+    const lines = a >= 1 ? `${b}-${a}` : "";
+    const body = `About this part of ${agentPath(path)}${lines ? ":" + lines : ""} (asked in place: Orbit writes your answer into the file under it; answer here, do not edit the file):\n${quote.split("\n").map(l => "> " + l).join("\n")}\n\n${text}`;
+    const c = await asideSendRetry(sid, { text: body, origin: { kind: "aside", id: aid, path, lines, quote, ask: text } }, aid);
+    if (c && c.id) { FILE_ASIDES.set(aid, { ...c, sid: c.sid || sid }); upsertCard({ ...c, sid: c.sid || sid }); FILE_OPEN.add(`${c.sid || sid}#${c.id}`); }
+    ed.ed.refresh && ed.ed.refresh();
+  });
 }
 /* The question sent from the field: its callout where the field is (the field after it), saved, then the request. */
 async function fileAskSend(f, sid, text) {
@@ -589,7 +625,8 @@ async function fileAskRemove(path, marker) {
 /* A question's callout in the editor (livepreview.js opts.callout): drawn as its thread (each question, how it stands,
    its answer as it comes); its head: how it stands (asking: Stop; never sent: Send again; answered: Follow up, Remove);
    open while asked, or asked from its field (FILE_OPEN), though answered. */
-const calloutStatus = (title, body) => {
+const calloutStatus = (title, body, type) => {
+  if (type === "note") return askOn() ? { html: "", actions: [{ id: "noteask", label: "Ask about this" }] } : null;  // (a Note: Req #68)
   const items = calloutThread(title, body); if (!items) return null;
   const head = items[0], pend = items.filter(it => it.aid), last = pend[pend.length - 1];
   const thread = calloutThreadHtml(items);
@@ -609,6 +646,7 @@ const calloutStatus = (title, body) => {
     : { html: st, open, body: thread };
 };
 function calloutAction(id, title, path) {
+  if (id === "noteask") { fileNoteAsk(path, title); return; }
   if (id.startsWith("stop:")) { const c = FILE_ASIDES.get(id.slice(5)); if (c) asideStop(c.sid, c.id); return; }
   if (id.startsWith("resend:")) { fileAskResend(path, id.slice(7)); return; }
   if (id.startsWith("remove:")) { fileAskRemove(path, id.slice(7)); return; }
@@ -682,12 +720,13 @@ function pdfAskSession(view, done) {
   if (S.current && view.host.closest("#sideframes")) return done(S.current);
   fileAskSession(done);
 }
-function askPdf(src) {
+function askPdf(src, mode = "ask") {
   src = src || pdfAskSource();
-  if (!src) { toast("Select some text in the PDF to ask about it"); return; }
+  if (!src) { toast(`Select some text in the PDF to ${mode === "note" ? "note" : "ask"} about it`); return; }
   getSelection().removeAllRanges(); hideAskBtn();
-  asideCard({ view: src.view, page: src.page, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.at() }, true);
+  asideCard({ view: src.view, page: src.page, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.at(), mode }, true);
 }
+const notePdf = src => askPdf(src, "note");
 async function pdfAskSend(src, sid, text) {
   let notes;
   try { notes = await api("POST", "/api/pdfnotes", { source: src.pdf, title: await pdfTitle(src.view), create: true }); }
@@ -711,14 +750,14 @@ async function pdfAskSend(src, sid, text) {
   } catch (e) { toast("Ask: " + e.message); }
   pdfNotesLoad(src.view);
 }
-/* A PDF's asides, from its notes: [{page, quote, title, block}]; its pages' text marked again. */
+/* A PDF's asides, from its notes: [{page, quote, title, kind: "question" | "note", block}]; its pages' text marked again. */
 function pdfNotesParse(text) {
   const out = [], lines = String(text || "").split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const t = /^>[ \t]?\[!question\][-+]?[ \t]*(.*)$/.exec(lines[i]); if (!t) continue;
+    const t = /^>[ \t]?\[!(question|note)\][-+]?[ \t]*(.*)$/.exec(lines[i]); if (!t) continue;
     let j = i + 1; while (j < lines.length && /^>/.test(lines[j])) j++;
     const w = /^>[ \t]?\*(?:p\.(\d+)|page)\*\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");  // (a page's: "*page*")
-    if (w) out.push({ page: w[1] ? +w[1] : 0, quote: w[2].replace(/…$/, ""), title: t[1], block: lines.slice(i, j).join("\n") });
+    if (w) out.push({ page: w[1] ? +w[1] : 0, quote: w[2].replace(/…$/, ""), title: t[2], kind: t[1], block: lines.slice(i, j).join("\n") });
     i = j - 1;
   }
   return out;
@@ -742,7 +781,7 @@ function pdfMarkPage(view, n) {
       if (a.page !== n) return;
       // (a line's end in a PDF splits a word: "retrieval-" "augmented"; selected, it came joined: hyphens are not compared)
       const r = findAnchor(tl, { quote: a.quote, prefix: "", suffix: "" }, /[\s\-\u00ad\u2010\u2011]/);
-      if (r) markRange(r, "p" + k, false).forEach(m => { m.dataset.pdfaside = String(k); m.title = a.title.replace(/ · \[#.*$/, ""); });
+      if (r) markRange(r, "p" + k, false).forEach(m => { m.dataset.pdfaside = String(k); m.title = a.title.replace(/ · \[#.*$/, ""); if (a.kind === "note") m.classList.add("note"); });
     });
   }
 }
@@ -830,12 +869,13 @@ function pageAskSession(fr, done) {
   if (S.current && fr.closest("#sideframes")) return done(S.current);
   fileAskSession(done);
 }
-function askPage(src) {
+function askPage(src, mode = "ask") {
   src = src || PAGE_SEL;
-  if (!src || !askOn()) { toast("Select some text in the page to ask about it"); return; }
+  if (!src || !askOn()) { toast(`Select some text in the page to ${mode === "note" ? "note" : "ask"} about it`); return; }
   hideAskBtn(); pagePost(src.fr, { orbit: "page-unselect" }); PAGE_SEL = null;
-  asideCard({ fr: src.fr, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.rect(), k: "sel" }, true);
+  asideCard({ fr: src.fr, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.rect(), k: "sel", mode }, true);
 }
+const notePage = src => askPage(src, "note");
 async function pageAskSend(src, sid, text) {
   const info = PAGES.get(src.fr) || {};
   let notes;
@@ -868,7 +908,7 @@ async function pageNotesLoad(fr) {
     const n = await api("POST", "/api/pdfnotes", { kind: "page", source: info.source, title: "", create: false });
     info.notes = n.path ? { path: n.path, asides: pdfNotesParse(n.text) } : null;
   } catch { return; }
-  pagePost(fr, { orbit: "page-marks", asides: ((info.notes && info.notes.asides) || []).map((a, k) => ({ k, quote: a.quote, title: a.title.replace(/ · \[#.*$/, "") })) });
+  pagePost(fr, { orbit: "page-marks", asides: ((info.notes && info.notes.asides) || []).map((a, k) => ({ k, quote: a.quote, title: a.title.replace(/ · \[#.*$/, ""), kind: a.kind })) });
   asideCardsRender(nc => nc.ctx.fr === fr);
 }
 function pageNotesChanged(path) {
@@ -934,6 +974,7 @@ function pageMessage(fr, m) {
     const qn = { text: src.quote, ref: [info.title, info.source].filter(Boolean).join(" · ") || "page", file: !!S.file, at: () => at };
     const sp = S.file && typeof sideSession === "function" ? sideSession() : null;
     menu([{ label: "Ask here (kept in the page's notes)", key: "A", run: () => askPage(src) },
+          { label: "Note here (kept in the page's notes)", key: "N", run: () => notePage(src) },
           S.file ? { label: sp ? `Quote beside: ${S.sessions.get(sp.sid).name}` : "Quote into a session beside", key: "Q", run: () => quoteTo(qn) }
                  : { label: `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(qn) },
           { label: "Copy", run: () => copyText(src.quote) }],
@@ -966,8 +1007,12 @@ function asideCardItems(ctx) {
   const n = asideCardNotes(ctx), key = asideCardKey(ctx.quote);
   return ((n && n.asides) || []).map((a, k) => ({ ...a, k })).filter(a => a.quote === key && (!ctx.view || a.page === ctx.page));
 }
+const noteText = a => [a.title, ...a.block.split("\n").slice(2).map(l => l.replace(/^>[ \t]?/, ""))].join("\n").replace(/\n{3,}/g, "\n\n").trim();
 function asideCardThread(items) {
   return items.map(a => {
+    if (a.kind === "note") return `<div class="aitem anoteitem"><div class="anotetext md">${renderMd(noteText(a))}</div>` +
+      `<div class="aacts"><button class="btn sm" data-anask="${a.k}" title="Ask the session about this note and the text: it becomes a question">Ask about this</button>` +
+      `<button class="btn sm" data-andel="${a.k}" title="Delete this note">Delete</button></div></div>`;
     const aid = asideCardAid(a.title), c = aid && FILE_ASIDES.get(aid);
     let body = a.block.split("\n").slice(2).map(l => l.replace(/^>[ \t]?/, "")).join("\n").trim(), status = "", stop = "";
     if (aid) {  // (not answered yet: how it stands, the answer as it comes)
@@ -992,31 +1037,38 @@ function asideCardFront(nc) {
 }
 function asideCard(ctx, focus) {
   const had = ASIDE_CARDS.find(x => asideSameText(x.ctx, ctx));  // (its card open already: to the front)
-  if (had) { asideCardFront(had); if (focus) had.ed.focus(); return had; }
+  if (had) { if (ctx.mode) asideCardMode(had, ctx.mode); asideCardFront(had); if (focus) had.ed.focus(); return had; }
   const pop = document.createElement("div");
   pop.className = "afpop abox anote " + (ctx.view ? "apdf" : "apage");
-  pop.innerHTML = `<div class="ahead"><span class="akind">Question</span><span class="aabout"></span><span class="ast"></span>` +
+  pop.innerHTML = `<div class="ahead"><span class="amodes"><button class="amode" data-amode="ask" title="Ask the session about this text">Question</button>` +
+    `<button class="amode" data-amode="note" title="A note for yourself: kept in the notes, not sent">Note</button></span><span class="aabout"></span><span class="ast"></span>` +
     `<button class="btn sm" data-apnotes hidden>Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
     `<div class="athread"></div>` +
     `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
-  const nc = { ctx, pop, ed: null };
+  const nc = { ctx, pop, ed: null, mode: "ask" };
   if (ctx.view) pinInPdf(pop, ctx.view, ctx.at);
   else { document.body.appendChild(pop); pop._page = ctx.fr; pop._pk = ctx.k; placeOverPage(pop, ctx.at); pagePost(ctx.fr, { orbit: "page-open", k: ctx.k }); }
   nc.ed = pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",
     composer: { placeholder: "Ask about this", attrs: { "aria-label": "Ask about this text" } },
     preview: { resolve: x => previewSrc(x, false, "/x.md"), inline: x => md.renderInline(x) },
-    extraKeys: [...askSendKeys(() => asideCardSend(nc)), { key: "Escape", run: () => { asideCardClose(nc); return true; } }] });
+    extraKeys: [...askSendKeys(() => asideCardSubmit(nc)), { key: "Escape", run: () => { asideCardClose(nc); return true; } }] });
   pop.addEventListener("mousedown", e => {
     asideCardFront(nc);
-    if (e.target.closest(".asend")) { e.preventDefault(); asideCardSend(nc); }
+    if (e.target.closest(".asend")) { e.preventDefault(); asideCardSubmit(nc); }
   });
   pop.addEventListener("click", e => {
-    const notes = asideCardNotes(ctx), st = e.target.closest("[data-anstop]");
-    if (e.target.closest("[data-afclose]")) asideCardClose(nc);
+    const notes = asideCardNotes(ctx), st = e.target.closest("[data-anstop]"), md = e.target.closest("[data-amode]");
+    const na = e.target.closest("[data-anask]"), nd = e.target.closest("[data-andel]");
+    if (md) { asideCardMode(nc, md.dataset.amode); nc.ed.focus(); }
+    else if (na) asideNoteAsk(nc, +na.dataset.anask);
+    else if (nd) asideNoteDelete(nc, +nd.dataset.andel);
+    else if (e.target.closest("[data-afclose]")) asideCardClose(nc);
     else if (e.target.closest("[data-apnotes]") && notes) openFile(notes.path, { pinned: true });
     else if (st) { const c = FILE_ASIDES.get(st.dataset.anstop); if (c) asideStop(c.sid, c.id); }
   });
   ASIDE_CARDS.push(nc);
+  const items = asideCardItems(ctx);  // (opened on a highlight with notes only: a note's card)
+  asideCardMode(nc, ctx.mode || (items.length && items.every(a => a.kind === "note") ? "note" : "ask"), true);
   asideFrame(pop);
   asideCardFront(nc);
   asideCardRender(nc);
@@ -1028,14 +1080,15 @@ function asideCardRender(nc) {
   if (!nc) return;
   if (!nc.pop.isConnected) { asideCardForget(nc); return; }
   const items = asideCardItems(nc.ctx), notes = asideCardNotes(nc.ctx), busy = items.some(a => asideCardAid(a.title));
+  const qs = items.filter(a => a.kind !== "note").length, ns = items.length - qs;
   const ab = nc.pop.querySelector(".aabout");
   ab.textContent = items.length ? shortQ(asideCardAsk(items[0].title), 80) : `About “${shortQ(nc.ctx.quote, 60)}”`; ab.title = nc.ctx.quote;
-  nc.pop.querySelector(".ast").textContent = !items.length ? "asking" : busy ? "answering…" : items.length > 1 ? `${items.length} questions` : "answered";
+  nc.pop.querySelector(".ast").textContent = busy ? "answering…" : [qs > 1 ? `${qs} questions` : qs ? "answered" : "", ns > 1 ? `${ns} notes` : ns ? "a note" : ""].filter(Boolean).join(" · ");
   const nb = nc.pop.querySelector("[data-apnotes]"); nb.hidden = !(notes && notes.path); if (notes) nb.title = notes.path;
   const th = nc.pop.querySelector(".athread"), end = th.scrollHeight - th.scrollTop - th.clientHeight < 8;
   th.innerHTML = asideCardThread(items); th.hidden = !items.length;
   if (end || busy) th.scrollTop = th.scrollHeight;  // (the newest in view, as it comes)
-  nc.ed.setPlaceholder(items.length ? "Ask a follow-up" : "Ask about this");
+  nc.ed.setPlaceholder(nc.mode === "note" ? "Write a note: kept in the notes, not sent" : qs ? "Ask a follow-up" : "Ask about this");
   if (!nc.ctx.view && items.length && nc.pop._pk === "sel") { nc.pop._pk = items[0].k; pagePost(nc.ctx.fr, { orbit: "page-open", k: items[0].k }); }  // (its highlight now: moves with it)
 }
 const asideCardForget = nc => { const i = ASIDE_CARDS.indexOf(nc); if (i >= 0) ASIDE_CARDS.splice(i, 1); };
@@ -1099,6 +1152,72 @@ function asideCardSend(nc) {
     asideCardRender(nc);
   };
   if (sid) go(sid); else if (ctx.view) pdfAskSession(ctx.view, go); else pageAskSession(ctx.fr, go);
+}
+/* The card's field sends a question (Question) or keeps a note (Note), as its head says. */
+function asideCardSubmit(nc) { if (nc.mode === "note") asideNoteSend(nc); else asideCardSend(nc); }
+function asideCardMode(nc, mode, quiet) {
+  nc.mode = mode === "note" ? "note" : "ask";
+  nc.pop.classList.toggle("amode-note", nc.mode === "note");
+  nc.pop.querySelectorAll("[data-amode]").forEach(b => b.classList.toggle("on", b.dataset.amode === nc.mode));
+  const sb = nc.pop.querySelector(".asend");
+  if (sb) sb.title = nc.mode === "note" ? `Keep the note (${askSendTip()}): in the notes, nothing sent` : `Send (${askSendTip()}): kept in the notes, the answer under it`;
+  if (!quiet) asideCardRender(nc);
+}
+/* Notes (Req #68): a note for yourself about the text, kept where its questions are (the document's notes file, a
+   "> [!note]" callout with the same second line), highlighted in a tint of its own; nothing goes to an agent. */
+async function asideNotesFile(ctx) {
+  const info = ctx.view ? null : PAGES.get(ctx.fr) || {};
+  return ctx.view ? api("POST", "/api/pdfnotes", { source: ctx.view.ref || ctx.view.src, title: await pdfTitle(ctx.view), create: true })
+    : api("POST", "/api/pdfnotes", { kind: "page", source: info.source, title: info.title || "Page", create: true });
+}
+const asideNotesReload = ctx => ctx.view ? pdfNotesLoad(ctx.view) : pageNotesLoad(ctx.fr);
+async function asideNoteSend(nc) {
+  const text = nc.ed.getDoc().trim(); if (!text) return;
+  const ctx = nc.ctx, q = ctx.quote.replace(/[“”]/g, '"'), lines = text.split("\n");
+  const block = `> [!note] ${lines[0].trim()}\n> ${ctx.view ? `*p.${ctx.page}*` : "*page*"} › “${q.length > 300 ? q.slice(0, 299) + "…" : q}”` +
+    (lines.length > 1 ? "\n>\n" + lines.slice(1).map(l => ("> " + l).trimEnd()).join("\n") : "");
+  let notes;
+  try {
+    notes = await asideNotesFile(ctx);
+    const ed = EDITORS.get(notes.path);
+    if (ed && ed.ed) { const v = ed.ed.view; v.dispatch({ changes: { from: v.state.doc.length, insert: "\n\n" + block + "\n" } }); await saveFile(notes.path); }
+    else await api("POST", "/api/pdfnotes/append", { path: notes.path, text: block });
+  } catch (e) { toast("Note: " + e.message); return; }
+  if (ASIDE_CARDS.includes(nc)) nc.ed.setDoc("", false);
+  await asideNotesReload(ctx);
+  asideCardRender(nc);
+}
+/* A callout out of the notes (its exact lines and the blank lines before them): in its editor when it is open. */
+async function asideNotesRemove(path, block) {
+  const ed = EDITORS.get(path);
+  if (ed && ed.ed) {
+    const v = ed.ed.view, t = v.state.doc.toString(), i = t.indexOf(block); if (i < 0) return;
+    let j = i; while (j > 0 && t[j - 1] === "\n") j--;
+    v.dispatch({ changes: { from: j, to: i + block.length } });
+    await saveFile(path);
+  } else await api("POST", "/api/pdfnotes/remove", { path, block });
+}
+async function asideNoteDelete(nc, k) {
+  const n = asideCardNotes(nc.ctx), a = n && n.asides[k]; if (!a || a.kind !== "note") return;
+  if (!await confirmDialog({ title: "Delete this note?", body: shortQ(noteText(a), 160), ok: "Delete", danger: true })) return;
+  try { await asideNotesRemove(n.path, a.block); } catch (e) { toast("Note: " + e.message); return; }
+  await asideNotesReload(nc.ctx);
+  asideCardRender(nc);
+}
+/* Ask about this: the note becomes a question (the note and the text it is about go to the session; its callout is
+   the question's now, the answer under it). */
+function asideNoteAsk(nc, k) {
+  const ctx = nc.ctx, n = asideCardNotes(ctx), a = n && n.asides[k]; if (!a || a.kind !== "note") return;
+  const text = noteText(a);
+  const go = async sid => {
+    try { await asideNotesRemove(n.path, a.block); } catch (e) { toast("Ask: " + e.message); return; }
+    asideCardMode(nc, "ask", true);
+    const src = { quote: ctx.quote, prefix: ctx.prefix || "", suffix: ctx.suffix || "" };
+    if (ctx.view) await pdfAskSend({ ...src, pdf: ctx.view.ref || ctx.view.src, view: ctx.view, page: ctx.page }, sid, text);
+    else await pageAskSend({ ...src, fr: ctx.fr }, sid, text);
+    asideCardRender(nc);
+  };
+  if (ctx.view) pdfAskSession(ctx.view, go); else pageAskSession(ctx.fr, go);
 }
 /* The card as a window (Req #69): eight handles resize it (at least 320×140), its head moves it (its buttons still
    click), a double click on the head puts it back under its text. Drags go through edgeDrag (its shield: a PDF or a
