@@ -205,6 +205,22 @@ const emacsKeys = [
   { key: "Mod-z", run: undo }, { key: "Mod-Shift-z", run: redo },
   { key: "Ctrl-l", run: v => { recenter(v); return true; } },
 ];
+/* The Emacs ⌥ keys on a Mac (Req #67): there ⌥ with a key types a character (⌥V "√", ⌥B "∫", ⌥⇧, "¯"), and CodeMirror
+   looks an ⌥ key up by that character only ("Alt-combinations on macOS tend to be typed characters"), so Alt-v, Alt-w,
+   Alt-Shift-, … never ran (⌃ ones did; keys.js handed ⌥F ⌥B ⌥D ⌥⌫ over as plain letters). Named by the physical key
+   (e.code) here, first: an ⌥ key with an Emacs binding runs it; any other keeps typing its character (⌥E accents). */
+const ALT_KEYS = new Map(emacsKeys.filter(b => b.key.startsWith("Alt-")).map(b => [b.key, b.run]));
+const CODE_BASE = { Comma: ",", Period: ".", Slash: "/", Backspace: "Backspace", Minus: "-", Equal: "=" };
+const codeBase = c => /^Key[A-Z]$/.test(c) ? c.slice(3).toLowerCase() : /^Digit\d$/.test(c) ? c.slice(5) : CODE_BASE[c] || "";
+const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+const macAltKeys = Prec.highest(EditorView.domEventHandlers({ keydown(e, v) {
+  if (!IS_MAC || !e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return false;
+  const base = codeBase(e.code);
+  const run = base && ALT_KEYS.get("Alt-" + (e.shiftKey ? "Shift-" : "") + base);
+  if (!run || !run(v)) return false;
+  e.preventDefault();
+  return true;
+} }));
 let recenterAt = 0, recenterStep = 0;
 function recenter(view) {  // middle, then top, then bottom; a press after 1.5 s starts again at the middle
   const now = Date.now();
@@ -385,7 +401,7 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
       doc,
       extensions: [
         markField, extendFromMark, findField,
-        keymap.of([...extraKeys, ...emacsKeys]),
+        macAltKeys, keymap.of([...extraKeys, ...emacsKeys]),
         isMd ? [] : [lineNumbers(), highlightActiveLineGutter(), foldGutter()],
         highlightSpecialChars(), history(), drawSelection(), dropCursor(), rectangularSelection(),
         indentOnInput(), bracketMatching(), highlightActiveLine(), indentUnit.of("  "),

@@ -1576,6 +1576,37 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_emacs_option_keys_run_on_a_mac(self):
+        """(Req #67) On a Mac ⌥ with a key types a character (⌥V "√"), and CodeMirror looks an ⌥ key up by it: the
+        Emacs ⌥ keys never ran. Sent as a Mac sends them (key "√", code KeyV): ⌥⇧, ⌥⇧. go to the ends, ⌥V a page up,
+        ⌥B ⌥F a word, ⌥D kills one; an ⌥ key with no binding (⌥E) is left to type. (Playwright's Alt+v sends key "v".)"""
+        f = Path(self.work) / "altkeys.txt"
+        for name, page in self.each():
+            f.write_text("".join(f"line {i} alpha beta gamma\n" for i in range(1, 81)))
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(str(f))}, {{pinned: true}}); 0")
+            page.wait_for_selector("#fbody .cm-content"); page.wait_for_timeout(400)
+            V = f"EDITORS.get({json.dumps(str(f))}).ed.view"
+            if not page.evaluate("/Mac/.test(navigator.platform)"):
+                self.skipTest("not a Mac")
+            line = lambda: page.evaluate(f"(() => {{ const v = {V}; return v.state.doc.lineAt(v.state.selection.main.head).number; }})()")
+            col = lambda: page.evaluate(f"(() => {{ const v = {V}, h = v.state.selection.main.head; return h - v.state.doc.lineAt(h).from; }})()")
+            def alt(key, code, shift=False):
+                return page.evaluate(f"""(() => {{ const v = {V}; v.focus();
+                  const e = new KeyboardEvent('keydown', {{ key: {json.dumps(key)}, code: {json.dumps(code)}, altKey: true, shiftKey: {json.dumps(shift)}, bubbles: true, cancelable: true }});
+                  v.contentDOM.dispatchEvent(e); return e.defaultPrevented; }})()""")
+            at = lambda n, c=0: page.evaluate(f"(() => {{ const v = {V}; v.focus(); v.dispatch({{selection: {{anchor: v.state.doc.line({n}).from + {c}}}}}); }})()")
+            at(30)
+            self.assertTrue(alt("¯", "Comma", True)); self.assertEqual(line(), 1, name)
+            self.assertTrue(alt("˘", "Period", True)); self.assertGreaterEqual(line(), 80, name)
+            at(70); alt("√", "KeyV"); self.assertLess(line(), 70, name)  # (a page up)
+            at(5, 11); alt("∫", "KeyB"); self.assertEqual(col(), 7, name)  # ("line 5 alph|a": back to the start of "alpha")
+            alt("ƒ", "KeyF"); self.assertEqual(col(), 12, name)  # (to its end)
+            at(5, 7); alt("∂", "KeyD")
+            self.assertTrue(page.evaluate(f"{V}.state.doc.line(5).text").startswith("line 5  beta"), name)
+            self.assertFalse(alt("´", "KeyE"), name)  # (no binding: left to type)
+            page.evaluate("closeFile(S.file)")
+
     def test_editor_vertical_motion_keeps_its_column(self):
         """⌃N ⌃P (↓ ↑) in the editors keep the column, in WebKit too (CodeMirror before 6.38 put ↑ at the line's end
         there: Safari's caretPositionFromPoint), in a Markdown note (its markup hidden) and in code; with the mark set
