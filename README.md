@@ -126,8 +126,10 @@ cli/orbit tools install
 - [builddoc/](builddoc/): the design documents; [builddoc/harness-protocol.md](builddoc/harness-protocol.md) §6: the
   driver contract a harness module implements.
 - [CHANGELOG.md](CHANGELOG.md): what changed.
-- Tests: `uv run python -m unittest discover -s tests` (the pictures above: `uv run --with playwright python
-  docs/make_screenshots.py`, made from a demo with no API calls).
+- Tests: `uv run --with playwright python tests/run_parallel.py` (in parallel, 4 at a time; `-k ui_smoke` for the UI
+  alone, about 3.5 min against 10 one after another); one test: `uv run --with playwright python -m unittest discover
+  -s tests -p test_ui_smoke.py -k NAME`. (The pictures above: `uv run --with playwright python
+  docs/make_screenshots.py`, made from a demo with no API calls.)
 
 ## License
 
