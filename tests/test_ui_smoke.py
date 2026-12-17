@@ -2862,8 +2862,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
 
     def test_one_context_menu_in_every_document(self):
         """(Req #68) A right click gives the same items for the same thing in a PDF, a Markdown file, an answer and a
-        page Orbit shows: on a selection Ask · Note · Quote · Quote to… · Copy · Copy as quote · Search in Orbit (an
-        answer: no Note); on a link Open · Open beside · Copy link; with nothing selected the document's own (a PDF:
+        page Orbit shows: on a selection Ask · Note · Quote · Quote to… · Copy · Copy as quote · Search in Orbit; on a
+        link Open · Open beside · Copy link; with nothing selected the document's own (a PDF:
         zoom, go to page; a page: zoom). Its Note opens a note's card. (Copy is not pressed: the clipboard is left.)"""
         self.experimental(True)
         sid = self.new_session("docmenu")["id"]
@@ -2922,16 +2922,15 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector(".menu .row", timeout=3000)
             self.assertEqual(labels(), ["Open", "Open beside", "Copy link"], name)
             page.keyboard.press("Escape"); page.evaluate(f"closeFile(S.file); switchTo({json.dumps(sid)}); 0")
-            # an answer: the selection (no Note: no notes file), a link
+            # an answer: the selection, a link
             page.wait_for_selector("#cards .card .ans .md", timeout=8000)
             x, y = right_click_range(page, """() => { const w = document.createTreeWalker(document.querySelector('#cards .card .ans .md'), NodeFilter.SHOW_TEXT);
               for (let n; (n = w.nextNode());) { const i = n.data.indexOf('answer'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 6); return r; } } }""")
             page.mouse.click(x, y, button="right")
             page.wait_for_selector(".menu .row", timeout=3000)
             got = labels()
-            for want in ("Ask", "Copy", "Copy as quote", "Search in Orbit"):
+            for want in sel_items:  # (Note too: an answer's notes are the session's)
                 self.assertIn(want, got, (name, "answer", got))
-            self.assertNotIn("Note", got, name)
             page.keyboard.press("Escape"); page.evaluate("getSelection().removeAllRanges(); 0")
             page.click("#cards .card .ans a[href^='https://example.com']", button="right")
             page.wait_for_selector(".menu .row", timeout=3000)
@@ -3029,6 +3028,63 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertIn("click to show it beside", two.inner_text("#toast"), name)
             finally:
                 ctx.close()
+
+    def test_a_note_on_an_answer(self):
+        """A Note on an answer's text (in the conversation too): its field under the paragraph; kept in the session's
+        notes (<vault>/Session notes/, a callout whose second line links the answer), nothing sent; the text
+        highlighted in a tint of its own, its card folded to its first line until a click; Delete takes it out; Ask
+        about this makes it a question asked in place."""
+        self.experimental(True)
+        sid = self.new_session("answer-notes")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "momentum across asset classes"})
+        self.wait_card(sid, 1, "completed")
+        root = self.req("GET", "/api/notes/info")[1]["root"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_selector("#card-1 .ans .md", timeout=5000)
+            n0 = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
+            sel = """() => { const w = document.createTreeWalker(document.querySelector('#card-1 .ans .md'), NodeFilter.SHOW_TEXT);
+              for (let n; (n = w.nextNode());) { const i = n.data.indexOf('asset'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 5);
+                getSelection().removeAllRanges(); getSelection().addRange(r); return; } } }"""
+            page.evaluate(sel); page.evaluate("document.dispatchEvent(new Event('selectionchange')); 0")
+            page.wait_for_selector("#notebtn.show", timeout=3000)  # (Note beside Ask, in an answer too)
+            page.dispatch_event("#notebtn", "mousedown")
+            page.wait_for_selector("#card-1 [data-sndraft] .aed .cm-content", timeout=3000)
+            page.wait_for_function("() => !!(document.activeElement && document.activeElement.closest('[data-sndraft]'))", timeout=3000)
+            page.keyboard.type(f"check this {name}"); page.keyboard.press("Meta+Enter")
+            page.wait_for_selector("#card-1 mark.ahl.note[data-snote]", timeout=5000)
+            self.assertEqual(page.inner_text("#card-1 mark.ahl.note"), "asset", name)
+            path = page.evaluate(f"SNOTES.get({json.dumps(sid)}).path")
+            self.assertIn("/Session notes/", path, name)
+            text = Path(path).read_text()
+            self.assertIn(f"Source: orbit://session/{sid}", text, name)
+            self.assertIn(f"> [!note] check this {name}\n> [#1](orbit://session/{sid}#1) › “asset”", text, name)
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]), n0, name)  # (nothing sent)
+            box = f"#card-1 .anotebox[data-snbox]"
+            self.assertIn(f"check this {name}", page.inner_text(box), name)
+            # just kept: open; a click on the highlight folds it, again opens it; Ask about this: a question asked in place
+            page.wait_for_selector(f"{box}:not(.shut) [data-snask]", timeout=3000)
+            page.evaluate("document.querySelector('#card-1 mark.ahl.note').click(); 0")
+            page.wait_for_selector(f"{box}.shut", timeout=3000)
+            page.click(f"{box} .ahead"); page.wait_for_selector(f"{box} [data-snask]", timeout=3000)
+            page.click(f"{box} [data-snask]")
+            page.wait_for_function(f"() => (S.cards.get({json.dumps(sid)}) || []).some(c => c.origin && c.origin.kind === 'aside' && c.origin.ask.includes('check this {name}'))", timeout=10000)
+            for _ in range(50):
+                if f"check this {name}" not in Path(path).read_text():
+                    break
+                page.wait_for_timeout(100)
+            self.assertNotIn(f"check this {name}", Path(path).read_text(), name)
+            # another, then Delete
+            page.evaluate("document.activeElement && document.activeElement.blur(); 0")  # (out of the question's field, as a click in the answer)
+            page.evaluate(sel); page.evaluate("noteInAnswer(); 0")
+            page.wait_for_function("() => !!(document.activeElement && document.activeElement.closest('[data-sndraft]'))", timeout=3000)
+            page.keyboard.type("to delete"); page.keyboard.press("Meta+Enter")
+            page.wait_for_selector(f"{box}:not(.shut) [data-sndel]", timeout=5000)
+            page.click(f"{box} [data-sndel]")
+            page.wait_for_selector(".dialog", timeout=3000); page.click(".dialog button:text-is('Delete')")
+            page.wait_for_function("() => !document.querySelector('#card-1 .anotebox')", timeout=5000)
+            self.assertNotIn("to delete", Path(path).read_text(), name)
 
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"

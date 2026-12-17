@@ -143,6 +143,7 @@ function quoteMenu(q) {
   const pask = typeof pdfAskSource === "function" && pdfAskSource();
   menu([
     ask ? { label: "Ask here", key: "A", run: askHere } : null,
+    ask ? { label: "Note here (kept in the session's notes)", key: "N", run: () => noteInAnswer(ask) } : null,
     fask ? { label: "Ask here (the answer goes in the file)", key: "A", run: () => askFile(fask) } : null,
     pask ? { label: "Ask here (kept in the PDF's notes)", key: "A", run: () => askPdf(pask) } : null,
     fask ? { label: "Note here (a callout in the file)", key: "N", run: () => noteInFile(fask) } : null,

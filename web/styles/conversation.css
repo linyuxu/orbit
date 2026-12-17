@@ -404,6 +404,8 @@ li > .abox { margin-left:-4px; }
 .aitem.anoteitem .anotetext { padding:4px 8px; border-left:2px solid var(--link); background:var(--sel); border-radius:0 var(--r-s) var(--r-s) 0; }
 .aitem .aacts { display:flex; gap:6px; margin-top:6px; }
 .textLayer mark.ahl.note { background:rgba(96, 165, 250, .3); }
+mark.ahl.note { background:rgba(96, 165, 250, .2); box-shadow:0 1.5px 0 var(--link); }  /* (a note on an answer) */
+.abox.anotebox .anotetext { margin-top:6px; }
 
 /* The agent asks the user (cards.js asksHtml): what waits, its choices; what was answered, a line */
 .needs { margin:8px 0; padding:10px 12px; border:1px solid var(--run); border-radius:var(--r-s); background:var(--surface); }

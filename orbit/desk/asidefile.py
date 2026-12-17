@@ -124,7 +124,7 @@ class AsideFiles:
 PDF_DIR = "PDF notes"
 # Where the notes of each kind of document asked in go: a PDF's, an HTML page's (an agent's page, an .html file shown
 # as a page). Two folders, one mechanism: a PDF's notes were in "PDF notes" before pages could be asked in.
-NOTES_DIRS = {"pdf": PDF_DIR, "page": "Page notes"}
+NOTES_DIRS = {"pdf": PDF_DIR, "page": "Page notes", "session": "Session notes"}  # (session: notes on its answers)
 
 
 def pdf_notes(source: str, title: str, create: bool, kind: str = "pdf") -> dict[str, Any]:
@@ -148,7 +148,7 @@ def pdf_notes(source: str, title: str, create: bool, kind: str = "pdf") -> dict[
                 return {"path": str(p), "text": p.read_text(errors="replace")}
     if not create:
         return {"path": "", "text": ""}
-    name = " ".join(re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", str(title or "")).split())[:100].strip(" .") or ("PDF" if kind == "pdf" else "Page")
+    name = " ".join(re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", str(title or "")).split())[:100].strip(" .") or {"pdf": "PDF", "page": "Page"}.get(kind, "Session")
     d.mkdir(parents=True, exist_ok=True)
     p, n = d / f"{name}.md", 2
     while p.exists():

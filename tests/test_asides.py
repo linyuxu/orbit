@@ -120,6 +120,10 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertEqual(after, before.replace("\n\n" + note, ""))
         self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": n["path"], "block": note})[0], 400)  # (not there)
         self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": str(Path(self.work, "x.md")), "block": "t"})[0], 400)
+        # a conversation's notes (kind "session"): <vault>/Session notes/<its name>.md, found by its orbit:// source
+        sn = self.req("POST", "/api/pdfnotes", {"kind": "session", "source": "orbit://session/abc", "title": "My session", "create": True})[1]
+        self.assertTrue(sn["path"].endswith("/Session notes/My session.md"), sn["path"])
+        self.assertEqual(self.req("POST", "/api/pdfnotes", {"kind": "session", "source": "orbit://session/abc", "title": "", "create": False})[1]["path"], sn["path"])
 
     def test_save_image_goes_to_downloads(self):
         """The documents' menu, Save image: the bytes into Downloads ($ORBIT_DOWNLOADS here), never over a file there

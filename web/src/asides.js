@@ -192,6 +192,7 @@ function mountEditor(box) {
 }
 function keepTyped(box) {
   const ed = box && box._ed; if (!ed) return;
+  if (!box.dataset.abox) { ed.view.destroy(); box._ed = null; return; }  // (a note's field: its text kept by itself, SNOTE_DRAFT)
   const v = ed.view;
   ASIDE.typed.set(box.dataset.abox, { v: v.state.doc.toString(), focus: v.hasFocus, s: v.state.selection.main.anchor, e: v.state.selection.main.head });
   v.destroy(); box._ed = null;
@@ -222,6 +223,121 @@ function decorateCard(cardEl) {
     if (!ms.length) continue;  // (the text is not there: its folded line shows it, asideLost)
     placeBox(md, ms[ms.length - 1], a);  // (its card stays under the paragraph, folded or open, as a file's callout)
   }
+  answerNotesDraw(md, cid);
+}
+/* ---------- notes on an answer (Req #68, in the conversation too): for yourself, nothing sent. Kept as a PDF's are,
+   in the session's notes (<vault>/Session notes/<its name>.md, "Source: orbit://session/<id>"), a "> [!note]" callout
+   each, its second line the answer's link and the text: "> [#12](orbit://session/<id>#12) › “the text”". The text is
+   highlighted in its answer (a tint of its own); its card under the paragraph, folded to its first line until a click
+   (on it, or on the highlight) opens it: the note, Ask about this (a question now, sent), Delete. */
+const SNOTES = new Map();  // sid → {path, asides} | null (none yet) ; a pending load: a Promise
+const SNOTE_OPEN = new Set();  // "sid|block": open
+let SNOTE_DRAFT = null;  // {sid, card, quote, prefix, suffix}: a note being written
+const answerNotes = sid => { const n = SNOTES.get(sid); return n && !(n instanceof Promise) ? n : null; };
+function answerNotesLoad(sid, again = false) {
+  if (!sid || (!again && SNOTES.has(sid))) return;
+  const p = api("POST", "/api/pdfnotes", { kind: "session", source: "orbit://session/" + sid, title: "", create: false })
+    .then(n => { SNOTES.set(sid, n.path ? { path: n.path, asides: pdfNotesParse(n.text) } : null); if (sid === S.current && !S.file) decorateAll(); })
+    .catch(() => SNOTES.set(sid, null));
+  if (!SNOTES.has(sid)) SNOTES.set(sid, p);
+}
+function answerNotesDraw(md, cid) {
+  const sid = S.current; answerNotesLoad(sid);
+  const n = answerNotes(sid);
+  (n ? n.asides : []).forEach((a, k) => {
+    if (a.kind !== "note" || a.cid !== cid) return;
+    const r = findAnchor(md, { quote: a.quote, prefix: "", suffix: "" });
+    const ms = r ? markRange(r, "n" + k, false) : [];
+    if (!ms.length) return;
+    ms.forEach(m => { m.classList.add("note"); m.dataset.snote = String(k); m.title = shortQ(noteText(a), 120); });
+    answerNoteBox(md, ms[ms.length - 1], answerNoteHtml(sid, a, k));
+  });
+  const d = SNOTE_DRAFT;
+  if (d && d.sid === sid && d.card === cid) {
+    const r = findAnchor(md, d), ms = r ? markRange(r, "ndraft", false) : [];
+    if (ms.length) { ms.forEach(m => m.classList.add("note")); answerNoteDraftBox(md, ms[ms.length - 1]); }
+  }
+}
+function answerNoteBox(md, after, html) {
+  let blk = after.closest("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table");
+  if (!blk || !md.contains(blk)) blk = after;
+  if (blk.matches("pre, table") || !blk.matches("li")) { while (blk.parentElement && blk.parentElement !== md && !blk.parentElement.matches("li")) blk = blk.parentElement; }
+  const box = document.createElement("div"); box.innerHTML = html;
+  const el = box.firstChild;
+  if (blk.matches("li")) blk.appendChild(el); else blk.after(el);
+  return el;
+}
+function answerNoteHtml(sid, a, k) {
+  const open = SNOTE_OPEN.has(sid + "|" + a.block), text = noteText(a);
+  return `<div class="abox anotebox amode-note${open ? "" : " shut"}" data-snbox="${k}">` +
+    `<div class="ahead" data-sntoggle="${k}" title="${open ? "Fold" : "Open"} (click)"><span class="akind">Note</span>` +
+    `<span class="aabout" title="${esc(a.quote)}">${esc(shortQ(text, 90))}</span>` +
+    (open ? `<button class="btn sm" data-snask="${k}" title="Ask the session about this note and the text: it becomes a question">Ask about this</button>` +
+            `<button class="btn sm" data-sndel="${k}" title="Delete this note and its highlight">Delete</button>` : "") +
+    `<span class="afoldbtn" data-sntoggle="${k}">${open ? "▾" : "▸"}</span></div>` +
+    (open ? `<div class="anotetext md">${renderMd(text)}</div>` : "") + `</div>`;
+}
+function answerNoteDraftBox(md, after) {
+  const el = answerNoteBox(md, after, `<div class="abox anotebox amode-note" data-sndraft="1"><div class="ahead"><span class="akind">Note</span>` +
+    `<span class="aabout">About “${esc(shortQ(SNOTE_DRAFT.quote, 60))}”</span><button class="btn sm" data-sncancel title="Cancel (Esc)">Cancel</button></div>` +
+    `<div class="aform"><div class="aed"></div><button class="asend" data-snsave title="Keep the note (${askSendTip()}): in the session's notes, nothing sent" aria-label="Keep">${I("up", 14)}</button></div></div>`);
+  if (typeof CM === "undefined" || !CM.createEditor) return;
+  const d = SNOTE_DRAFT;
+  el._ed = CM.createEditor({ parent: el.querySelector(".aed"), doc: d.typed || "", path: "aside.md",
+    composer: { placeholder: "Write a note: kept in the session's notes, not sent", attrs: { "aria-label": "A note about this text" } },
+    extraKeys: [...askSendKeys(() => answerNoteSave()), { key: "Escape", run: () => { answerNoteCancel(); return true; } }],
+    onChange: () => { if (SNOTE_DRAFT === d && el._ed) d.typed = el._ed.getDoc(); } });
+  requestAnimationFrame(() => { if (el._ed && SNOTE_DRAFT === d) el._ed.focus(); });
+}
+/* Note: a note on what is selected in an answer, its field under the paragraph. */
+function noteInAnswer(a) {
+  a = a || asideAnchorFromSelection();
+  if (!a) { toast("Select some text in an answer to note about it"); return; }
+  SNOTE_DRAFT = { sid: S.current, card: a.card, quote: a.quote, prefix: a.prefix, suffix: a.suffix };
+  getSelection().removeAllRanges(); hideAskBtn();
+  decorateCard(document.getElementById("card-" + a.card));
+}
+function answerNoteCancel() {
+  const d = SNOTE_DRAFT; SNOTE_DRAFT = null;
+  if (d) decorateCard(document.getElementById("card-" + d.card));
+}
+async function answerNoteSave() {
+  const d = SNOTE_DRAFT; if (!d) return;
+  const text = (d.typed || "").trim(); if (!text) return;
+  const s = S.sessions.get(d.sid), q = d.quote.replace(/[“”]/g, '"').replace(/\s+/g, " "), [first, ...rest] = text.split("\n");
+  const block = `> [!note] ${first.trim()}\n> [#${d.card}](orbit://session/${d.sid}#${d.card}) › “${q.length > 300 ? q.slice(0, 299) + "…" : q}”` +
+    (rest.length ? "\n>\n" + rest.map(l => ("> " + l).trimEnd()).join("\n") : "");
+  try {
+    const n = await api("POST", "/api/pdfnotes", { kind: "session", source: "orbit://session/" + d.sid, title: s ? s.name : "Session", create: true });
+    const ed = EDITORS.get(n.path);
+    if (ed && ed.ed) { const v = ed.ed.view; v.dispatch({ changes: { from: v.state.doc.length, insert: "\n\n" + block + "\n" } }); await saveFile(n.path); }
+    else await api("POST", "/api/pdfnotes/append", { path: n.path, text: block });
+  } catch (e) { toast("Note: " + e.message); return; }
+  SNOTE_DRAFT = null;
+  SNOTE_OPEN.add(d.sid + "|" + block);
+  answerNotesLoad(d.sid, true);
+}
+async function answerNoteDelete(k) {
+  const sid = S.current, n = answerNotes(sid), a = n && n.asides[k]; if (!a) return;
+  if (!await confirmDialog({ title: "Delete this note and its highlight?", body: shortQ(noteText(a), 160), ok: "Delete", danger: true })) return;
+  try { await asideNotesRemove(n.path, a.block); } catch (e) { toast("Note: " + e.message); return; }
+  answerNotesLoad(sid, true);
+}
+/* Ask about this: out of the notes, asked in place (as Ask on that text: its card, the answer under it). */
+async function answerNoteAsk(k) {
+  const sid = S.current, n = answerNotes(sid), a = n && n.asides[k]; if (!a) return;
+  const text = noteText(a);
+  try { await asideNotesRemove(n.path, a.block); } catch (e) { toast("Ask: " + e.message); return; }
+  ASIDE.draft = { kind: "aside", id: asideId(), sid, card: a.cid, quote: a.quote, prefix: "", suffix: "" };
+  ASIDE.open.add(ASIDE.draft.id);
+  await asideSend(ASIDE.draft.id, text);
+  answerNotesLoad(sid, true);
+}
+function answerNoteToggle(k) {
+  const sid = S.current, n = answerNotes(sid), a = n && n.asides[k]; if (!a) return;
+  const key = sid + "|" + a.block;
+  if (SNOTE_OPEN.has(key)) SNOTE_OPEN.delete(key); else SNOTE_OPEN.add(key);
+  decorateCard(document.getElementById("card-" + a.cid));
 }
 /* An open aside whose text is not in a drawn answer (its answer not drawn, or the text gone): its card under its first
    folded line instead. */
@@ -235,6 +351,9 @@ function asideLost() {
 function decorateAll() {
   if (!S.current || S.file) return;
   const anchored = new Set([...asidesOf(S.current).values()].map(a => a.anchor.card));
+  answerNotesLoad(S.current);
+  for (const a of (answerNotes(S.current) || { asides: [] }).asides) if (a.kind === "note" && a.cid) anchored.add(a.cid);
+  if (SNOTE_DRAFT && SNOTE_DRAFT.sid === S.current) anchored.add(SNOTE_DRAFT.card);
   for (const cid of anchored) decorateCard(document.getElementById("card-" + cid));
   asideLost();
 }
@@ -669,6 +788,7 @@ function fileAsideCard(c) {
 function asideWritten(m) {
   pdfNotesChanged(m.path);  // (a PDF's notes: its highlights again)
   pageNotesChanged(m.path);  // (a page's)
+  for (const [sid, n] of SNOTES) if (n && !(n instanceof Promise) && n.path === m.path) answerNotesLoad(sid, true);  // (a session's)
   const ed = EDITORS.get(m.path); if (!ed || !ed.ed) return;
   const v = ed.ed.view, doc = v.state.doc;
   let i = 0; for (let k = 1; k <= doc.lines; k++) if (doc.line(k).text.includes(`orbit://aside/${m.aid})`)) { i = k; break; }
@@ -756,8 +876,9 @@ function pdfNotesParse(text) {
   for (let i = 0; i < lines.length; i++) {
     const t = /^>[ \t]?\[!(question|note)\][-+]?[ \t]*(.*)$/.exec(lines[i]); if (!t) continue;
     let j = i + 1; while (j < lines.length && /^>/.test(lines[j])) j++;
-    const w = /^>[ \t]?\*(?:p\.(\d+)|page)\*\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");  // (a page's: "*page*")
-    if (w) out.push({ page: w[1] ? +w[1] : 0, quote: w[2].replace(/…$/, ""), title: t[2], kind: t[1], block: lines.slice(i, j).join("\n") });
+    // (a page's: "*page*"; a conversation's: its answer's link "[#12](orbit://session/…#12)")
+    const w = /^>[ \t]?(?:\*(?:p\.(\d+)|page)\*|\[#(\d+)\]\([^)]*\))\s*›\s*“(.*)”\s*$/.exec(lines[i + 1] || "");
+    if (w) out.push({ page: w[1] ? +w[1] : 0, cid: w[2] ? +w[2] : 0, quote: w[3].replace(/…$/, ""), title: t[2], kind: t[1], block: lines.slice(i, j).join("\n") });
     i = j - 1;
   }
   return out;
@@ -1314,7 +1435,7 @@ askBtn.innerHTML = `${I("chat", 13)}<span>Ask</span>`;
 if (ASIDE_DESK) document.body.appendChild(askBtn);
 /* Note beside Ask (Req #71), where a note can be kept: a PDF, a page, a Markdown file (an answer has no notes file). */
 const noteBtn = document.createElement("button");
-noteBtn.id = "notebtn"; noteBtn.className = "askpill"; noteBtn.title = "A note about the selection, for yourself: kept with the document, not sent";
+noteBtn.id = "notebtn"; noteBtn.className = "askpill"; noteBtn.title = "A note about the selection, for yourself: kept with the document (an answer's: the session's notes), not sent";
 noteBtn.innerHTML = `${I("pencil", 13)}<span>Note</span>`;
 if (ASIDE_DESK) document.body.appendChild(noteBtn);
 function placeNoteBtn(can) {
@@ -1332,18 +1453,27 @@ function placeAskBtn() {
   askBtn.style.left = (parseFloat(qb.style.left) + qb.offsetWidth + 4) + "px";
   askBtn.style.top = qb.style.top;
   askBtn.classList.add("show");
-  placeNoteBtn(!!(fileAskSource() || pdfAskSource()));
+  placeNoteBtn(!!(fileAskSource() || pdfAskSource() || asideAnchorFromSelection()));
 }
 if (ASIDE_DESK) {
   document.addEventListener("selectionchange", () => { clearTimeout(placeAskBtn.t); placeAskBtn.t = setTimeout(placeAskBtn, 150); });
   document.addEventListener("scroll", hideAskBtn, true);
   askBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) askPage(); else if (pdfAskSource()) askPdf(); else if (S.file) askFile(); else askHere(); });
-  noteBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) noteInPage(); else if (pdfAskSource()) noteInPdf(); else if (S.file) noteInFile(); });
+  noteBtn.addEventListener("mousedown", e => { e.preventDefault(); if (askBtn.dataset.page && PAGE_SEL) noteInPage(); else if (pdfAskSource()) noteInPdf(); else if (S.file) noteInFile(); else noteInAnswer(); });
 }
 
 /* ---------- the clicks and keys of marks, markers, folded lines and cards */
 $("#cards").addEventListener("click", e => {
   const t = e.target;
+  const sn = t.closest("mark.ahl[data-snote], [data-sntoggle], [data-snask], [data-sndel], [data-snsave], [data-sncancel]");
+  if (sn) {  // (a note on an answer)
+    if (sn.dataset.snask) answerNoteAsk(+sn.dataset.snask);
+    else if (sn.dataset.sndel) answerNoteDelete(+sn.dataset.sndel);
+    else if (sn.hasAttribute("data-snsave")) answerNoteSave();
+    else if (sn.hasAttribute("data-sncancel")) answerNoteCancel();
+    else if (!window.getSelection().toString()) answerNoteToggle(+(sn.dataset.snote || sn.dataset.sntoggle));
+    return;
+  }
   const go = t.closest("[data-ago]"); if (go) { asideGo(go.dataset.ago); return; }
   const mk = t.closest(".amark, mark.ahl"); if (mk && !window.getSelection().toString()) { asideToggle(mk.dataset.aside); return; }
   const b = t.closest("[data-afold], [data-aresolve], [data-acopy], [data-astop], [data-asend], [data-adelete]");
@@ -1355,4 +1485,4 @@ $("#cards").addEventListener("click", e => {
   else if (b.dataset.acopy) asideCopy(b.dataset.acopy);
   else asideStop(S.current, +b.dataset.astop);
 });
-$("#cards").addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("[data-asend]")) e.preventDefault(); });  // (the field keeps the keyboard)
+$("#cards").addEventListener("mousedown", e => { if (e.target.closest && e.target.closest("[data-asend], [data-snsave]")) e.preventDefault(); });  // (the field keeps the keyboard)

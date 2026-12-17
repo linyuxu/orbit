@@ -7,7 +7,7 @@
    - a link: Open · Open beside · Copy link (a file's link: Open in Orbit, Reveal in Finder, Copy path too);
    - nothing selected: the document's own (a PDF: zoom, go to page, its notes; a page: zoom, its notes; an answer: its
      menu, cards.js answerMenu; a Markdown file: the system's, for spelling and paste).
-   Ask and Note show where they can be kept (Ask Anywhere on; an answer has no notes file: no Note). */
+   Ask and Note show where they can be kept (Ask Anywhere on; an answer's notes: the session's notes file). */
 function docSelItems({ q, ask = null, note = null }) {
   const sp = q.file && typeof sideSession === "function" ? sideSession() : null;
   const quoteLabel = EMBED ? "Quote into the main input" : q.file ? (sp ? `Quote beside: ${S.sessions.get(sp.sid).name}` : "Quote into a session beside")
@@ -112,7 +112,7 @@ function docMenuAnswer(e) {
   if (el && (!s || within)) items = el.tagName === "IMG" ? docImageItems(el.currentSrc || el.src) : docLinkItems(el.getAttribute("href"));
   else if (q && q.text.trim()) {
     const a = typeof asideAnchorFromSelection === "function" ? asideAnchorFromSelection() : null;
-    items = docSelItems({ q, ask: a ? () => askAt(a) : null });
+    items = docSelItems({ q, ask: a ? () => askAt(a) : null, note: a ? () => noteInAnswer(a) : null });
   }
   if (!items) return false;
   e.preventDefault();
