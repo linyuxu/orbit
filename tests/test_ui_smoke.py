@@ -2802,7 +2802,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
               const n = s.firstChild, i = n.data.indexOf('across'); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12);
               getSelection().removeAllRanges(); getSelection().addRange(r); }""")
             n0 = len(self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"])
-            page.evaluate("notePdf(); 0")
+            page.evaluate("noteInPdf(); 0")
             page.wait_for_selector(".afpop.apdf.amode-note .aed .cm-content", timeout=3000)
             page.keyboard.type("check the 2008 drawdown"); page.keyboard.press("Meta+Enter")
             page.wait_for_selector(".afpop.apdf .aitem.anoteitem", timeout=5000)
@@ -2835,7 +2835,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(p))}); return e && e.ed; }}", timeout=8000)
             ed = f"EDITORS.get({json.dumps(str(p))}).ed"
             page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 7 }} }}); }})()")
-            page.evaluate("noteFile(); 0")
+            page.evaluate("noteInFile(); 0")
             page.wait_for_selector("#fbody .afield.amode-note .aed .cm-content", timeout=3000)
             page.wait_for_function("() => !!(document.activeElement && document.activeElement.closest('.afield'))", timeout=3000)
             page.keyboard.type("IC is noisy monthly"); page.keyboard.press("Meta+Enter")
@@ -2857,6 +2857,108 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertNotIn("[!note]", t3, name)
             self.assertRegex(t3, r"each month\.\n\n> \[!question\]-? IC is noisy monthly · \[#\d+\]\(orbit://session/[\w-]+#\d+\)\n> answer: About this part of")
             page.evaluate("closeFile(S.file); 0")
+
+    def test_one_context_menu_in_every_document(self):
+        """(Req #68) A right click gives the same items for the same thing in a PDF, a Markdown file, an answer and a
+        page Orbit shows: on a selection Ask · Note · Quote · Quote to… · Copy · Copy as quote · Search in Orbit (an
+        answer: no Note); on a link Open · Open beside · Copy link; with nothing selected the document's own (a PDF:
+        zoom, go to page; a page: zoom). Its Note opens a note's card. (Copy is not pressed: the clipboard is left.)"""
+        self.experimental(True)
+        sid = self.new_session("docmenu")["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "say [a link](https://example.com/x) here"})
+        self.wait_card(sid, 1, "completed")
+        labels = lambda: page.eval_on_selector_all(".menu .row .lbl", "els => els.map(e => e.textContent)")
+        sel_items = ["Ask", "Note", "Copy", "Copy as quote", "Search in Orbit", "Quote to…"]
+        def right_click_range(fr_or_page, js_range):  # (a right click in the middle of the selection's rect)
+            r = fr_or_page.evaluate(f"(() => {{ const r = ({js_range})(); getSelection().removeAllRanges(); getSelection().addRange(r); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }})()")
+            return r
+        for name, page in self.each():
+            # a PDF
+            pdf = os.path.join(self.work, f"menu-{name}.pdf")
+            text_pdf(pdf, ["Momentum works across asset classes", "Second page"])
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('Momentum'))", timeout=20000)
+            page.wait_for_timeout(300)
+            x, y = right_click_range(page, """() => { const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes('Momentum'));
+              const n = s.firstChild, i = n.data.indexOf('across'), r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12); return r; }""")
+            page.mouse.click(x, y, button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            for want in sel_items:
+                self.assertIn(want, got, (name, "pdf", got))
+            self.assertTrue(any(g.startswith("Quote ") and g != "Quote to…" for g in got), got)
+            page.keyboard.press("n")  # (its key)
+            page.wait_for_selector(".afpop.apdf.amode-note", timeout=3000)
+            page.evaluate("ASIDE_CARDS.slice().forEach(asideCardDrop); getSelection().removeAllRanges(); 0")
+            box = page.evaluate("(() => { const r = document.querySelector('#fbody .page[data-page-number=\"1\"]').getBoundingClientRect(), sc = document.querySelector('#fbody .pdfscroll').getBoundingClientRect(); return [r.left + 30, Math.min(r.bottom, sc.bottom) - 30]; })()")
+            page.mouse.click(box[0], box[1], button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            for want in ("Zoom in", "Zoom out", "Fit the width", "Go to page…"):
+                self.assertIn(want, got, (name, "pdf nothing", got))
+            page.keyboard.press("Escape"); page.evaluate("closeFile(S.file); 0")
+            # a Markdown file: the selection, then a link
+            md = Path(self.work) / f"menu-{name}.md"
+            md.write_text("# Plan\n\nWe rank stocks by rank IC each month.\n\nSee [the docs](https://example.com/docs) for more.\n")
+            page.evaluate(f"openFile({json.dumps(str(md))}, {{ pinned: true }}); 0")
+            page.wait_for_function(f"() => {{ const e = EDITORS.get({json.dumps(str(md))}); return e && e.ed; }}", timeout=8000)
+            ed = f"EDITORS.get({json.dumps(str(md))}).ed"
+            page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC'); v.focus(); v.dispatch({{ selection: {{ anchor: i, head: i + 7 }} }}); }})()")
+            page.wait_for_timeout(200)
+            c = page.evaluate(f"(() => {{ const v = {ed}.view, i = v.state.doc.toString().indexOf('rank IC') + 3, r = v.coordsAtPos(i); return [r.left, (r.top + r.bottom) / 2]; }})()")
+            page.mouse.click(c[0], c[1], button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            for want in sel_items:
+                self.assertIn(want, got, (name, "md", got))
+            page.keyboard.press("Escape")
+            page.evaluate(f"{ed}.view.dispatch({{ selection: {{ anchor: 0 }} }}); 0"); page.wait_for_timeout(200)
+            lk = page.evaluate("(() => { const a = [...document.querySelectorAll('#fbody .cm-content *')].find(x => x.textContent === 'the docs' && !x.children.length); const r = a.getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; })()")
+            page.mouse.click(lk[0], lk[1], button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            self.assertEqual(labels(), ["Open", "Open beside", "Copy link"], name)
+            page.keyboard.press("Escape"); page.evaluate(f"closeFile(S.file); switchTo({json.dumps(sid)}); 0")
+            # an answer: the selection (no Note: no notes file), a link
+            page.wait_for_selector("#cards .card .ans .md", timeout=8000)
+            x, y = right_click_range(page, """() => { const w = document.createTreeWalker(document.querySelector('#cards .card .ans .md'), NodeFilter.SHOW_TEXT);
+              for (let n; (n = w.nextNode());) { const i = n.data.indexOf('answer'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 6); return r; } } }""")
+            page.mouse.click(x, y, button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            for want in ("Ask", "Copy", "Copy as quote", "Search in Orbit"):
+                self.assertIn(want, got, (name, "answer", got))
+            self.assertNotIn("Note", got, name)
+            page.keyboard.press("Escape"); page.evaluate("getSelection().removeAllRanges(); 0")
+            page.click("#cards .card .ans a[href^='https://example.com']", button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            self.assertEqual(labels(), ["Open", "Open beside", "Copy link"], name)
+            page.keyboard.press("Escape")
+            # a page Orbit shows: the selection; nothing selected: its zoom
+            html = os.path.join(self.work, f"menu-{name}.html")
+            Path(html).write_text("<!doctype html><html><head><title>Menu page</title></head><body><h1>Report</h1><p>Momentum works across asset classes.</p></body></html>")
+            page.evaluate(f"showAsPage({json.dumps(html)}); 0")
+            fr = None
+            for _ in range(80):
+                fr = next((f for f in page.frames if "/show/" in f.url and f.evaluate("window.__ORBIT_PAGE__ ? window.__ORBIT_PAGE__.source : ''") == html), None)
+                if fr is not None and fr.evaluate("!!window.__orbitPageAsides"):
+                    break
+                page.wait_for_timeout(100)
+            page.wait_for_timeout(300)
+            fx, fy = right_click_range(fr, """() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let n; (n = w.nextNode());) { const i = n.data.indexOf('across asset'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12); return r; } } }""")
+            fr.evaluate(f"document.elementFromPoint({fx}, {fy}).dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: {fx}, clientY: {fy} }}))")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            for want in sel_items:
+                self.assertIn(want, got, (name, "page", got))
+            page.evaluate("closeModal(); 0"); page.wait_for_function("() => !document.querySelector('.menu')", timeout=3000)
+            fr.evaluate("getSelection().removeAllRanges(); document.querySelector('h1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            self.assertEqual(labels()[:3], ["Zoom in", "Zoom out", "Actual size"], name)
+            page.keyboard.press("Escape")
+            page.evaluate("closeAllSides(); 0")
 
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"

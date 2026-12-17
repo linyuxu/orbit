@@ -121,14 +121,9 @@ function mountFile(path, ed, f) {
     if (typeof isTitledNote === "function" && isTitledNote(path)) mountNoteTitle(path, ed);
     if (typeof fileAsidesLoad === "function" && isMdPath(path) && /orbit:\/\/aside\//.test(f.text)) fileAsidesLoad(path);  // (placeholders: were they sent?)
     applyReveal(path);
-    if (!ed.host.dataset.linkmenu) {  // a link's own menu (right-click on it): how to open it
+    if (!ed.host.dataset.linkmenu) {  // the documents' menu (docmenu.js): a selection, a link, an image; else the system's
       ed.host.dataset.linkmenu = "1";
-      ed.host.addEventListener("contextmenu", e => {
-        const l = ed.ed && ed.ed.linkAt && ed.ed.linkAt(e.clientX, e.clientY);
-        if (!l || l.wiki) return;
-        e.preventDefault();
-        linkMenu(l.url, path, { at: { x: e.clientX, y: e.clientY } });
-      });
+      ed.host.addEventListener("contextmenu", e => { if (typeof docMenuFile === "function") docMenuFile(e, path, ed); });
     }
   } else if (f.kind === "image") {
     ed.host.innerHTML = `<div class="imgview"><img src="/api/raw?path=${encodeURIComponent(path)}&v=${f.mtime}" alt=""></div>`;
@@ -183,20 +178,7 @@ async function openDocLink(url, docPath, how = "auto") {
   else openExternal(info.path, "default");
 }
 /* A link's menu: a file's (Open · Open in Orbit · Reveal in Finder · Copy path), a web address's (Open · Copy). */
-function linkMenu(url, docPath, where) {
-  if (isWebLink(url)) {
-    menu([{ label: "Open link", run: () => openUrl(url) }, { label: "Copy link", run: () => copyText(url) }], where);
-    return;
-  }
-  const p = linkPath(url, docPath);
-  menu([
-    { label: "Open", run: () => openDocLink(url, docPath) },
-    { label: "Open in Orbit", run: () => openDocLink(url, docPath, "orbit") },
-    { label: "Reveal in Finder", run: () => openDocLink(url, docPath, "finder") },
-    { sep: true },
-    { label: "Copy path", run: () => copyText(p) },
-  ], where);
-}
+function linkMenu(url, docPath, where) { menu(docLinkItems(url, docPath), where); }  // (the documents' link items: docmenu.js)
 /* A table cell: inline Markdown, with [[links]] (`\|` already unescaped) as clickable names. */
 function previewInline(text) {
   return md.renderInline(text).replace(/\[\[([^\]]+?)\]\]/g, (_, x) => {

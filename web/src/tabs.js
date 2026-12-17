@@ -341,6 +341,7 @@ $("#cards").addEventListener("click", e => {
   }
 });
 $("#cards").addEventListener("contextmenu", e => {
+  if (typeof docMenuAnswer === "function" && docMenuAnswer(e)) return;  // (a selection, an image, a link: the documents' menu)
   const fr = e.target.closest("code.fref"), s = cur();
   if (!fr && s && e.target.closest(".ans") && !getSelection().toString()) {  // an answer: its menu (copy, quote, pin, the journal)
     const id = +((e.target.closest(".card") || {}).id || "").replace("card-", "");

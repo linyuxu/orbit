@@ -433,7 +433,7 @@ function askFile(src, mode = "ask") {
   ed.ed.view.dispatch({ selection: { anchor: src.to } });
   fileField(src, doc.line(n).to, null, mode);
 }
-const noteFile = src => askFile(src, "note");
+const noteInFile = src => askFile(src, "note");
 /* The field, under the line ending at pos: a new question's card (its head: what it is about) or, under a callout, the
    field for a follow-up. */
 function fileField(src, pos, chain, mode = "ask") {
@@ -726,7 +726,7 @@ function askPdf(src, mode = "ask") {
   getSelection().removeAllRanges(); hideAskBtn();
   asideCard({ view: src.view, page: src.page, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.at(), mode }, true);
 }
-const notePdf = src => askPdf(src, "note");
+const noteInPdf = src => askPdf(src, "note");
 async function pdfAskSend(src, sid, text) {
   let notes;
   try { notes = await api("POST", "/api/pdfnotes", { source: src.pdf, title: await pdfTitle(src.view), create: true }); }
@@ -875,7 +875,7 @@ function askPage(src, mode = "ask") {
   hideAskBtn(); pagePost(src.fr, { orbit: "page-unselect" }); PAGE_SEL = null;
   asideCard({ fr: src.fr, quote: src.quote, prefix: src.prefix, suffix: src.suffix, at: src.rect(), k: "sel", mode }, true);
 }
-const notePage = src => askPage(src, "note");
+const noteInPage = src => askPage(src, "note");
 async function pageAskSend(src, sid, text) {
   const info = PAGES.get(src.fr) || {};
   let notes;
@@ -967,18 +967,8 @@ function pageMessage(fr, m) {
   else if (m.orbit === "page-pos") { const at = r(m.rect); if (at) for (const p of pops()) if (p._pk === m.k) placeOverPage(p, at); }
   else if (m.orbit === "page-esc") {  // Esc in the page: its card in front closes (a press there leaves them: Req #68)
     const nc = [...ASIDE_CARDS].reverse().find(x => x.pop._page === fr); if (nc) asideCardClose(nc);
-  } else if (m.orbit === "page-menu" && askOn() && m.sel && typeof m.sel.quote === "string") {
-    const at = r(m.sel.rect); if (!at) return;
-    const src = { fr, quote: m.sel.quote.slice(0, 1000), prefix: String(m.sel.prefix || "").slice(-48), suffix: String(m.sel.suffix || "").slice(0, 48), rect: () => at };
-    const k = rectScale();
-    const qn = { text: src.quote, ref: [info.title, info.source].filter(Boolean).join(" · ") || "page", file: !!S.file, at: () => at };
-    const sp = S.file && typeof sideSession === "function" ? sideSession() : null;
-    menu([{ label: "Ask here (kept in the page's notes)", key: "A", run: () => askPage(src) },
-          { label: "Note here (kept in the page's notes)", key: "N", run: () => notePage(src) },
-          S.file ? { label: sp ? `Quote beside: ${S.sessions.get(sp.sid).name}` : "Quote into a session beside", key: "Q", run: () => quoteTo(qn) }
-                 : { label: `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(qn) },
-          { label: "Copy", run: () => copyText(src.quote) }],
-         { at: { x: at.left / k, y: at.bottom / k } });
+  } else if (m.orbit === "page-menu" && typeof docMenuPage === "function") {  // ⌘E, a right click: the documents' menu (docmenu.js)
+    docMenuPage(fr, m, info, r(m.sel && m.sel.rect) || r(m.at));
   }
 }
 if (ASIDE_DESK) document.addEventListener("mousedown", e => {  // (a press on this page, not the Ask button: a page's selection is let go)

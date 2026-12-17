@@ -145,8 +145,8 @@ function quoteMenu(q) {
     ask ? { label: "Ask here", key: "A", run: askHere } : null,
     fask ? { label: "Ask here (the answer goes in the file)", key: "A", run: () => askFile(fask) } : null,
     pask ? { label: "Ask here (kept in the PDF's notes)", key: "A", run: () => askPdf(pask) } : null,
-    fask ? { label: "Note here (a callout in the file)", key: "N", run: () => noteFile(fask) } : null,
-    pask ? { label: "Note here (kept in the PDF's notes)", key: "N", run: () => notePdf(pask) } : null,
+    fask ? { label: "Note here (a callout in the file)", key: "N", run: () => noteInFile(fask) } : null,
+    pask ? { label: "Note here (kept in the PDF's notes)", key: "N", run: () => noteInPdf(pask) } : null,
     !EMBED && q.file ? (sp ? { label: `Quote beside: ${S.sessions.get(sp.sid).name}`, key: "Q", run: () => quoteBeside(q) }
                            : { label: "Quote into a session beside", key: "Q", sub: () => quoteTargets().map(x => ({ label: x.name, run: () => quoteBeside(q, x.id) })) })
       : { label: EMBED ? "Quote into the main input" : `Quote into ${cur() ? cur().name : "the input"}`, key: "Q", run: () => quoteTo(q) },

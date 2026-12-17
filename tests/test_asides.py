@@ -121,6 +121,21 @@ class AsideFileTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": n["path"], "block": note})[0], 400)  # (not there)
         self.assertEqual(self.req("POST", "/api/pdfnotes/remove", {"path": str(Path(self.work, "x.md")), "block": "t"})[0], 400)
 
+    def test_save_image_goes_to_downloads(self):
+        """The documents' menu, Save image: the bytes into Downloads ($ORBIT_DOWNLOADS here), never over a file there
+        ("name (2).png"); the name cut to a file's name; nothing to save refused."""
+        import base64, os, tempfile
+        d = tempfile.mkdtemp()
+        os.environ["ORBIT_DOWNLOADS"] = d
+        self.addCleanup(os.environ.pop, "ORBIT_DOWNLOADS", None)
+        data = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
+        a = self.req("POST", "/api/downloads", {"name": "../../etc/chart.png", "data": data})[1]
+        b = self.req("POST", "/api/downloads", {"name": "chart.png", "data": data})[1]
+        self.assertEqual(a["path"], os.path.join(d, "chart.png"))
+        self.assertEqual(b["path"], os.path.join(d, "chart (2).png"))
+        self.assertEqual(Path(a["path"]).read_bytes(), b"\x89PNG\r\n\x1a\nfake")
+        self.assertEqual(self.req("POST", "/api/downloads", {"name": "x.png", "data": ""})[0], 400)
+
     def test_a_pages_notes_are_kept_beside_the_pdfs(self):
         """A page's notes (kind "page"): <vault>/Page notes/<title>.md, found by the source, as a PDF's; an unknown kind
         refused; a placeholder appended there too; an aside origin may say which page (html)."""

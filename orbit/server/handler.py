@@ -1260,6 +1260,23 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             if p == "/api/pdfnotes/append":  # {path, text}: a placeholder callout at the end of a PDF's notes
                 from orbit.desk import asidefile
                 return self._json(asidefile.pdf_notes_append(str(b.get("path") or ""), str(b.get("text") or "")))
+            if p == "/api/downloads":  # {name, data (base64)}: a file into ~/Downloads (an image's Save, the documents' menu)
+                if self.from_remote:
+                    return self._json({"error": "only on the server's own machine"}, 403)
+                import base64
+                data = base64.b64decode(str(b.get("data") or ""), validate=False)
+                if not data or len(data) > 100 * 1024 * 1024:
+                    return self._json({"error": "nothing to save, or more than 100 MB"}, 400)
+                name = re.sub(r"[^\w.() -]+", "_", Path(str(b.get("name") or "image")).name).strip(" .") or "image"
+                d = Path(os.environ.get("ORBIT_DOWNLOADS") or Path.home() / "Downloads")
+                d.mkdir(parents=True, exist_ok=True)
+                stem, suf, k = Path(name).stem, Path(name).suffix, 1
+                target = d / name
+                while target.exists():  # (never over a file there: "name (2).png")
+                    k += 1
+                    target = d / f"{stem} ({k}){suf}"
+                target.write_bytes(data)
+                return self._json({"path": str(target)})
             if p == "/api/pdfnotes/remove":  # {path, block}: a callout out of a PDF's or a page's notes (a Note deleted / asked)
                 from orbit.desk import asidefile
                 return self._json(asidefile.pdf_notes_remove(str(b.get("path") or ""), str(b.get("block") or "")))

@@ -53,6 +53,7 @@ async function pdfView(host, src, { ref = "", quoteHere = false, keep = null } =
   bus.on("pagesinit", () => { if (typeof pdfNotesLoad === "function") pdfNotesLoad(view); });
   bus.on("updatefindmatchescount", e => { if (view.onCount) view.onCount(e.matchesCount); });
   bus.on("updatefindcontrolstate", e => { if (view.onCount && e.matchesCount) view.onCount(e.matchesCount); });
+  host.addEventListener("contextmenu", e => { if (typeof docMenuPdf === "function" && e.target.closest(".pdfscroll")) docMenuPdf(e, view); });  // (docmenu.js)
   host.querySelector(".pdfbar").addEventListener("click", e => {
     const b = e.target.closest("[data-pz]"); if (!b) return;
     if (b.dataset.pz === "notes") { if (view.notes) openFile(view.notes.path, { pinned: true }); return; }

@@ -5,7 +5,7 @@
    pages' part):
      to Orbit    page-ready · page-sel {sel: {quote, prefix, suffix, rect} | null} · page-mark {k, rect} (a highlight
                  clicked) · page-pos {k, rect} (the open box's text moved: a scroll) · page-press · page-esc ·
-                 page-menu {sel} (⌘E with a selection) · page-zoom {z} (⌘= ⌘- ⌘0 here: kept per page); each
+                 page-menu {sel, link?, img?, at?} (⌘E with a selection; a right click: what is under it) · page-zoom {z} (⌘= ⌘- ⌘0 here: kept per page); each
                  with the page's source, title and width (vw)
      from Orbit  page-marks {asides: [{k, quote, title, kind}]} (the highlights, drawn again each time) · page-open {k}
                  (which text the open box is at: "sel", a highlight's k, or null) · page-unselect · page-zoom {z}
@@ -137,6 +137,15 @@
       var x = sel();
       if (x) { e.preventDefault(); e.stopPropagation(); post({ orbit: "page-menu", sel: x }); }
     }
+  }, true);
+  /* A right click: Orbit's menu for documents (a selection, a link, an image, else the page's), not the browser's. */
+  document.addEventListener("contextmenu", function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    var a = t && t.closest("a[href]"), img = t && t.closest("img"), x = sel(), el = a || img, s = window.getSelection();
+    if (x && el && s.rangeCount && s.getRangeAt(0).intersectsNode(el) && (el.textContent || "").indexOf(String(s).trim()) >= 0) x = null;  // (a link's word, selected by the right click: the link's menu)
+    e.preventDefault();
+    post({ orbit: "page-menu", sel: x, link: a ? a.href : "", img: img ? (img.currentSrc || img.src) : "",
+           at: { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY } });
   }, true);
   addEventListener("message", function (e) {
     if (e.source !== window.parent) return;
