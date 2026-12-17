@@ -371,6 +371,29 @@ li > .abox { margin-left:-4px; }
 .textLayer mark.ahl { color:transparent; background:rgba(214, 160, 0, .28); box-shadow:none; border-radius:2px; cursor:pointer; }
 .afpop.apdf .athread { max-height:50vh; overflow:auto; margin-top:6px; }
 .afpop.inpdf { position:absolute; z-index:5; }  /* (in a PDF's pages: it scrolls with them) */
+/* A card as a window (asides.js asideFrame, Req #69): its edges and corners resize it, its head moves it; a caret on
+   its top edge points at its text, a dashed line once it is moved away. */
+.afpop.anote { overflow:visible; min-width:320px; min-height:140px; display:flex; flex-direction:column; }
+.afpop.anote .athread { flex:1 1 auto; min-height:0; }
+.afpop.anote[style*="height"] .athread { max-height:none; }
+.afpop.anote .ahead { cursor:grab; user-select:none; }
+.afpop.anote .ahead button { cursor:pointer; }
+.afpop.anote.moving { transition:none; box-shadow:0 12px 32px rgba(0,0,0,.22); }
+.afpop .arz { position:absolute; z-index:3; }
+.afpop .arz-n, .afpop .arz-s { left:10px; right:10px; height:8px; cursor:ns-resize; }
+.afpop .arz-n { top:-4px; } .afpop .arz-s { bottom:-4px; }
+.afpop .arz-e, .afpop .arz-w { top:10px; bottom:10px; width:8px; cursor:ew-resize; }
+.afpop .arz-e { right:-4px; } .afpop .arz-w { left:-6px; }
+.afpop .arz-ne, .afpop .arz-nw, .afpop .arz-se, .afpop .arz-sw { width:14px; height:14px; }
+.afpop .arz-ne { top:-5px; right:-5px; cursor:nesw-resize; } .afpop .arz-sw { bottom:-5px; left:-6px; cursor:nesw-resize; }
+.afpop .arz-nw { top:-5px; left:-6px; cursor:nwse-resize; } .afpop .arz-se { bottom:-5px; right:-5px; cursor:nwse-resize; }
+.afpop .acaret { position:absolute; top:-7px; width:12px; height:12px; margin-left:-6px; background:var(--surface); pointer-events:none;
+  border-left:1px solid var(--line); border-top:1px solid var(--line); transform:rotate(45deg); }
+.afpop .acaret[hidden] { display:none; }
+.aleader { position:fixed; left:0; top:0; overflow:visible; pointer-events:none; z-index:44; }
+.aleader.inpdf { position:absolute; z-index:4; }
+.aleader path { stroke:var(--run); stroke-width:1.6; stroke-dasharray:5 4; opacity:.85; }
+.aleader circle { fill:var(--run); stroke:var(--surface); stroke-width:2; }
 
 /* The agent asks the user (cards.js asksHtml): what waits, its choices; what was answered, a line */
 .needs { margin:8px 0; padding:10px 12px; border:1px solid var(--run); border-radius:var(--r-s); background:var(--surface); }

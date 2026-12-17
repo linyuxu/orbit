@@ -624,7 +624,7 @@ function fileAsideCard(c) {
   if (!isAside(c) || !c.origin.path) return;
   FILE_ASIDES.set(c.origin.id, c);
   const ed = EDITORS.get(c.origin.path); if (ed && ed.ed && ed.ed.refresh) ed.ed.refresh();
-  if (ASIDE_CARD) asideCardRender();
+  asideCardsRender();
 }
 /* The server wrote an answer into a file (asidefile.py): an editor holding it makes the same change in its text (a
    clean one: the disk's text now, not an edit; one with changes of its own: an edit, its next save writes both). */
@@ -731,7 +731,7 @@ async function pdfNotesLoad(view) {
   } catch { return; }
   const nb = view.host.querySelector("[data-pz=notes]"); if (nb) nb.hidden = !view.notes;
   for (let i = 1; i <= (view.doc ? view.doc.numPages : 0); i++) pdfMarkPage(view, i);  // (the pages drawn: their text marked)
-  if (ASIDE_CARD && ASIDE_CARD.ctx.view === view) asideCardRender();
+  asideCardsRender(nc => nc.ctx.view === view);
 }
 function pdfMarkPage(view, n) {
   const pv = view.viewer.getPageView && view.viewer.getPageView(n - 1);
@@ -746,30 +746,36 @@ function pdfMarkPage(view, n) {
     });
   }
 }
-/* A box over a PDF (its question and answer, or the field to ask in): in the PDF's scrolled content, under the text at
-   `at` (a rect on the screen), so it moves with the page as it scrolls; a click elsewhere puts it away. */
+/* A card over a PDF: in the PDF's scrolled content (it scrolls with the pages), under the text at `at` (a rect on the
+   screen); where the user moved it, moved by as much (asideApply). Its text's rect is kept in the same space (its
+   pointer: asideLeader). */
 function pinInPdf(pop, view, at) {
   const inner = view.host.querySelector(".pdfscroll .pdfViewer"); if (!inner) { document.body.appendChild(pop); return; }
   if (getComputedStyle(inner).position === "static") inner.style.position = "relative";
   pop.classList.add("inpdf");
-  inner.appendChild(pop);
-  const k = rectScale(), ir = inner.getBoundingClientRect(), w = Math.min(560, inner.clientWidth - 16);
+  if (pop.parentNode !== inner) inner.appendChild(pop);
+  const k = rectScale(), ir = inner.getBoundingClientRect(), w = Math.min(pop._w || asideSize().w, inner.clientWidth - 16);
   pop.style.width = w + "px";
-  pop.style.left = Math.max(8, Math.min(inner.clientWidth - w - 8, (at.left - ir.left) / k)) + "px";
-  pop.style.top = ((at.bottom - ir.top) / k + 8) + "px";
+  const a = { left: (at.left - ir.left) / k, right: (at.right - ir.left) / k, top: (at.top - ir.top) / k, bottom: (at.bottom - ir.top) / k };
+  pop._anchor = a;
+  pop._def = { left: Math.max(8, Math.min(inner.clientWidth - w - 8, a.left)), top: a.bottom + 8 };
+  asideApply(pop);
 }
 /* A click on a highlight: its card (the questions about that text and their answers, the field for the next one). */
 function pdfAsideShow(view, k, at) {
   const a = view.notes && view.notes.asides[k]; if (!a) return;
   asideCard({ view, page: a.page, quote: a.quote, prefix: "", suffix: "", at }, false);
 }
-/* A press elsewhere: a box over a PDF or a page goes, unless something is typed in it. */
-document.addEventListener("mousedown", e => {
-  for (const pop of document.querySelectorAll(".afpop")) if (!pop.contains(e.target)) asideCardDrop(pop, false);
-}, true);
-window.addEventListener("keydown", e => {  // Esc: the card goes (before keys.js: it is registered first)
-  if (e.key !== "Escape" || !ASIDE_CARD) return;
-  asideCardClose(); e.preventDefault(); e.stopImmediatePropagation();
+/* Cards stay until closed (Req #68): a press in the document, a scroll, another card leave them. Esc closes the one
+   the keyboard is in, else the one in front, when the keyboard is in no other field (before keys.js: registered
+   first). */
+window.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !ASIDE_CARDS.length || (typeof modal !== "undefined" && modal)) return;
+  const a = document.activeElement, inCard = a && a.closest && a.closest(".afpop");
+  const nc = inCard ? ASIDE_CARDS.find(x => x.pop === inCard) : (!a || a === document.body || a.closest(".pdfwrap")) ? asideFront() : null;
+  if (!nc) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  asideCardClose(nc);
 }, true);
 /* (Pressed on a highlight and let go there, nothing selected: PDF.js moves its text layer's end under the pointer as a
    press starts a selection, so the click lands on the layer, not the mark: the press says which.) */
@@ -809,13 +815,16 @@ function pageRect(fr, r, vw) {
   const f = fr.getBoundingClientRect(), s = vw ? f.width / vw : rectScale();
   return { left: f.left + r.left * s, top: f.top + r.top * s, right: f.left + r.right * s, bottom: f.top + r.bottom * s, width: (r.right - r.left) * s, height: (r.bottom - r.top) * s };
 }
-/* A box over a page, under the text at `at`; hidden while that text is scrolled out of the frame. */
+/* A card over a page (fixed, as the page cannot hold it), under the text at `at`; where the user moved it, moved by as
+   much; hidden while that text is scrolled out of the frame. Called again as the page scrolls (page-pos). */
 function placeOverPage(pop, at) {
-  const k = rectScale(), vw = innerWidth / S.zoom, f = pop._page.getBoundingClientRect(), w = Math.min(560, f.width / k - 16, vw - 24);
+  const k = rectScale(), vw = innerWidth / S.zoom, f = pop._page.getBoundingClientRect(), w = Math.min(pop._w || asideSize().w, vw - 24);
   pop.style.width = w + "px";
-  pop.style.left = Math.max(f.left / k + 8, Math.min(f.right / k - w - 8, at.left / k)) + "px";
-  pop.style.top = (at.bottom / k + 8) + "px";
+  const a = { left: at.left / k, right: at.right / k, top: at.top / k, bottom: at.bottom / k };
+  pop._anchor = a;
+  pop._def = { left: Math.max(8, Math.min(vw - w - 8, Math.max(f.left / k + 8, Math.min(f.right / k - w - 8, a.left)))), top: a.bottom + 8 };
   pop.style.visibility = at.bottom < f.top || at.top > f.bottom ? "hidden" : "";
+  asideApply(pop);
 }
 function pageAskSession(fr, done) {
   if (S.current && fr.closest("#sideframes")) return done(S.current);
@@ -860,7 +869,7 @@ async function pageNotesLoad(fr) {
     info.notes = n.path ? { path: n.path, asides: pdfNotesParse(n.text) } : null;
   } catch { return; }
   pagePost(fr, { orbit: "page-marks", asides: ((info.notes && info.notes.asides) || []).map((a, k) => ({ k, quote: a.quote, title: a.title.replace(/ · \[#.*$/, "") })) });
-  if (ASIDE_CARD && ASIDE_CARD.ctx.fr === fr) asideCardRender();
+  asideCardsRender(nc => nc.ctx.fr === fr);
 }
 function pageNotesChanged(path) {
   for (const [fr, info] of PAGES) {
@@ -916,11 +925,8 @@ function pageMessage(fr, m) {
     askBtn.classList.add("show");
   } else if (m.orbit === "page-mark") { const at = r(m.rect); if (at && Number.isInteger(m.k)) pageAsideShow(fr, m.k, at); }
   else if (m.orbit === "page-pos") { const at = r(m.rect); if (at) for (const p of pops()) if (p._pk === m.k) placeOverPage(p, at); }
-  else if (m.orbit === "page-press" || m.orbit === "page-esc") {  // a press in the page, or Esc there: its boxes go (one being typed in stays)
-    for (const p of pops()) {
-      if (p.classList.contains("apage")) p.remove();
-      else if (m.orbit === "page-esc" || !p._ed || !p._ed.getDoc().trim()) { if (p._ed) p._ed.view.destroy(); p.remove(); }
-    }
+  else if (m.orbit === "page-esc") {  // Esc in the page: its card in front closes (a press there leaves them: Req #68)
+    const nc = [...ASIDE_CARDS].reverse().find(x => x.pop._page === fr); if (nc) asideCardClose(nc);
   } else if (m.orbit === "page-menu" && askOn() && m.sel && typeof m.sel.quote === "string") {
     const at = r(m.sel.rect); if (!at) return;
     const src = { fr, quote: m.sel.quote.slice(0, 1000), prefix: String(m.sel.prefix || "").slice(-48), suffix: String(m.sel.suffix || "").slice(0, 48), rect: () => at };
@@ -942,14 +948,20 @@ if (ASIDE_DESK && !(typeof EMBED !== "undefined" && EMBED)) addEventListener("me
   const fr = pageFrames().find(f => f.contentWindow === e.source); if (fr) pageMessage(fr, m);
 });
 
-/* ---------- over a PDF or a page: the question's card, as an answer's. Under its text (moving with it): its thread
+/* ---------- over a PDF or a page: a question's card, as an answer's. Under its text (moving with it): its thread
    (the questions about that text in the notes, in order: progress and the answer as it comes), the field for the next
-   one; asked, it stays, the keyboard still in its field. Esc, or a press elsewhere with nothing typed, puts it away. */
-let ASIDE_CARD = null;  // {ctx: {view, page | fr, k; quote, prefix, suffix, at}, pop, ed}
+   one; asked, it stays, the keyboard still in its field. Cards stay until closed (× or Esc; one with something typed
+   asks first), several at once, the one pressed in front (Req #68); each is a window of its own: its edges and corners
+   resize it, its head moves it, a double click on the head puts it back under its text; under its text a caret on its
+   top edge points there, moved away a dashed line (Req #69). Its size is kept for the next card; where it was moved
+   is not. Reopening the document opens none: its highlights do. */
+const ASIDE_CARDS = [];  // [{ctx: {view, page | fr, k; quote, prefix, suffix, at}, pop, ed}], the one in front last
+const asideFront = () => ASIDE_CARDS[ASIDE_CARDS.length - 1] || null;
 const asideCardKey = q => { q = String(q || "").replace(/[“”]/g, '"'); return q.length > 300 ? q.slice(0, 299) : q; };  // (as the notes keep it)
 const asideCardAsk = title => title.replace(/ · \[#[^\]]*\]\(orbit:[^)]*\)\s*$/, "");
 const asideCardAid = title => (/orbit:\/\/aside\/([\w-]+)\)/.exec(title) || [])[1];
 const asideCardNotes = ctx => ctx.view ? ctx.view.notes : (PAGES.get(ctx.fr) || {}).notes;
+const asideSameText = (a, b) => (a.view ? a.view === b.view && a.page === b.page : a.fr === b.fr) && asideCardKey(a.quote) === asideCardKey(b.quote);
 function asideCardItems(ctx) {
   const n = asideCardNotes(ctx), key = asideCardKey(ctx.quote);
   return ((n && n.asides) || []).map((a, k) => ({ ...a, k })).filter(a => a.quote === key && (!ctx.view || a.page === ctx.page));
@@ -970,35 +982,51 @@ function asideCardThread(items) {
       (body ? `<div class="aans md">${renderMd(body)}</div>` : "") + `</div>`;
   }).join("");
 }
+function asideCardFront(nc) {
+  const i = ASIDE_CARDS.indexOf(nc); if (i < 0) return;
+  ASIDE_CARDS.splice(i, 1); ASIDE_CARDS.push(nc);
+  ASIDE_CARDS.forEach((x, n) => {  // (in order, the one in front last: over a page above the app's own layers' floor, in a PDF within it)
+    x.pop.style.zIndex = String((x.pop.classList.contains("inpdf") ? 5 : 45) + n);
+    if (x.pop._leader) x.pop._leader.style.zIndex = x.pop.style.zIndex;
+  });
+}
 function asideCard(ctx, focus) {
-  asideCardClose();
-  document.querySelectorAll(".afpop").forEach(x => asideCardDrop(x, true));
+  const had = ASIDE_CARDS.find(x => asideSameText(x.ctx, ctx));  // (its card open already: to the front)
+  if (had) { asideCardFront(had); if (focus) had.ed.focus(); return had; }
   const pop = document.createElement("div");
   pop.className = "afpop abox anote " + (ctx.view ? "apdf" : "apage");
   pop.innerHTML = `<div class="ahead"><span class="akind">Question</span><span class="aabout"></span><span class="ast"></span>` +
     `<button class="btn sm" data-apnotes hidden>Notes</button><button class="ibtn sm" data-afclose title="Close (Esc)">${I("x", 12)}</button></div>` +
     `<div class="athread"></div>` +
     `<div class="aform"><div class="aed"></div>${typeof dictBtnHtml === "function" ? dictBtnHtml() : ""}<button class="asend" title="Send (${askSendTip()}): kept in the notes, the answer under it" aria-label="Send">${I("up", 14)}</button></div>`;
+  const nc = { ctx, pop, ed: null };
   if (ctx.view) pinInPdf(pop, ctx.view, ctx.at);
   else { document.body.appendChild(pop); pop._page = ctx.fr; pop._pk = ctx.k; placeOverPage(pop, ctx.at); pagePost(ctx.fr, { orbit: "page-open", k: ctx.k }); }
-  pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",
+  nc.ed = pop._ed = CM.createEditor({ parent: pop.querySelector(".aed"), doc: "", path: "aside.md",
     composer: { placeholder: "Ask about this", attrs: { "aria-label": "Ask about this text" } },
     preview: { resolve: x => previewSrc(x, false, "/x.md"), inline: x => md.renderInline(x) },
-    extraKeys: [...askSendKeys(asideCardSend), { key: "Escape", run: () => { asideCardClose(); return true; } }] });
-  pop.addEventListener("mousedown", e => { if (e.target.closest(".asend")) { e.preventDefault(); asideCardSend(); } });
+    extraKeys: [...askSendKeys(() => asideCardSend(nc)), { key: "Escape", run: () => { asideCardClose(nc); return true; } }] });
+  pop.addEventListener("mousedown", e => {
+    asideCardFront(nc);
+    if (e.target.closest(".asend")) { e.preventDefault(); asideCardSend(nc); }
+  });
   pop.addEventListener("click", e => {
     const notes = asideCardNotes(ctx), st = e.target.closest("[data-anstop]");
-    if (e.target.closest("[data-afclose]")) asideCardClose();
-    else if (e.target.closest("[data-apnotes]") && notes) { asideCardClose(); openFile(notes.path, { pinned: true }); }
+    if (e.target.closest("[data-afclose]")) asideCardClose(nc);
+    else if (e.target.closest("[data-apnotes]") && notes) openFile(notes.path, { pinned: true });
     else if (st) { const c = FILE_ASIDES.get(st.dataset.anstop); if (c) asideStop(c.sid, c.id); }
   });
-  ASIDE_CARD = { ctx, pop, ed: pop._ed };
-  asideCardRender();
-  if (focus) pop._ed.focus();
+  ASIDE_CARDS.push(nc);
+  asideFrame(pop);
+  asideCardFront(nc);
+  asideCardRender(nc);
+  if (focus) nc.ed.focus();
+  return nc;
 }
-function asideCardRender() {
-  const nc = ASIDE_CARD; if (!nc) return;
-  if (!nc.pop.isConnected) { ASIDE_CARD = null; return; }
+function asideCardsRender(which = () => true) { for (const nc of [...ASIDE_CARDS]) if (which(nc)) asideCardRender(nc); }
+function asideCardRender(nc) {
+  if (!nc) return;
+  if (!nc.pop.isConnected) { asideCardForget(nc); return; }
   const items = asideCardItems(nc.ctx), notes = asideCardNotes(nc.ctx), busy = items.some(a => asideCardAid(a.title));
   const ab = nc.pop.querySelector(".aabout");
   ab.textContent = items.length ? shortQ(asideCardAsk(items[0].title), 80) : `About “${shortQ(nc.ctx.quote, 60)}”`; ab.title = nc.ctx.quote;
@@ -1010,21 +1038,52 @@ function asideCardRender() {
   nc.ed.setPlaceholder(items.length ? "Ask a follow-up" : "Ask about this");
   if (!nc.ctx.view && items.length && nc.pop._pk === "sel") { nc.pop._pk = items[0].k; pagePost(nc.ctx.fr, { orbit: "page-open", k: items[0].k }); }  // (its highlight now: moves with it)
 }
-function asideCardClose() {
-  const nc = ASIDE_CARD; ASIDE_CARD = null;
-  if (nc) asideCardDrop(nc.pop, true);
+const asideCardForget = nc => { const i = ASIDE_CARDS.indexOf(nc); if (i >= 0) ASIDE_CARDS.splice(i, 1); };
+/* A card closed (× or Esc): one with something typed in it asks first. */
+async function asideCardClose(nc) {
+  if (!nc || nc.closing) return;
+  if (nc.ed && nc.ed.getDoc().trim()) {
+    nc.closing = true;
+    const ok = await confirmDialog({ title: "Close this card?", body: "What is typed in it is not kept.", ok: "Close", danger: true });
+    nc.closing = false;
+    if (!ok) { nc.ed.focus(); return; }
+  }
+  asideCardDrop(nc);
+  const f = asideFront(); if (f && f.pop.style.visibility !== "hidden") f.ed.focus();
 }
-/* A box over a PDF or a page put away (`force`: even with something typed in it). */
-function asideCardDrop(pop, force) {
-  if (!force && pop._ed && pop._ed.getDoc().trim()) return;
+function asideCardDrop(nc) {
+  asideCardForget(nc);
+  const pop = nc.pop;
   if (pop._ed) { pop._ed.view.destroy(); pop._ed = null; }
-  if (pop._page) pagePost(pop._page, { orbit: "page-open" });
+  if (pop._page && !ASIDE_CARDS.some(x => x.pop._page === pop._page)) pagePost(pop._page, { orbit: "page-open" });
+  if (pop._leader) pop._leader.remove();
   pop.remove();
-  if (ASIDE_CARD && ASIDE_CARD.pop === pop) ASIDE_CARD = null;
 }
-/* Sent from the card: a follow-up to the last question there (its session), else a new one (the session beside). */
-function asideCardSend() {
-  const nc = ASIDE_CARD; if (!nc) return;
+/* A PDF zoomed: its cards stay (Req #68), scaled with its pages for now; each goes back under its text once that page's
+   text is drawn again and its highlight found (a question not sent yet has none: where it was, scaled). */
+function asidePdfScaled(view, scale) {
+  const old = view._scale || scale; view._scale = scale;
+  if (!old || old === scale) return;
+  const f = scale / old;
+  for (const nc of ASIDE_CARDS) {
+    if (nc.ctx.view !== view) continue;
+    const p = nc.pop;
+    if (p._anchor) for (const k of ["left", "right", "top", "bottom"]) p._anchor[k] *= f;
+    if (p._def) { p._def.left *= f; p._def.top *= f; }
+    asideApply(p);
+  }
+}
+function asidePdfRepin(view, page) {
+  for (const nc of ASIDE_CARDS) {
+    if (nc.ctx.view !== view || nc.ctx.page !== page) continue;
+    const it = asideCardItems(nc.ctx)[0]; if (!it) continue;
+    const m = view.host.querySelector(`.page[data-page-number="${page}"] mark.ahl[data-pdfaside="${it.k}"]`);
+    if (m) pinInPdf(nc.pop, view, m.getBoundingClientRect());
+  }
+}
+/* Sent from a card: a follow-up to the last question there (its session), else a new one (the session beside). */
+function asideCardSend(nc) {
+  if (!nc || !ASIDE_CARDS.includes(nc)) return;
   const text = nc.ed.getDoc(); if (!text.trim()) return;
   const ctx = nc.ctx, items = asideCardItems(ctx), last = items[items.length - 1];
   let sid = null, follow = null;
@@ -1033,13 +1092,84 @@ function asideCardSend() {
     if (m) { sid = m[1]; follow = m[2]; } else if (c) { sid = c.sid; follow = c.id; }
   }
   const go = async sid => {
-    if (ASIDE_CARD === nc) nc.ed.setDoc("", false);
+    if (ASIDE_CARDS.includes(nc)) nc.ed.setDoc("", false);
     const src = { quote: ctx.quote, prefix: ctx.prefix || "", suffix: ctx.suffix || "", follow };
     if (ctx.view) await pdfAskSend({ ...src, pdf: ctx.view.ref || ctx.view.src, view: ctx.view, page: ctx.page }, sid, text);
     else await pageAskSend({ ...src, fr: ctx.fr }, sid, text);
-    asideCardRender();
+    asideCardRender(nc);
   };
   if (sid) go(sid); else if (ctx.view) pdfAskSession(ctx.view, go); else pageAskSession(ctx.fr, go);
+}
+/* The card as a window (Req #69): eight handles resize it (at least 320×140), its head moves it (its buttons still
+   click), a double click on the head puts it back under its text. Drags go through edgeDrag (its shield: a PDF or a
+   frame under the pointer does not take them). Its size is kept for the next card. */
+const asideSize = () => Object.assign({ w: 560, h: 0 }, LS.get("asideSize", {}));
+const ASIDE_DIRS = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+function asideFrame(pop) {
+  const { h } = asideSize(); if (h) pop.style.height = h + "px";
+  pop.insertAdjacentHTML("beforeend", ASIDE_DIRS.map(d => `<div class="arz arz-${d}" data-rz="${d}"></div>`).join("") + `<div class="acaret"></div>`);
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "aleader" + (pop.classList.contains("inpdf") ? " inpdf" : ""));
+  svg.setAttribute("width", "1"); svg.setAttribute("height", "1");
+  svg.innerHTML = `<path fill="none"/><circle r="4"/>`;
+  pop.parentNode.insertBefore(svg, pop);
+  pop._leader = svg;
+  pop.addEventListener("mousedown", e => {
+    const rz = e.target.closest("[data-rz]");
+    if (!rz && !(e.target.closest(".ahead") && !e.target.closest("button, a, input, [contenteditable]"))) return;
+    e.preventDefault(); e.stopPropagation();
+    const nc = ASIDE_CARDS.find(x => x.pop === pop); if (nc) asideCardFront(nc);
+    // a double click on the head: back under its text (told by the press's count: the first press's drag shield
+    // takes the second click, so no dblclick reaches the head)
+    if (!rz && e.detail >= 2) { pop._off = null; asideApply(pop); return; }
+    const k = rectScale(), x0 = e.clientX, y0 = e.clientY, d = rz ? rz.dataset.rz : "";
+    const r0 = { l: pop.offsetLeft, t: pop.offsetTop, w: pop.offsetWidth, h: pop.offsetHeight };
+    pop.classList.add("moving");
+    edgeDrag(rz ? getComputedStyle(rz).cursor : "grabbing", ev => {
+      const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k;
+      let { l, t, w, h } = r0;
+      if (!d) { l += dx; t += dy; }
+      if (d.includes("e")) w = Math.max(320, r0.w + dx);
+      if (d.includes("w")) { w = Math.max(320, r0.w - dx); l = r0.l + r0.w - w; }
+      if (d.includes("s")) h = Math.max(140, r0.h + dy);
+      if (d.includes("n")) { h = Math.max(140, r0.h - dy); t = r0.t + r0.h - h; }
+      pop.style.left = l + "px"; pop.style.top = t + "px"; pop.style.width = w + "px";
+      if (/[ns]/.test(d)) pop.style.height = h + "px";
+      pop._w = w;
+      if (pop._def) pop._off = { dx: l - pop._def.left, dy: t - pop._def.top };
+      asideLeader(pop);
+    }, () => {
+      pop.classList.remove("moving");
+      LS.set("asideSize", { w: Math.round(pop.offsetWidth), h: pop.style.height ? Math.round(pop.offsetHeight) : 0 });
+    });
+  }, true);
+  asideApply(pop);
+}
+/* Where its place under the text says, moved by what the user moved it; then its pointer. */
+function asideApply(pop) {
+  if (!pop._def) return;
+  const o = pop._off || { dx: 0, dy: 0 };
+  pop.style.left = pop._def.left + o.dx + "px"; pop.style.top = pop._def.top + o.dy + "px";
+  asideLeader(pop);
+}
+/* Its pointer at its text: under it, a caret on its top edge; moved away, a dashed line from its nearest edge (beside
+   the text: from its side) to a dot at the text. */
+function asideLeader(pop) {
+  const a = pop._anchor, svg = pop._leader, caret = pop.querySelector(".acaret"); if (!svg || !caret) return;
+  const l = pop.offsetLeft, t = pop.offsetTop, w = pop.offsetWidth, h = pop.offsetHeight;
+  const ax = a ? Math.min(a.right, a.left + 60) - Math.min(30, (a.right - a.left) / 2) : 0;
+  const away = pop._off && (Math.abs(pop._off.dx) > 2 || Math.abs(pop._off.dy) > 2);
+  caret.hidden = !a || away || pop.style.visibility === "hidden" || ax < l + 10 || ax > l + w - 10;
+  if (!caret.hidden) caret.style.left = ax - l + "px";
+  svg.style.display = a && away && pop.style.visibility !== "hidden" ? "" : "none";
+  if (svg.style.display) return;
+  const below = t >= a.bottom, ay = below ? a.bottom : t + h <= a.top ? a.top : (a.top + a.bottom) / 2;
+  const cx = Math.max(l, Math.min(l + w, ax)), cy = below ? t : t + h <= a.top ? t + h : Math.max(t, Math.min(t + h, ay));
+  const side = !below && t + h > a.top;
+  const sx = side ? (ax < l ? l : l + w) : cx, sy = side ? Math.max(t + 12, Math.min(t + h - 12, ay)) : cy;
+  const my = (sy + ay) / 2, mx = (sx + ax) / 2;
+  svg.querySelector("path").setAttribute("d", side ? `M${sx} ${sy} C${mx} ${sy} ${mx} ${ay} ${ax} ${ay}` : `M${sx} ${sy} C${sx} ${my} ${ax} ${my} ${ax} ${ay}`);
+  const c = svg.querySelector("circle"); c.setAttribute("cx", ax); c.setAttribute("cy", ay);
 }
 
 /* ---------- the Ask button: beside Quote, at a selection in an answer (the desktop's; the phone's pill: m-conv.js) */

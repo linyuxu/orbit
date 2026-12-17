@@ -2632,11 +2632,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             y0 = page.evaluate("document.querySelector('.afpop.apage').getBoundingClientRect().top")
             fr.evaluate("window.scrollBy(0, 60); 0"); page.wait_for_timeout(250)
             self.assertAlmostEqual(page.evaluate("document.querySelector('.afpop.apage').getBoundingClientRect().top"), y0 - 60, delta=4, msg=name)
-            # a press in the page: it goes; Esc in the page too
+            # a press in the page: it stays (Req #68); Esc in the page closes it
             fr.evaluate("window.scrollTo(0, 0); 0"); page.wait_for_timeout(150)
             fr.click("h1"); page.wait_for_timeout(200)
-            self.assertEqual(page.locator(".afpop.apage").count(), 0, name)
-            fr.click("mark.orbit-ahl"); page.wait_for_selector(".afpop.apage", timeout=3000)
+            self.assertEqual(page.locator(".afpop.apage").count(), 1, name)
+            fr.click("mark.orbit-ahl"); page.wait_for_timeout(200)
+            self.assertEqual(page.locator(".afpop.apage").count(), 1, name)  # (its card: to the front, not a second one)
             fr.press("body", "Escape"); page.wait_for_timeout(200)
             self.assertEqual(page.locator(".afpop.apage").count(), 0, name)
             # off: no Ask for a selection in the page
@@ -2707,18 +2708,80 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             y0 = page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().top")
             page.evaluate("document.querySelector('#fbody .pdfscroll').scrollTop += 120; 0"); page.wait_for_timeout(100)
             self.assertAlmostEqual(page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().top"), y0 - 120, delta=3, msg=name)
-            # a press on the PDF elsewhere: it goes; Esc too
+            # a press on the PDF elsewhere: it stays (Req #68); Esc closes it
             box = page.evaluate("(() => { const r = document.querySelector('#fbody .page[data-page-number=\"1\"]').getBoundingClientRect(), sc = document.querySelector('#fbody .pdfscroll').getBoundingClientRect(); return [r.left + 20, Math.max(r.top, sc.top) + 20]; })()")
             self.assertTrue(page.evaluate(f"!!document.elementFromPoint({box[0]}, {box[1]}).closest('#fbody .page')"), name)  # (on the page as it shows, scrolled: not the title bar)
             page.mouse.click(box[0], box[1]); page.wait_for_timeout(150)
-            self.assertEqual(page.locator(".afpop.apdf").count(), 0, name)
+            self.assertEqual(page.locator(".afpop.apdf").count(), 1, name)
             page.evaluate("document.querySelector('#fbody .pdfscroll').scrollTop -= 120; 0"); page.wait_for_timeout(150)
-            page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
             page.keyboard.press("Escape"); page.wait_for_timeout(100)
             self.assertEqual(page.locator(".afpop.apdf").count(), 0, name)
             page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
             page.click(".afpop.apdf [data-apnotes]")
             page.wait_for_function(f"() => S.file === {json.dumps(notes['path'])}", timeout=5000)
+
+    def test_cards_over_a_pdf_stay_and_are_windows(self):
+        """(Req #68, #69) Cards over a PDF stay until closed, several at once, the one pressed in front; one with
+        something typed asks before it closes; its edges resize it (the size kept for the next card), its head moves it
+        (a dashed line to its text then), a double click on the head puts it back under its text; a zoom keeps them."""
+        self.experimental(True)
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"win-{name}.pdf")
+            text_pdf(pdf, ["Momentum works across asset classes", "Value is the other factor"])
+            self.open(page)
+            page.evaluate("LS.set('asideSize', {}); 0")
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('Value'))", timeout=20000)
+            page.wait_for_timeout(400)
+            def ask(word, quote):
+                page.evaluate(f"""() => {{ const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes({json.dumps(word)}));
+                  const n = s.firstChild, i = n.data.indexOf({json.dumps(quote)}); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + {len(quote)});
+                  getSelection().removeAllRanges(); getSelection().addRange(r); }}""")
+                page.evaluate("askPdf(); 0")
+            ask("Momentum", "across asset"); ask("Value", "other factor")
+            self.assertEqual(page.locator(".afpop.apdf").count(), 2, name)  # (both open)
+            ask("Momentum", "across asset")
+            self.assertEqual(page.locator(".afpop.apdf").count(), 2, name)  # (the same text: its card to the front)
+            front = "ASIDE_CARDS[ASIDE_CARDS.length - 1].ctx.quote"
+            self.assertEqual(page.evaluate(front), "across asset", name)
+            page.dispatch_event(".afpop.apdf >> nth=1", "mousedown")
+            self.assertEqual(page.evaluate(front), "other factor", name)
+            z = page.evaluate("ASIDE_CARDS.map(x => +x.pop.style.zIndex)")
+            self.assertLess(z[0], z[1], name)
+            # something typed: × asks first (Cancel keeps it); Esc in an empty one closes that one only
+            c1 = "ASIDE_CARDS.find(x => x.ctx.quote === 'across asset')"
+            page.evaluate(f"{c1}.ed.setDoc('half a question'); {c1}.pop.querySelector('[data-afclose]').click(); 0")
+            page.wait_for_selector(".dialog", timeout=3000)
+            page.click(".dialog button:text-is('Cancel')"); page.wait_for_timeout(150)
+            self.assertEqual(page.locator(".afpop.apdf").count(), 2, name)
+            page.evaluate("ASIDE_CARDS.find(x => x.ctx.quote === 'other factor').ed.focus(); 0")
+            page.keyboard.press("Escape"); page.wait_for_timeout(150)
+            self.assertEqual(page.evaluate("ASIDE_CARDS.map(x => x.ctx.quote)"), ["across asset"], name)
+            # a window: resized from its corner (kept), moved by its head (a dashed line), back with a double click
+            r0 = page.evaluate(f"(() => {{ const r = {c1}.pop.getBoundingClientRect(); return [r.right, r.bottom, r.width, r.height]; }})()")
+            page.mouse.move(r0[0] - 2, r0[1] - 2); page.mouse.down(); page.mouse.move(r0[0] - 82, r0[1] + 58, steps=5); page.mouse.up()
+            w1 = page.evaluate(f"{c1}.pop.getBoundingClientRect().width")
+            self.assertAlmostEqual(w1, r0[2] - 80, delta=6, msg=name)
+            self.assertAlmostEqual(page.evaluate("LS.get('asideSize').w"), w1, delta=2, msg=name)
+            hd = page.evaluate(f"(() => {{ const r = {c1}.pop.querySelector('.aabout').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; }})()")
+            self.assertEqual(page.evaluate(f"{c1}.pop._leader.style.display"), "none", name)
+            self.assertFalse(page.evaluate(f"{c1}.pop.querySelector('.acaret').hidden"), name)  # (under its text: the caret)
+            page.mouse.move(*hd); page.mouse.down(); page.mouse.move(hd[0] + 40, hd[1] + 160, steps=5); page.mouse.up()
+            self.assertEqual(page.evaluate(f"{c1}.pop._leader.style.display"), "", name)  # (moved away: the line)
+            self.assertTrue(page.evaluate(f"{c1}.pop.querySelector('.acaret').hidden"), name)
+            page.dblclick(".afpop.apdf .aabout"); page.wait_for_timeout(100)
+            self.assertEqual(page.evaluate(f"{c1}.pop._leader.style.display"), "none", name)
+            # a zoom keeps it; then × with its text: Close
+            page.evaluate("pdfZoom(pdfShown(), 1); 0"); page.wait_for_timeout(800)
+            self.assertEqual(page.locator(".afpop.apdf").count(), 1, name)
+            page.evaluate(f"{c1}.pop.querySelector('[data-afclose]').click(); 0")
+            page.wait_for_selector(".dialog", timeout=3000)
+            page.click(".dialog button:text-is('Close')"); page.wait_for_timeout(150)
+            self.assertEqual(page.locator(".afpop").count(), 0, name)
+            # the next card: the size kept
+            ask("Value", "other factor")
+            self.assertAlmostEqual(page.evaluate("document.querySelector('.afpop.apdf').getBoundingClientRect().width"), w1, delta=6, msg=name)
+            page.evaluate("ASIDE_CARDS.slice().forEach(asideCardDrop); closeFile(S.file); 0")
 
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"

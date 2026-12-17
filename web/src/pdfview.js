@@ -47,9 +47,9 @@ async function pdfView(host, src, { ref = "", quoteHere = false, keep = null } =
     say();
   });
   bus.on("pagechanging", say); bus.on("scalechanging", say);
-  bus.on("scalechanging", () => host.querySelectorAll(".afpop.apdf").forEach(x => asideCardDrop(x, true)));  // (where it was is elsewhere now)
+  bus.on("scalechanging", e => { if (typeof asidePdfScaled === "function") asidePdfScaled(view, e.scale); });  // (its cards: where their text is now)
   // Ask Anywhere (asides.js): the questions asked in it, from its notes, highlighted as each page's text is drawn
-  bus.on("textlayerrendered", e => { if (typeof pdfMarkPage === "function" && view.notes) pdfMarkPage(view, e.pageNumber); });
+  bus.on("textlayerrendered", e => { if (typeof pdfMarkPage === "function" && view.notes) pdfMarkPage(view, e.pageNumber); if (typeof asidePdfRepin === "function") asidePdfRepin(view, e.pageNumber); });
   bus.on("pagesinit", () => { if (typeof pdfNotesLoad === "function") pdfNotesLoad(view); });
   bus.on("updatefindmatchescount", e => { if (view.onCount) view.onCount(e.matchesCount); });
   bus.on("updatefindcontrolstate", e => { if (view.onCount && e.matchesCount) view.onCount(e.matchesCount); });
