@@ -119,6 +119,31 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertEqual([(c["id"], c.get("kind", "")) for c in s.cards], [(1, ""), (1.001, "note"), (2, ""), (3, "")])
         self.assertEqual(s.next_id(), 4)
 
+    def test_whoami_finds_the_session_by_its_agents_process(self):
+        """(Req #70) An orbit-agent with no $ORBIT_SESSION (a harness that keeps its own environment) is the session
+        whose agent process is among its ancestors: GET /api/whoami?pids=… asks every driver (owns_pid: its process);
+        the CLI sends its ancestors once and keeps the answer; none found: no session."""
+        import os, subprocess, sys
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work})[1]["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "hello"})
+        self.wait_card(sid, 1, "completed")
+        pid = self.desk.sessions[sid].driver.proc.pid
+        self.assertEqual(self.req("GET", f"/api/whoami?pids=999999,{pid}")[1], {"sid": sid})
+        self.assertEqual(self.req("GET", "/api/whoami?pids=999999")[1], {"sid": ""})
+        self.assertEqual(self.req("GET", "/api/whoami")[1], {"sid": ""})
+        # the CLI: its ancestors (this test's process among them) sent once; the answer is its session
+        real = self.desk.whoami
+        self.desk.whoami = lambda pids: sid if os.getpid() in pids else ""
+        self.addCleanup(setattr, self.desk, "whoami", real)
+        env = {k: v for k, v in os.environ.items() if k != "ORBIT_SESSION"}
+        env["ORBIT_PORT"] = str(self.port)
+        r = subprocess.run([sys.executable, "-c", "from orbit.cli import agent; print(agent.me()); print(agent.me())"],
+                           capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.stdout.split(), [sid, sid], r.stderr)
+        env["ORBIT_SESSION"] = ""  # (set, though empty: no lookup)
+        r = subprocess.run([sys.executable, "-c", "from orbit.cli import agent; print(repr(agent.me()))"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.stdout.strip(), "''", r.stderr)
+
     def test_a_note_card_is_deleted(self):
         """A note card deleted (POST …/delnote {cid}): hidden on every screen, out of the session's notes, so not back
         when the cards are rebuilt; a request's id is not a note's."""

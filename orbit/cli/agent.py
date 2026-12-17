@@ -76,6 +76,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -114,7 +115,29 @@ def call(method: str, path: str, body: dict | None = None, timeout: float = 15) 
 
 
 def me() -> str:
-    return os.environ.get("ORBIT_SESSION", "")
+    """This session: $ORBIT_SESSION (set for the agents Orbit starts); else, once, the server's answer for this
+    process's ancestors (an agent whose harness keeps its own environment), kept in this process's environment."""
+    sid = os.environ.get("ORBIT_SESSION")
+    if sid is not None:
+        return sid
+    sid = ""
+    try:
+        pids, pid = [], os.getppid()
+        for _ in range(12):
+            if pid <= 1:
+                break
+            pids.append(pid)
+            out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+            pid = int(out) if out.isdigit() else 0
+        if pids:  # (asked once, briefly: no server is no session, not a wait)
+            from orbit.home import server_port
+            url = f"http://127.0.0.1:{server_port()}/api/whoami?pids=" + ",".join(map(str, pids))
+            with urllib.request.urlopen(url, timeout=3) as r:
+                sid = str(json.loads(r.read() or b"{}").get("sid") or "")
+    except Exception:  # (no server, no ps: no session)
+        sid = ""
+    os.environ["ORBIT_SESSION"] = sid
+    return sid
 
 
 def read_text(args: list[str]) -> str:

@@ -132,12 +132,22 @@ function liveIn(m) {
     }
 }
 /* An agent ran `orbit-agent open` / `orbit-agent show`: add the tab, never move the keyboard (interaction.md rule 5). */
+/* The window in use: the one focused last (each window says so as it is focused; kept where all of them read it). */
+const WIN_ID = Math.random().toString(36).slice(2, 10);
+const markWinInUse = () => { try { localStorage.setItem("orbit.winInUse", WIN_ID); } catch {} };
+addEventListener("focus", markWinInUse);
+if (document.hasFocus()) markWinInUse();
+const winInUse = () => { if (document.hasFocus()) return true; try { return localStorage.getItem("orbit.winInUse") === WIN_ID; } catch { return true; } };
 function agentOpened(m) {
   const who = m.by ? m.by + " " : "An agent ";
   if (m.t === "show" || m.side) {
     // beside the session that asked (its tab's side tabs), not whatever is in front; elsewhere: a toast to go there
     const s = m.sid && S.sessions.get(m.sid), key = s ? "s:" + s.id : sideKey(), here = key === sideKey();
     const spec = m.t === "show" ? { kind: "web", url: m.url, title: m.title } : { kind: "file", path: m.path, line: m.line || undefined };
+    if (!s && !winInUse()) {  // (whose it is unknown, Req #70: only the window in use opens it; the others offer it)
+      toast(`${who}${m.t === "show" ? `shows “${m.title}”` : `opened ${basename(m.path)}`} — click to show it beside`, () => openSide(spec, { focus: true }));
+      return;
+    }
     if (!s) openSide(spec, { focus: false, key });  // (a session's: the server put it there; its side event shows it)
     const what = m.t === "show" ? `shows “${m.title}”` : `opened ${basename(m.path)}`;
     if (here) toast(`${who}${what} in the side tab`);

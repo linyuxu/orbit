@@ -141,6 +141,16 @@ class Driver:
     # the process over (ProcessDriver). Not reattachable: closed at a restart, and resumed as before.
     reattachable = False
 
+
+    def owns_pid(self, pids: set[int]) -> bool:
+        """One of these processes is its agent's (an `orbit-agent` started under the agent, with no $ORBIT_SESSION:
+        a harness that keeps its own environment). Its process, and the one a request went to; a driver that attaches
+        to an agent it did not start says which pid is that agent's here."""
+        for p in (getattr(self, "proc", None), getattr(self, "req_proc", None)):
+            pid = getattr(p, "pid", None)
+            if isinstance(pid, int) and pid in pids:
+                return True
+        return False
     def __init__(self, *, session_id: str, cwd: str, model: str, mode: str, emit: Emit, resume: bool,
                  fork_from: str = "", state_dir: str = "", effort: str = ""):
         self.effort = effort

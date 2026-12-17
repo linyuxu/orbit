@@ -3010,6 +3010,26 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_function(f"() => !document.querySelector({json.dumps(mark)})", timeout=5000)  # (its highlight gone)
             page.evaluate("closeFile(S.file); 0")
 
+    def test_a_page_of_no_known_session_opens_in_the_window_in_use(self):
+        """(Req #70) An agent's page whose session is not known (no $ORBIT_SESSION, none found) opens beside the window
+        in use only (the one focused last); every other window offers it in a toast, not a copy beside each."""
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 1280, "height": 860})
+            try:
+                one, two = ctx.new_page(), ctx.new_page()
+                for pg in (one, two):
+                    self.open(pg)
+                    pg.evaluate("document.hasFocus = () => false; removeEventListener('focus', markWinInUse); closeAllSides(); 0")  # (no stray focus: the test says which is in use)
+                one.evaluate("localStorage.setItem('orbit.winInUse', WIN_ID); 0")  # (the window in use)
+                m = {"t": "show", "id": "x1", "url": "https://example.com/report", "title": "Report", "by": "", "sid": ""}
+                for pg in (one, two):
+                    pg.evaluate(f"agentOpened({json.dumps(m)}); 0")
+                one.wait_for_function("() => (sideEntry() || {list: []}).list.some(x => x.url === 'https://example.com/report')", timeout=3000)
+                self.assertFalse(two.evaluate("(sideEntry() || {list: []}).list.some(x => x.url === 'https://example.com/report')"), name)
+                self.assertIn("click to show it beside", two.inner_text("#toast"), name)
+            finally:
+                ctx.close()
+
     def test_a_pdf_highlight_finds_a_word_split_at_a_line_end(self):
         """A PDF's question is highlighted though its text ran over a line's end with a hyphen: "retrieval-" / "augmented"
         on the page, "retrievalaugmented" as selected (hyphens are not compared, as whitespace is not)."""

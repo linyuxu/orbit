@@ -31,6 +31,18 @@ class Agents:
         s = self.sessions.get(sid or "")
         return s.name if s else ""
 
+    def whoami(self, pids: set[int]) -> str:
+        """The session whose agent is one of these processes (an `orbit-agent` without $ORBIT_SESSION sends its
+        ancestors' pids), else ""."""
+        for s in list(self.sessions.values()):
+            d = getattr(s, "driver", None)
+            try:
+                if d is not None and d.owns_pid(pids):
+                    return s.id
+            except Exception:  # (one driver's failure is no answer for the others)
+                continue
+        return ""
+
     def _by_sid(self, sid: str | None) -> str:
         return sid if sid and sid in self.sessions else ""
 

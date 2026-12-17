@@ -746,6 +746,9 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._json({"fleet": self.desk.fleet()})
         if p == "/api/shells":
             return self._json({"shells": self.desk.shells.list()})
+        if p == "/api/whoami":  # ?pids=1,2,…: an orbit-agent with no $ORBIT_SESSION, its ancestors: whose agent it runs under
+            pids = {int(x) for x in parse_qs(u.query).get("pids", [""])[0].split(",") if x.strip().isdigit()}
+            return self._json({"sid": self.desk.whoami(pids) if pids else ""})
         if p == "/api/shells/stream":
             return self._shell_mux()
         m = re.fullmatch(r"/api/shell/(\w+)/stream", p)
