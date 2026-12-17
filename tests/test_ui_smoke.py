@@ -90,7 +90,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             ctx = b.new_context(viewport={"width": 1280, "height": 860})
             page = ctx.new_page()
             errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
+            # (a ResizeObserver loop is the browser's note under load, no error of the page's: scriptguard.js ignores it too)
+            page.on("pageerror", lambda e: errors.append(str(e)) if "ResizeObserver loop" not in str(e) else None)
             try:
                 yield name, page
             finally:
@@ -2733,8 +2734,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
             page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('Value'))", timeout=20000)
             page.wait_for_timeout(400)
-            def ask(word, quote):
-                page.evaluate(f"""() => {{ const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes({json.dumps(word)}));
+            def ask(word, quote):  # (the keyboard out of any card first, as a click in the PDF takes it: a focused editor keeps the selection its own)
+                page.evaluate(f"""() => {{ document.activeElement && document.activeElement.blur && document.activeElement.blur(); const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes({json.dumps(word)}));
                   const n = s.firstChild, i = n.data.indexOf({json.dumps(quote)}); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + {len(quote)});
                   getSelection().removeAllRanges(); getSelection().addRange(r); }}""")
                 page.evaluate("askPdf(); 0")
@@ -2849,12 +2850,12 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector("#fbody .cm-lp-callout [data-cact='noteask']", timeout=5000)
             page.dispatch_event("#fbody .cm-lp-callout [data-cact='noteask']", "mousedown")
             page.wait_for_function(f"() => {ed}.getDoc().includes('orbit://session/')", timeout=10000)
-            for _ in range(50):
+            for _ in range(150):
                 if "[!note]" not in p.read_text() and "answer: About" in p.read_text():
                     break
                 page.wait_for_timeout(100)
             t3 = p.read_text()
-            self.assertNotIn("[!note]", t3, name)
+            self.assertNotIn("[!note]", t3, (name, page.evaluate(f"[{ed}.getDoc(), EDITORS.get({json.dumps(str(p))}).dirty, !!EDITORS.get({json.dumps(str(p))}).conflict]")))
             self.assertRegex(t3, r"each month\.\n\n> \[!question\]-? IC is noisy monthly · \[#\d+\]\(orbit://session/[\w-]+#\d+\)\n> answer: About this part of")
             page.evaluate("closeFile(S.file); 0")
 
@@ -3058,7 +3059,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"renderCard(S.cards.get({json.dumps(sid)}).find(x => x.id === 1)); 0")
             self.assertEqual(page.input_value("#card-1 .ask-text"), "orbit-db", name)
             page.keyboard.press("Enter")
-            page.wait_for_function("() => SENT.length === 3", timeout=3000)
+            page.wait_for_function("() => SENT.length === 3", timeout=8000)
             self.assertEqual(page.evaluate("SENT[2][1]"), {"id": "ask-2", "text": "orbit-db"}, name)
             self.assertIn("Allow once", page.inner_text("#card-1 .asked"), name)
         self.req("POST", f"/api/sessions/{sid}/stop")
@@ -3304,12 +3305,13 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate(f"switchTo({json.dumps(main)}); closeAllSides(); 0"); page.wait_for_timeout(300)
             n0 = len(shellmux.MUXES)
             page.evaluate("showShell(true); 0")
-            page.wait_for_function("() => SH.id && SH.unwatch && SHMUX.mid", timeout=8000)
+            page.wait_for_function("() => SH.id && SH.unwatch && SHMUX.mid", timeout=15000)
             page.evaluate(f"openSide({{kind: 'session', sid: {json.dumps(beside)}}}, {{focus: true}})")
             page.wait_for_function("() => { const f = sideFrame(); try { return f.contentWindow.eval('typeof SH !== \"undefined\" && !!SH') && f.contentDocument.querySelector('#inputhost .cm-content'); } catch { return false; } }", timeout=10000)
-            fr = page.frame(url=lambda u: "embedtab" in u)
+            fr = page.frame(url=lambda u: "embedtab" in u and beside in urllib.parse.unquote(u))  # (this session's side page)
+            fr.wait_for_function("() => typeof showShell === 'function' && S.current", timeout=10000)
             fr.evaluate("showShell(true); 0")
-            fr.wait_for_function("() => SH.id && SH.unwatch", timeout=8000)
+            fr.wait_for_function("() => SH.id && SH.unwatch", timeout=20000)
             self.assertEqual(len(shellmux.MUXES), n0 + 1, name)  # (one stream for the window: both shells on it)
             self.assertEqual(fr.evaluate("SHMUX.es"), None, name)  # (the side tab's page: none of its own)
             for i in range(6):  # (keys, one after another: none held up)

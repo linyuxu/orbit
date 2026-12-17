@@ -474,7 +474,7 @@ addEventListener("message", e => {
   if (e.origin !== location.origin || !e.data || !e.data.orbit) return;
   const m = e.data;
   if (EMBED) {
-    if (m.orbit === "focus") focusMain();
+    if (m.orbit === "focus") { if (typeof focusMain === "function") focusMain(); else addEventListener("load", () => focusMain(), { once: true }); }  // (a page still loading: modal.js not run yet)
     else if (m.orbit === "do" && EMBED.kind === "session") { if (m.what === "shell") toggleShell(); else if (m.what === "terminal") toggleTerminal(); }
     else if (m.orbit === "zoom") setZoom(m.z, false);
     else if (m.orbit === "prefs") applyPrefs(m.p, false);

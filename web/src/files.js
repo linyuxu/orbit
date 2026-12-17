@@ -198,7 +198,15 @@ function fileEdited(path) {
   if (!was) { renderTabs(); renderFileHead(); renderStatus(); }
 }
 /* Save with the hash the editor started from; a 409 means someone else (often the agent) wrote the file. */
-async function saveFile(path, { force = false, explicit = false } = {}) {
+/* One file's saves one after another: two at once sent the same base hash, and the second came back a conflict (the
+   disk had the first): an edit saved as an answer was being written, a note turned into a question, was refused. */
+function saveFile(path, opts = {}) {
+  const ed = EDITORS.get(path);
+  if (!ed || !ed.ed) return Promise.resolve(true);
+  const run = () => saveFileNow(path, opts);
+  return (ed.saveChain = (ed.saveChain || Promise.resolve()).then(run, run));
+}
+async function saveFileNow(path, { force = false, explicit = false } = {}) {
   const ed = EDITORS.get(path);
   if (!ed || !ed.ed) return true;
   if (!ed.dirty && !force) return true;
