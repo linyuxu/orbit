@@ -176,5 +176,97 @@ class DeskPointsTest(test_skeleton.SkeletonTest):
         self.assertEqual(self.req("POST", "/api/settings", {"week_template": "a\nb"})[0], 400)
 
 
+
+BUILD_PY = """
+def register_routes(get, post):
+    get(r"/api/acme/hello/(\\w+)", lambda r: {"hi": r.match.group(1), "x": r.query.get("x"), "desk": type(r.desk).__name__})
+    post(r"/api/acme/echo", lambda r: ({"got": r.body}, 201))
+    get(r"/api/acme/boom", lambda r: 1 / 0)
+    get(r"/api/sessions", lambda r: {"shadow": True})  # (Orbit's own route comes first)
+
+
+def on_start(desk):
+    desk.acme_started = True
+"""
+
+
+class BuildTest(unittest.TestCase):
+    """A build's page files and server modules (Req #73: server/build.py), from $ORBIT_BUILD: its scripts and styles in
+    the page, before main.js; its routes after Orbit's; on_start with the desk; a module that fails skipped."""
+    req = test_skeleton.SkeletonTest.req
+    _serve = classmethod(test_skeleton.SkeletonTest._serve.__func__)
+    _unserve = classmethod(test_skeleton.SkeletonTest._unserve.__func__)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.btmp = tempfile.TemporaryDirectory()
+        b = Path(cls.btmp.name)
+        (b / "web").mkdir(); (b / "server").mkdir()
+        (b / "web" / "20-acme.js").write_text("window.ACME = 1;\n")
+        (b / "web" / "10-base.js").write_text("window.BASE = 1;\n")
+        (b / "web" / "acme.css").write_text("#acme { color: red; }\n")
+        (b / "web" / "readme.txt").write_text("not the page's\n")
+        (b / "server" / "acme.py").write_text(BUILD_PY)
+        (b / "server" / "broken.py").write_text("raise RuntimeError('nope')\n")
+        (b / "server" / "_helper.py").write_text("raise SystemExit('never imported')\n")
+        os.environ["ORBIT_BUILD"] = str(b)
+        try:
+            test_skeleton.SkeletonTest.setUpClass.__func__(cls)
+        finally:
+            del os.environ["ORBIT_BUILD"]
+
+    @classmethod
+    def tearDownClass(cls):
+        test_skeleton.SkeletonTest.tearDownClass.__func__(cls)
+        cls.btmp.cleanup()
+
+    def get_raw(self, path):
+        import urllib.error, urllib.request
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=10) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, ""
+
+    def test_the_page_has_the_builds_files_before_main(self):
+        code, html = self.get_raw("/")
+        self.assertEqual(code, 200)
+        a, b, main = (html.index(f'<script src="{x}"></script>') for x in ("/build/10-base.js", "/build/20-acme.js", "/src/main.js"))
+        self.assertTrue(html.index('<script src="/src/ext.js"></script>') < a < b < main)
+        self.assertLess(html.index('<link rel="stylesheet" href="/build/acme.css">'), html.index("</head>"))
+        self.assertNotIn("readme.txt", html)
+        self.assertEqual(self.get_raw("/build/20-acme.js"), (200, "window.ACME = 1;\n"))
+        self.assertEqual(self.get_raw("/build/../server/acme.py")[0], 404)
+        self.assertEqual(self.get_raw("/build/nope.js")[0], 404)
+
+    def test_routes_after_orbits_and_on_start(self):
+        self.assertEqual(self.req("GET", "/api/acme/hello/bob?x=1"), (200, {"hi": "bob", "x": "1", "desk": "Desk"}))
+        self.assertEqual(self.req("POST", "/api/acme/echo", {"a": [1]}), (201, {"got": {"a": [1]}}))
+        code, d = self.req("GET", "/api/acme/boom")
+        self.assertEqual(code, 500); self.assertIn("ZeroDivisionError", d["error"])
+        self.assertIn("sessions", self.req("GET", "/api/sessions")[1])  # (Orbit's, not the build's)
+        self.assertEqual(self.req("GET", "/api/acme/nothing")[0], 404)
+        self.assertTrue(getattr(self.desk, "acme_started", False))
+        errors = self.srv.RequestHandlerClass.build.errors
+        self.assertTrue(any("broken.py" in e for e in errors), errors)
+        self.assertFalse(any("_helper" in e for e in errors), errors)
+
+    def test_no_build_leaves_the_page_as_it_is(self):
+        from orbit.server.build import Build
+        b = Build(Path(self.btmp.name) / "none", Path(self.btmp.name) / "none")
+        self.assertEqual(b.load(None).page(b"<head></head><script src=\"/src/main.js\"></script>"),
+                         b"<head></head><script src=\"/src/main.js\"></script>")
+
+    def test_meeting_prep_takes_the_builds_context(self):
+        from orbit.workspace import notes
+        note = Path(notes.root()) / "meeting.md"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("# Plan\n")
+        with mock.patch.object(self.desk, "fleet_ask", return_value={"session": {"id": "f", "name": "Fleet"}, "card": {"id": 1}}) as fa:
+            code, _ = self.req("POST", "/api/calendar/prep", {"event": {"title": "Plan"}, "path": str(note), "context": "Acme says: ship it"})
+        self.assertEqual(code, 200)
+        self.assertIn("More context:\nAcme says: ship it", fa.call_args[0][0])
+        self.desk.card_hooks.pop(("f", 1), None)
+
 if __name__ == "__main__":
     unittest.main()

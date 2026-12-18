@@ -107,6 +107,8 @@
 .mav { width:22px; height:22px; flex:none; border-radius:var(--r-s); background:var(--sel); color:var(--av-fg); display:grid; place-items:center;
   font-size:calc(11px * var(--ui-k)); font-weight:calc(600 + var(--wd)); overflow:hidden; }
 .mav.sm { width:16px; height:16px; font-size:calc(9.5px * var(--ui-k)); border-radius:4px; }
+.mav.img { overflow:hidden; background:none; }
+.mav.img img { width:100%; height:100%; object-fit:cover; display:block; }
 .xrow.mrow .nm { font-size:calc(13.5px * var(--ui-k)); font-weight:calc(600 + var(--wd)); color:var(--ink); flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mb { flex:none; font-size:calc(11px * var(--ui-k)); font-weight:calc(600 + var(--wd)); }
 .mb.now { color:var(--ok); }

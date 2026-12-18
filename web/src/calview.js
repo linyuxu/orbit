@@ -16,6 +16,8 @@ const calRange = ev => ev.all_day ? "all day" : `${hm24(ev.start)}–${hm24(ev.e
 const calInitial = s => (String(s || "?").trim().replace(/^[^\p{L}\p{N}]+/u, "")[0] || "?").toUpperCase();
 /* A person's square: their initial. */
 function calAvatar(name, cls = "") {
+  const pic = extAvatar(name);  // (a build's picture of that person: ext.js)
+  if (pic) return `<span class="mav img${cls}" title="${esc(name || "")}"><img src="${esc(pic)}" alt=""></span>`;
   return `<span class="mav${cls}" title="${esc(name || "")}">${esc(calInitial(name))}</span>`;
 }
 function calAccepted(ev) {
@@ -101,7 +103,8 @@ function calOpenHtml(ev, k) {
   const people = guests.length ? `<div class="mpeople">${guests.map(g => `<span class="mchip ${esc(g.status || "")}" title="${esc(g.name)}${g.status ? " · " + esc(g.status) : ""}">${calAvatar(g.name, " sm")}${esc(g.name)}</span>`).join("")}</div>` : "";
   const desc = (ev.notes || "").trim();
   const rel = calRelated(ev);
-  const relHtml = rel.map(s => `<span class="mses" data-ses="${esc(s.id)}" title="Open beside (the side pane)">${sessionMark(s, 12)}${esc(s.name)}</span>`).join("");
+  const relHtml = rel.map(s => `<span class="mses" data-ses="${esc(s.id)}" title="Open beside (the side pane)">${sessionMark(s, 12)}${esc(s.name)}</span>`).join("") +
+    extRelated(ev).map((x, i) => `<span class="mses" data-xrel="${esc(k)}|${i}" title="${esc(x.title || x.label)}">${esc(x.label)}</span>`).join("");
   return `<div class="cal-open" data-for="${esc(k)}">` +
     `<div class="mline">${esc([dayLabel(ev.start), calRange(ev), ev.calendar, ev.location, ev.recurring ? "repeats" : ""].filter(Boolean).join(" · "))}</div>` +
     people +
@@ -183,6 +186,8 @@ $("#xview").addEventListener("click", e => {
   const join = t.closest("[data-join]"); if (join) { done(); const r = XV.rows.find(x => x.k === join.dataset.join); if (r) openUrl(r.ev.link); return; }
   const blk = t.closest("[data-blk]"); if (blk) { done(); const d = +blk.dataset.blk; if (XV.blocks.has(d)) XV.blocks.delete(d); else XV.blocks.add(d); renderX(); return; }
   const ses = t.closest("[data-ses]"); if (ses) { done(); openSide({ kind: "session", sid: ses.dataset.ses }, { focus: true }); return; }
+  const xr = t.closest("[data-xrel]");  // a build's related item (ext.js)
+  if (xr) { done(); const [k, i] = xr.dataset.xrel.split("|"), r = XV.rows.find(x => x.k === k), it = r && extRelated(r.ev)[+i]; if (it && it.run) extTry("calendar related", () => it.run(r.ev)); return; }
   const url = t.closest("[data-url]"); if (url) { done(); openUrl(url.dataset.url); return; }
   const act = t.closest("[data-ma]");
   if (act) {

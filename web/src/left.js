@@ -166,7 +166,18 @@ function revealFile(path) {
 /* ===================================================================== left panel: Sessions · Files · Notes · Misc */
 const plist = $("#plist");
 const PTABS = [["sessions", "Groups", 10], ["files", "Files", 20], ["notes", "Notes", 30], ["misc", "Misc", 40]];
-const ptabs = () => PTABS;
+const ptabs = () => EXT.panelTabs.length ? [...PTABS, ...EXT.panelTabs.map(t => [t.id, t.label, t.order == null ? 50 : t.order])].sort((a, b) => a[2] - b[2]) : PTABS;
+const extTab = () => extPanelTab(S.left.tab);  // (the tab in front, a build's: ext.js)
+/* A build's tab: its render(el), or its rows drawn as the Misc tab's, moved through and opened as every tab's. */
+function renderExtPanel(t) {
+  if (t.render) { PROWS = []; extTry(`panel ${t.id}`, () => t.render(plist, { filter: S.filter })); return; }
+  PROWS = (extTry(`panel ${t.id}`, () => t.rows(S.filter), []) || []).map(r => ({ ...r, k: String(r.k) }));
+  if (!PROWS.some(r => r.k === S.pcursor)) S.pcursor = (PROWS[0] || {}).k || null;
+  plist.innerHTML = PROWS.length ? PROWS.map(r => `<div class="prow misc ext${r.k === S.pcursor ? " kc" : ""}" data-k="${esc(r.k)}"${r.title ? ` title="${esc(r.title)}"` : ""}>` +
+    (r.html != null ? r.html : `${r.icon ? `<span class="mi">${I(r.icon, 13)}</span>` : ""}<span class="nm">${esc(r.name || "")}</span><span class="fd">${esc(r.hint || "")}</span>`) + `</div>`).join("")
+    : `<div class="pempty">${S.filter ? `Nothing matches “${esc(S.filter)}”.` : "Nothing here."}</div>`;
+  revealCursor();
+}
 const panelFocused = () => !EMBED && !$("#left").hidden && $("#left").contains(document.activeElement);
 function applyLeft() {
   if (EMBED) return;
@@ -202,6 +213,7 @@ function setPanelTab(tab) {
   const same = tab === S.left.tab;  // (the tab in front clicked again: its cursor stays)
   S.left.tab = tab; S.filter = ""; if (!same) S.pcursor = null; saveUi();
   if (tab === "misc") loadCalToday();
+  else if (extPanelTab(tab)) { const t = extPanelTab(tab); if (t.focus) extTry(`panel ${tab}`, () => t.focus()); }
   else if (tab !== "sessions") {  // (the file where the keyboard is: a side tab's too)
     refreshTree(panelRoot());
     const f = focusCtx().path;
@@ -370,16 +382,18 @@ function renderLeft() {
   if (PRESS.on) { PRESS.later = true; $("#left").classList.toggle("kb", panelFocused()); return; }
   PRESS.later = false;
   $("#left").classList.toggle("kb", panelFocused());
-  if (!PTABS.some(t => t[0] === S.left.tab)) S.left.tab = "sessions";  // (a tab this Orbit no longer has)
+  if (!ptabs().some(t => t[0] === S.left.tab)) S.left.tab = "sessions";  // (a tab this Orbit no longer has)
   const tab = S.left.tab;
   $("#ptabs").innerHTML = ptabs().map(([id, label]) =>
     `<button class="ptab${tab === id ? " cur" : ""}" data-ptab="${esc(id)}" title="${esc(label)} (⌘⇧[ ⌘⇧] switch)">${esc(label)}</button>`).join("");
   $("#followbtn").innerHTML = I("crosshair", 14);
   $("#followbtn").classList.toggle("on", S.follow);
   $("#paddbtn").innerHTML = I("plus", 14);
-  $("#paddbtn").title = tab === "files" ? "New file" : tab === "notes" ? "New note" : tab === "misc" ? "New schedule" : "New session (⌘N)";
-  const ph = { sessions: "Filter groups", files: "Filter files", notes: "Filter notes", misc: "Filter schedules" }[tab];
-  $("#pfbox").title = { sessions: "Type to filter sessions and tabs (fuzzy: name, folder, group)", files: "Type to filter files (fuzzy path)", notes: "Type to filter notes (fuzzy)", misc: "Type to filter schedules and meetings" }[tab];
+  const xt = extTab();
+  $("#paddbtn").hidden = !!xt && !xt.add;
+  $("#paddbtn").title = xt ? xt.addTitle || `New (${xt.label})` : tab === "files" ? "New file" : tab === "notes" ? "New note" : tab === "misc" ? "New schedule" : "New session (⌘N)";
+  const ph = xt ? xt.placeholder || `Filter ${xt.label.toLowerCase()}` : { sessions: "Filter groups", files: "Filter files", notes: "Filter notes", misc: "Filter schedules" }[tab];
+  $("#pfbox").title = xt ? "Type to filter" : { sessions: "Type to filter sessions and tabs (fuzzy: name, folder, group)", files: "Type to filter files (fuzzy path)", notes: "Type to filter notes (fuzzy)", misc: "Type to filter schedules and meetings" }[tab];
   $("#pfbox").classList.toggle("has", !!S.filter);
   const fp = filterPos();
   if (touchFilter()) {  // a touch screen: a text field (no keys to type into the list; the on-screen keyboard needs a field)
@@ -393,6 +407,7 @@ function renderLeft() {
   renderMachineFilter();
   if (tab === "files" || tab === "notes") return renderFilesPanel();
   if (tab === "misc") return renderMiscPanel();
+  if (xt) return renderExtPanel(xt);
   PROWS = sessionRows();
   if (!PROWS.some(r => r.k === S.pcursor)) {
     const here = PROWS.find(r => r.kind === "session" && r.sid === S.current && r.gid === S.group);
@@ -782,6 +797,7 @@ function recenter(box, el) {  // ⌃L: middle, then top, then bottom (a press af
 function openRow(r, { focus = true, pinned = false } = {}) {
   if (!r) return;
   if (S.left.tab === "misc") return openMiscRow(r);
+  if (extTab()) { const t = extTab(); if (t.open) extTry(`panel ${t.id}`, () => t.open(r, { focus })); return; }
   if (S.left.tab !== "sessions") {
     if (r.kind === "week") { weekNote(); return; }
     if (r.kind === "root" || r.kind === "fsec" || r.kind === "ldir") { toggleRoot(r); return; }
@@ -861,6 +877,7 @@ function rowMenu(r, where) {
     if (r.kind === "event") return eventMenu(r.ev, where);
     return;
   }
+  if (extTab()) { const t = extTab(); if (t.menu) extTry(`panel ${t.id}`, () => t.menu(r, where)); return; }
   if (S.left.tab !== "sessions") {
     if (r.kind === "week" || r.kind === "note") return;
     if (r.kind === "goto") return gotoFolder();
@@ -1016,6 +1033,8 @@ function panelKey(e, combo) {
   // The Files tab, its filter empty: ⌥W copy · ⌃W cut · ⌃Y paste (⌘C ⌘X ⌘V), ⇧↑ ⇧↓ select, ⌘⌫ to the Trash (fileops.js)
   if (S.left.tab === "files" && !S.filter && typeof filesOpsKey === "function" && filesOpsKey(combo)) return true;
   if (combo === "Escape") { S.filter = ""; renderLeft(); focusMain(); return true; }
+  const xt = extTab();
+  if (xt && xt.keys && extTry(`panel ${xt.id}`, () => xt.keys(e, combo, prow()), false)) return true;
   const tab = S.left.tab;
   const r = prow();
   const mv = { ArrowDown: 1, ArrowUp: -1, "C:KeyN": 1, "C:KeyP": -1, PageDown: 2, PageUp: -2, "C:KeyV": 2, "A:KeyV": -2,
@@ -1080,7 +1099,7 @@ $("#ptabs").addEventListener("mousedown", e => {
   e.preventDefault(); setPanelTab(b.dataset.ptab); focusPanel();
 });
 $("#followbtn").addEventListener("click", () => { S.follow = !S.follow; saveUi(); followPanel(); renderLeft(); });
-$("#paddbtn").addEventListener("click", () => S.left.tab === "files" && ctxRoot() ? newFileIn(ctxRoot()) : S.left.tab === "notes" ? newNote() : S.left.tab === "misc" ? scheduleDialog()
+$("#paddbtn").addEventListener("click", () => extTab() ? extTry(`panel ${S.left.tab}`, () => extTab().add && extTab().add()) : S.left.tab === "files" && ctxRoot() ? newFileIn(ctxRoot()) : S.left.tab === "notes" ? newNote() : S.left.tab === "misc" ? scheduleDialog()
   : menu([{ label: "New session", key: "⌘N", run: () => newSession() }, { label: "New group…", run: () => newGroup() }, { label: "Resume another session…", run: attachDialog },
                  { sep: true }, { label: "Other machines…", run: remotesDialog }, { label: "Add a machine…", run: addRemote }], { anchor: $("#paddbtn") }));
 /* The filter: drawn text typed into from the list (keys), or on a touch screen a text field (touch.js sets the class). */
@@ -1128,6 +1147,7 @@ plist.addEventListener("contextmenu", e => {
   const el = e.target.closest(".prow[data-k]");
   const at = { at: { x: e.clientX, y: e.clientY } };
   if (el) { S.pcursor = el.dataset.k; renderLeft(); rowMenu(prow(), at); }
+  else if (extTab()) { const t = extTab(); if (t.menu) extTry(`panel ${t.id}`, () => t.menu(null, at)); }
   else if (S.left.tab === "misc") menu([{ label: "New schedule…", run: () => scheduleDialog() }, { label: "Settings…", key: "⌘,", run: settingsDialog }], at);
   else if (S.left.tab === "files") menu([{ label: "Add a folder to Places…", run: gotoFolder }, ctxRoot() ? { label: "Refresh", run: () => refreshTree(ctxRoot(), true) } : null].filter(Boolean), at);
   else if (S.left.tab !== "sessions" && panelRoot()) folderMenu(panelRoot(), at);  // empty space = the folder's menu

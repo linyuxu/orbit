@@ -430,6 +430,14 @@ function fileMenu(path, where) {
 /* A file's items: its tab's menu, and the documents' menu (docmenu.js) on its page with nothing selected. */
 function fileMenuItems(path) {
   const t = fileTabs().find(x => x.path === path);
+  const xv = extView(path);
+  if (xv) return [  // a build's view: its own items, and what every tab has
+    EMBED ? null : { label: "Open in side tab", run: () => openSide({ kind: "file", path }) },
+    ...(xv.menu ? extTry(`view ${xv.prefix} menu`, () => xv.menu(path), []) || [] : []),
+    t && !EMBED ? { sep: true } : null,
+    t && !EMBED ? { label: "Move to", sub: () => moveTabItems(path, S.group) } : null,
+    t && !EMBED ? { label: "Close", key: "⌘W", run: () => closeFile(path) } : null,
+  ].filter(Boolean);
   const root = ctxRoot();
   return [
     { label: "Open", run: () => openFile(path, { pinned: true }) },

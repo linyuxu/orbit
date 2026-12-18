@@ -64,7 +64,8 @@ def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: lis
     if desk.live is None:
         from orbit.services.live import Live
         desk.live = Live(desk)
-    handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port})
+    from orbit.server.build import Build
+    handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port, "build": Build.here().load(desk)})
     binds = list(binds or ["127.0.0.1"])
     if "0.0.0.0" in binds:
         binds = ["0.0.0.0"]  # every address, this machine's included (one socket: the same port twice would clash)

@@ -126,8 +126,8 @@ const inFolder = (p, root) => !!root && (p === root || p.startsWith(root.replace
 /* A view tab: a main tab like a file's, showing one of Orbit's own views (orbit:calendar) instead of a file. */
 const VIEWS = { "orbit:calendar": { kind: "calendar", title: "Calendar", icon: "calendar" },
                 "orbit:schedules": { kind: "schedules", title: "Schedules", icon: "clock" } };
-const isView = p => typeof p === "string" && (Object.prototype.hasOwnProperty.call(VIEWS, p) || isWebTab(p));  // (a site: webtab.js)
-const viewInfo = p => isWebTab(p) ? webTabInfo(p) : VIEWS[p];
+const isView = p => typeof p === "string" && (Object.prototype.hasOwnProperty.call(VIEWS, p) || isWebTab(p) || !!extView(p));  // (a site: webtab.js; a build's view: ext.js)
+const viewInfo = p => isWebTab(p) ? webTabInfo(p) : extView(p) ? extViewInfo(p) : VIEWS[p];
 const ctxRoot = () => EMBED && EMBED.root && S.file && S.file.startsWith(EMBED.root + "/") ? EMBED.root  // a side tab's own repo
   : isView(S.file) ? (cur() ? cur().cwd : null)
   : S.file && !(cur() && (inFolder(S.file, cur().cwd) || inFolder(S.file.replace(/^\/private/, ""), cur().cwd.replace(/^\/private/, "")))) ? fileRoot(S.file)

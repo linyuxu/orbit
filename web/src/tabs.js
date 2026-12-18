@@ -35,13 +35,16 @@ function placeFocus(key, was) {
 }
 /* Show the session view, the file view or ± Review in the main pane. */
 function showMain() {
-  const isX = xOn(), isW = isWebTab(S.file), isFile = !!S.file && !isX && !isW;
+  const isX = xOn(), isW = isWebTab(S.file), xv = extView(S.file), isFile = !!S.file && !isX && !isW && !xv;
   if (xKind() !== "home" && typeof homeUnshown === "function") homeUnshown();
   $("#sessview").hidden = !!S.file || EMBED_REVIEW || isX;
   $("#fileview").hidden = !isFile;
   $("#webtab").hidden = !isW;
   $("#reviewview").hidden = !EMBED_REVIEW;
   $("#xview").hidden = !isX;
+  $("#extview").hidden = !xv;
+  if (xv) { extMount(S.file, xv); return; }
+  extMount(null);
   if (!isX && XN.editing) leaveCalNote(false);  // left the Calendar tab while writing its note: saved
   if (isX) { if (EMBED_X) renderX(); else { renderStatus(); loadX(); } return; }
   if (isW) { showWebTab(S.file); return; }

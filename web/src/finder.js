@@ -247,6 +247,7 @@ function openFinder(start, { side = false, opener } = {}) {
     { name: "Notes", empty: S.vault ? "No notes yet: ⌘⇧D opens this week's." : "No vault: Settings → Notes.", items: () => noteItems(side), live: (t, signal) => noteSearch(t, signal, side) },
     { name: "History", empty: "Type to search every session's requests and answers, and the notes.", search: t => historyItems(t, side) },
     OTHER_TAB,
+    ...EXT.finderTabs.map(x => ({ name: x.name, empty: x.empty, ...(x.search ? { search: q => x.search(q, side) } : { items: () => x.items(side) }) })),  // (a build's: ext.js)
   ] });
 }
 /* Other sessions: everything that can be resumed and is not in the Sessions tab, newest first. Orbit's own closed

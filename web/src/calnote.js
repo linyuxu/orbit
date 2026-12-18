@@ -23,7 +23,8 @@ async function prepMeeting(ev, sid = "") {
   try {
     const path = await ensureMeetingNote(ev);
     if (XN.prepping.has(path)) { toast(`${XN.prepping.get(path)} is already preparing “${ev.title || "the meeting"}”`); return; }
-    const r = await api("POST", "/api/calendar/prep", { event: ev, path, ...(sid ? { session: sid } : {}) });
+    const context = await extPrepContext(ev);  // (a build's: ext.js)
+    const r = await api("POST", "/api/calendar/prep", { event: ev, path, ...(sid ? { session: sid } : {}), ...(context ? { context } : {}) });
     XN.prepping.set(path, r.session.name);
     if (!EMBED) openSide({ kind: "session", sid: r.session.id }, { focus: false });  // the helper at work, beside
     toast(`${r.session.name} is preparing “${ev.title || "the meeting"}”: the brief goes into its note`);

@@ -212,7 +212,10 @@ $("#sideweb").addEventListener("click", e => {
    URL, with :line after a file's if wanted. */
 function urlLead(q, side = false) {
   q = q.trim();
-  if (EMBED || !q) return [];
+  if (!q) return [];
+  const built = EXT.urlLeads.flatMap(fn => extTry("url lead", () => fn(q, side), []) || []);  // (a build's first: ext.js)
+  if (built.length) return built;
+  if (EMBED) return [];
   if (/^file:\/\//i.test(q)) { try { q = decodeURIComponent(new URL(q).pathname); } catch { return []; } }  // (file:///…: its path)
   const order = (tab, beside) => side ? [beside, tab] : [tab, beside];
   const path = pathLead(q);

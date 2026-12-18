@@ -317,6 +317,8 @@ body.dragsort, body.dragsort * { cursor:grabbing !important; -webkit-user-select
 /* A site as a main tab (webtab.js): its bar (as a side tab's), its frame */
 #webtab { flex:1; min-height:0; display:flex; flex-direction:column; background:var(--bg); }
 #webtab[hidden] { display:none; }
+#extview { flex:1; min-height:0; overflow:auto; background:var(--bg); }
+#extview[hidden] { display:none; }
 #webframes { flex:1; min-height:0; display:flex; flex-direction:column; }
 #webframes iframe { flex:1; width:100%; border:0; background:#fff; }
 #webframes iframe[hidden] { display:none; }

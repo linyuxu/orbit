@@ -51,6 +51,7 @@ function connect() {
   es.onerror = () => { if (!EMBED) $("#sb-state").innerHTML = `<span class="dot notready"></span><span>server unreachable — retrying</span>`; };
 }
 function liveIn(m) {
+    extLive(m);  // (a build's handlers: ext.js)
     if (typeof homeSoon === "function" && HOME_EVENTS.has(m.t)) homeSoon();  // (a group's home in front: drawn again, soon)
     if (m.t === "machines") { S.machines = m.machines || []; renderLeft(); renderTabs(); return; }
     if (m.t === "live") { if (!EMBED) voiceEvent(m); return; }

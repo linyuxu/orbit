@@ -141,9 +141,10 @@ class Meetings:
         return out
 
     # ---------- Prep: a Fleet helper prepares you for a meeting; its brief is appended to the meeting's note
-    def meeting_prep(self, event: dict, path: str, session: str = "") -> dict:
+    def meeting_prep(self, event: dict, path: str, session: str = "", context: str = "") -> dict:
         """An agent prepares the user for a meeting; its brief goes into the meeting's note. A Fleet helper, or one of
-        the open sessions (session: its id), so the meeting lands in that session's context."""
+        the open sessions (session: its id), so the meeting lands in that session's context. context: more about it from
+        a build's page code (calendar.prepContext: web/src/ext.js)."""
         from orbit.workspace import files, notes
         note = files._abs(path)
         if not note.is_file():
@@ -156,6 +157,7 @@ class Meetings:
         desc = (event.get("notes") or "").strip()
         text = ("Prepare me for this meeting. Read-only: look things up, change nothing, send or post nothing.\n\n"
                 f"{facts}\n" + (f"- Description:\n{desc[:3000]}\n" if desc else "") +
+                (f"\nMore context:\n{context.strip()[:6000]}\n" if context.strip() else "") +
                 f"\nThe meeting note is {note} (read it: my own notes may say what I want from it). Look for what "
                 "relates to it on this machine: Orbit sessions (`orbit-agent sessions`, `orbit-agent read`), notes in "
                 f"{notes.root()}, recent files and git history in the projects it names.\n\n"

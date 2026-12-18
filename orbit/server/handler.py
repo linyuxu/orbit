@@ -53,6 +53,7 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
     desk: Desk
     port: int
     sharing = None  # orbit.server.sharing.Sharing, set by make_server
+    build = None  # orbit.server.build.Build: a build's page files and routes, set by make_server
     trust_loopback = True  # tests turn it off to play another machine over 127.0.0.1
     stop_server = None  # stops the server (POST /api/shutdown), set by make_server (and main)
 
@@ -466,6 +467,20 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def _index(self, headers: dict | None = None) -> None:
+        """The page, with a build's scripts and styles in it (server/build.py)."""
+        html = (WEB / "index.html").read_bytes()
+        if self.build:
+            html = self.build.page(html)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(html)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(html)
+
     def _file(self, path: Path, cache: bool, headers: dict | None = None) -> None:
         try:
             data = path.read_bytes()
@@ -575,7 +590,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if p == "/" and self.from_remote and "token=" in u.query and "app=1" in u.query:
             # The iPad's home-screen app (its manifest's start_url): its own storage, so the page comes at once with the
             # cookie (no redirect: as the phone's), and the page takes the token out of the address.
-            return self._file(WEB / "index.html", cache=False, headers={"Set-Cookie": self._token_cookie()})
+            return self._index(headers={"Set-Cookie": self._token_cookie()})
         if p in ("/", "/index.html", "/m/"):
             if self.from_remote and "token=" in u.query:
                 # A browser opened the URL with ?token=: a cookie carries it from now on (also for the page's
@@ -589,7 +604,7 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return
             if p.startswith("/m"):
                 return self._mobile_page()
-            return self._file(WEB / "index.html", cache=False)
+            return self._index()
         if p == "/m/manifest.webmanifest":
             return self._mobile_manifest()
         if p == "/manifest.webmanifest":
@@ -599,6 +614,10 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             target = WEB / "m" / m.group(1)
             extra = {"Service-Worker-Allowed": "/m/"} if m.group(1) == "sw.js" else None
             return self._file(target, cache=True, headers=extra)
+        m = re.fullmatch(r"/build/(.+)", p)
+        if m:  # a build's page files (server/build.py)
+            target = self.build.file(m.group(1)) if self.build else None
+            return self._file(target, cache=False) if target else self._json({"error": "not found"}, 404)
         m = re.fullmatch(r"/(vendor|styles|src)/(.+)", p)
         if m:  # the page's files: vendored libraries, its styles and scripts (read from disk: ⌘⇧R loads edits)
             base = (WEB / m.group(1)).resolve()
@@ -963,6 +982,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         if p == "/api/complete-dir":
             q = parse_qs(u.query).get("q", [""])[0]
             return self._json({"dirs": complete_dir(q)})
+        if self.build and self.build.route(self, "GET", p, parse_qs(u.query), None):  # a build's (server/build.py)
+            return
         self._json({"error": "not found"}, 404)
 
     # ------------------------------------------------------------------ PUT
@@ -1402,7 +1423,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(self.desk.meeting_note(b.get("event") or {}, bool(b.get("create"))))
             if p == "/api/calendar/prep":  # a Fleet helper prepares the user for a meeting, into its note
                 try:
-                    return self._json(self.desk.meeting_prep(b.get("event") or {}, str(b.get("path", "")), str(b.get("session") or "")))
+                    return self._json(self.desk.meeting_prep(b.get("event") or {}, str(b.get("path", "")), str(b.get("session") or ""),
+                                                                str(b.get("context") or "")))
                 except KeyError:
                     return self._json({"error": "no such session"}, 404)
             if p == "/api/attach-session" and b.get("machine"):  # another machine's conversation: resumed there
@@ -1629,6 +1651,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             return self._json({"error": f"no such file: {e}"}, 404)
         except (ValueError, RuntimeError, OSError) as e:
             return self._json({"error": str(e)}, 400)
+        if self.build and self.build.route(self, "POST", p, parse_qs(u.query), b):  # a build's (server/build.py)
+            return
         self._json({"error": "not found"}, 404)
 
 

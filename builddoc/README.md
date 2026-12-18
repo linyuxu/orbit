@@ -20,6 +20,7 @@ When this spec and the old code disagree, this spec wins. Every rule here has a 
 | `features/asks.md` | The agent needs the user: permissions and questions answered on the request's card (Codex, Claude Code, OpenCode) | written, built |
 | `features/dictation.md` | Dictation: speech as text for any input (🎤, right ⌥), transcribed with the session's terms and cleaned up | written, built |
 | `features/asides.md` | Quote Anywhere and Ask Anywhere: a question asked where the text is, in an answer, a Markdown file or a PDF | written, built (experimental) |
+| `features/build.md` | Extension points: what a build (a fork, an in-house variant) adds without editing Orbit's files: page hooks (`window.orbit`), its scripts and styles, server routes and start | written, built |
 | `features/{sessions,cards,notes,search,calendar,schedule}.md` | One file per module: purpose, user stories, data, API, keys, edge cases | to write (files: `features/files.md`) |
 | `data.md` | Every persisted file and its schema, data root, recovery | to write |
 | `agent-api.md` | `orbit-agent` CLI, HTTP `/api/*`, SSE, Orbit-for-agents (`[orbit]` line, `ctx`, `open`, `show`), display rule for agents | to write |
