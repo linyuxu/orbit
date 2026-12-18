@@ -38,6 +38,7 @@ SETTINGS: dict[str, Any] = {
     "key_voice": "MS:KeyV",    # the key that starts / ends a voice call: ⌘⇧V
     **LIVE_DEFAULTS,  # GPT Live voice (Settings → Voice): live_model, live_voice, … (orbit/services/live/config.py)
 }
+ORBIT_SETTINGS = dict(SETTINGS)  # Orbit's own defaults (a build's go over SETTINGS: server/build.py)
 UNNAMED = "unnamed"  # a session given no name (⌘N with the field empty, a rename to nothing): a quick start, named later
 OPEN_IN = ("default", "jetbrains", "vscode", "side")
 KEY_COMBO = re.compile(r"Fn|(?:Alt|Meta|Control|Shift)Right|(?:M?C?A?S?):(?:|Key[A-Z]|Digit\d|F\d{1,2}|Space|Enter|Backspace|Tab|Backquote|Minus|Equal|"

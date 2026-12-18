@@ -7,6 +7,7 @@ Run: uv run python -m unittest discover -s tests -v
 
 import json
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -267,6 +268,109 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("More context:\nAcme says: ship it", fa.call_args[0][0])
         self.desk.card_hooks.pop(("f", 1), None)
+
+EARLY_PY = """
+import threading
+import acmepkg  # (from requirements.txt: <home>/build-packages)
+from orbit.drivers.base import Driver, DriverEvent
+
+
+class Echo(Driver):
+    harness, label = "echoh", "Echo"
+
+    def start(self):
+        self.emit(DriverEvent("state", {"state": "ready"}))
+
+    def send(self, text):
+        threading.Timer(0.05, lambda: self.emit(DriverEvent("result", {"ok": True, "text": f"echo {acmepkg.VALUE}"}))).start()
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.emit(DriverEvent("state", {"state": "stopped"}))
+
+    def alive(self):
+        return True
+
+
+def register_drivers(drivers):
+    drivers["echoh"] = Echo
+
+
+def settings_defaults():
+    return {"experimental": True, "acme_inbox": "work", "fleet_harness": 3}  # (3: not a str, skipped)
+"""
+
+
+class BuildEarlyTest(unittest.TestCase):
+    """#75: a build's harnesses in before the Desk restores its sessions, its default settings under what the user set,
+    its packages installed into <home>/build-packages once per requirements.txt."""
+
+    def setUp(self):
+        from orbit.desk.session import DRIVERS, ORBIT_SETTINGS, SETTINGS
+        self.tmp = tempfile.TemporaryDirectory()
+        t = Path(self.tmp.name)
+        (t / "b" / "server").mkdir(parents=True)
+        (t / "b" / "server" / "early.py").write_text(EARLY_PY)
+        (t / "b" / "server" / "requirements.txt").write_text("acmepkg==1.0\n")
+        self.t = t
+        self.env = mock.patch.dict(os.environ, {"ORBIT_BUILD": str(t / "b"), "ORBIT_HOME": str(t / "home")})
+        self.env.start()
+        self.installs = []
+
+        def fake_run(cmd, **kw):  # (no network: the package is written where --target says)
+            self.installs.append(cmd)
+            pkg = Path(cmd[cmd.index("--target") + 1]) / "acmepkg"
+            pkg.mkdir(parents=True, exist_ok=True)
+            (pkg / "__init__.py").write_text("VALUE = 42\n")
+            return __import__("subprocess").CompletedProcess(cmd, 0, "", "")
+        self.run = mock.patch("orbit.server.build.subprocess.run", fake_run)
+        self.run.start()
+
+        def restore():
+            DRIVERS.pop("echoh", None)
+            SETTINGS.clear(); SETTINGS.update(ORBIT_SETTINGS)
+            sys.modules.pop("acmepkg", None)
+            target = str(t / "home" / "build-packages")
+            while target in sys.path:
+                sys.path.remove(target)
+        self.addCleanup(restore)
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.run.stop)
+        self.addCleanup(self.env.stop)
+
+    def desk(self):
+        """As the server starts: the build prepared, then the Desk (its sessions restored)."""
+        from orbit.desk import Desk
+        from orbit.desk.session import DRIVERS
+        from orbit.server.build import Build
+        DRIVERS.pop("echoh", None)  # (as a new process: none of the build's yet)
+        b = Build.here().prepare()
+        d = Desk(self.t / "state")
+        self.addCleanup(d.shutdown)
+        return b, d
+
+    def test_drivers_settings_and_packages_before_the_desk(self):
+        (self.t / "state").mkdir()
+        (self.t / "state" / "settings.json").write_text(json.dumps({"experimental": False, "open_in": "vscode"}))  # (an older file: every key)
+        b, d = self.desk()
+        self.assertEqual(len(self.installs), 1)
+        self.assertEqual(self.installs[0][-4:], ["--target", str(self.t / "home" / "build-packages"), "-r", str(self.t / "b" / "server" / "requirements.txt")])
+        self.assertTrue(any("fleet_harness takes a str" in e for e in b.errors), b.errors)
+        # Orbit's default in an older file is not the user's: the build's wins; a value the user chose stays theirs
+        self.assertEqual((d.settings["experimental"], d.settings["open_in"], d.settings["acme_inbox"], d.settings["fleet_harness"]),
+                         (True, "vscode", "work", ""))
+        sid = d.create(str(self.t), name="echo", harness="echoh")["id"]
+        d.set_settings({"experimental": False})
+        d.save()
+        d.shutdown()
+        # the next start: the package not installed again, the session's harness there before it is restored
+        b, d = self.desk()
+        self.assertEqual(len(self.installs), 1)
+        self.assertEqual(d.settings["experimental"], False)  # (set by the user now: theirs)
+        self.assertEqual(type(d._make_driver(d.sessions[sid], resume=True)).__name__, "Echo")
+
 
 if __name__ == "__main__":
     unittest.main()

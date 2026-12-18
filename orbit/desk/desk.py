@@ -29,7 +29,7 @@ from orbit.desk.layout import Layout
 from orbit.desk.places import Places
 from orbit.desk.sides import Sides
 from orbit.drivers import acp
-from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, SETTINGS, Session, UNNAMED
+from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, ORBIT_SETTINGS, SETTINGS, Session, UNNAMED
 from orbit.drivers.base import session_link
 from orbit.drivers.process import ProcessDriver
 from orbit.services.calendar import Calendar
@@ -95,8 +95,15 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         self.settings_path = state_dir / "settings.json"
         try:
             saved = json.loads(self.settings_path.read_text())
-            self.settings = {**SETTINGS, **{k: v for k, v in saved.items() if k in SETTINGS}}  # (one no longer here: dropped)
-        except (OSError, ValueError):
+            # What the user set wins over the defaults (Orbit's, and a build's: server/build.py). The file says which
+            # keys those are ("_set"); an older one did not: a value other than Orbit's own default was set.
+            if isinstance(saved.get("_set"), list):
+                self.settings_set = {k for k in saved["_set"] if k in saved and k in SETTINGS}
+            else:
+                self.settings_set = {k for k, v in saved.items() if k in SETTINGS and v != ORBIT_SETTINGS.get(k, object())}
+            self.settings = {**SETTINGS, **{k: saved[k] for k in self.settings_set}}  # (one no longer here: dropped)
+        except (OSError, ValueError, AttributeError):
+            self.settings_set = set()
             self.settings = dict(SETTINGS)
         notes.WEEK_TEMPLATE = str(self.settings.get("week_template") or "")  # (a new week note's text, if set)
         # The model each choice ran last ({"claude:": "claude-opus-5-5", "claude:opus": …}): the ⌘N dialog shows
@@ -445,10 +452,12 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             b["live_budget_at"] = time.time()  # (the balance as of now: calls from here on count down from it)
         with self.lock:
             self.settings.update(b)
+            self.settings_set |= set(b)
             snap = dict(self.settings)
+            kept = {**snap, "_set": sorted(self.settings_set)}
         notes.WEEK_TEMPLATE = str(snap.get("week_template") or "")
         tmp = self.settings_path.with_name(f"{self.settings_path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(snap, indent=1))
+        tmp.write_text(json.dumps(kept, indent=1))
         os.replace(tmp, self.settings_path)
         self.broadcast({"t": "settings", "settings": snap})
         return snap

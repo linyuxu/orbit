@@ -53,8 +53,10 @@ def server_info(state: Path, port: int | None, started: float) -> Path:
     return f
 
 
-def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: list[str] | None = None) -> ThreadingHTTPServer:
-    """The HTTP server for desk; also attaches and starts the scheduler (<data root>/schedules.json)."""
+def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: list[str] | None = None,
+                build=None) -> ThreadingHTTPServer:
+    """The HTTP server for desk; also attaches and starts the scheduler (<data root>/schedules.json). build: the
+    build prepared before the Desk was made (server/build.py), else one now (its harnesses and defaults come late)."""
     if desk.scheduler is None:
         desk.scheduler = schedule.Scheduler(desk, schedules or notes.data_root() / "schedules.json")
         desk.scheduler.start()
@@ -65,7 +67,7 @@ def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: lis
         from orbit.services.live import Live
         desk.live = Live(desk)
     from orbit.server.build import Build
-    handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port, "build": Build.here().load(desk)})
+    handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port, "build": (build or Build.here()).load(desk)})
     binds = list(binds or ["127.0.0.1"])
     if "0.0.0.0" in binds:
         binds = ["0.0.0.0"]  # every address, this machine's included (one socket: the same port twice would clash)
@@ -129,6 +131,8 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None:
+    from orbit.server.build import Build
+    build = Build.here().prepare()  # (a build's harnesses and default settings: before the Desk restores its sessions)
     desk = Desk(state_dir(a.state_dir))
     # The agents run in the Harness Server (they outlive this server); the hand-off of the last one is taken, and
     # every process nobody took over ends, before any session can start one (and before the port opens).
@@ -137,7 +141,7 @@ def _serve(a: argparse.Namespace, started: float, info: Path, ctl: dict) -> None
         print(f"orbit: agents run in the Harness Server (pid {desk.hosting['pid']})", flush=True)
     vault = notes.configure(a.data_root)
     binds = ["0.0.0.0"] if a.remote and not a.bind else ["127.0.0.1", *a.bind]
-    srv = make_server(a.port, desk, binds=binds)  # after notes.configure: schedules live in the data root
+    srv = make_server(a.port, desk, binds=binds, build=build)  # after notes.configure: schedules live in the data root
     server_info(desk.state_dir, srv.server_address[1], started)
     print(f"orbit: http://127.0.0.1:{a.port}/  (state {desk.state_dir}, notes {vault})", flush=True)
     if a.remote or a.bind:
