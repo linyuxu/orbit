@@ -28,6 +28,7 @@ from orbit.desk.requests import Requests
 from orbit.desk.layout import Layout
 from orbit.desk.places import Places
 from orbit.desk.sides import Sides
+from orbit.drivers import acp
 from orbit.desk.session import ACTIVE, DEFAULT_GROUPS, DRIVERS, FLEET_GROUP, KEY_COMBO, MODES, OPEN_IN, SETTINGS, Session, UNNAMED
 from orbit.drivers.base import session_link
 from orbit.drivers.process import ProcessDriver
@@ -59,6 +60,7 @@ def hand_over_text(src: Session) -> str:
 
 class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff, AsideFiles):
     def __init__(self, state_dir: Path):
+        acp.register(DRIVERS)  # (the ACP agents' file: drivers/acp.py)
         self._aside_init()
         self.state_dir = state_dir
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -262,6 +264,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
 
     def harnesses(self) -> list[dict]:
         """The harnesses a session can run (the ⌘N dialog): id, display name, the models each offers."""
+        acp.register(DRIVERS)  # (the ACP agents' file edited: its agents as they are now)
         out = []
         for k, cls in DRIVERS.items():
             seen = {key.split(":", 1)[1]: v for key, v in self.seen_models.items() if key.startswith(k + ":")}

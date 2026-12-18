@@ -35,6 +35,21 @@ conversations are offered by ⌘P → Other sessions (Resume). OpenCode asks the
 bypass answers those itself, accept edits the file edits, and anything else waits in OpenCode's own TUI, which ⌘T
 attaches to the session (the tab is marked until it is answered). Design: [builddoc/opencode.md](../builddoc/opencode.md).
 
+**Any agent that speaks ACP** (the Agent Client Protocol, as Zed drives agents: Gemini CLI's `--experimental-acp`, the
+Claude Code and Codex ACP adapters, a `<cli> acp`) is a harness too, one per entry in `~/.orbit/acp-agents.json`
+(read again when it changes; a built-in's id is refused):
+
+```json
+[{"id": "gemini", "label": "Gemini", "command": ["gemini", "--experimental-acp"], "model_flag": "--model",
+  "models": ["gemini-2.5-pro"], "modes": {"plan": "plan", "bypassPermissions": "yolo"}}]
+```
+
+`modes` maps Orbit's modes to the agent's own mode ids (set when its session opens, and in place when changed); Plan
+is offered only when mapped. A permission it asks is answered by the mode (bypass: allowed; accept edits: file edits)
+or waits on the request's card with the agent's own options. ACP has no history call, so Orbit keeps the requests it
+ran for the cards after a restart; the agent's conversation goes on through `session/load` when it can load one.
+Design: [orbit/drivers/acp.py](../orbit/drivers/acp.py).
+
 ## The orbit server and other machines
 
 The **orbit server** (`orbit serve`) is the backend: it owns the agents, their queues, schedules and state
@@ -372,7 +387,8 @@ helper compiled on first use (`swiftc`, into `<state dir>/bin/`); macOS asks onc
 
 ## Integrations
 
-Orbit has no plugin system (removed in 0.2.0): an integration is a change to Orbit's code. A chat bridge or a webhook
+Orbit has no plugin system (removed in 0.2.0); a build adds its own page code, views, panel tabs and server routes
+through the extension points ([builddoc/features/build.md](../builddoc/features/build.md)). A chat bridge or a webhook
 needs none: anything holding the token can send a request through the HTTP API with an origin (`{"label", "url"?,
 "data"?}`), shown as "via …" on the card; its agent is told where its answer goes.
 
@@ -402,7 +418,7 @@ CI (`.github/workflows/test.yml`) runs them on macOS and Linux for every push. T
 |---|---|
 | `orbit/server/` | The orbit server: `handler.py` (Host / Origin / token guards, the GET and POST routes), `streams.py` (SSE), `forward.py` (another machine's sessions, files, shells), `sharing.py` (listening for other machines), `support.py`, `run.py` (`make_server`, `main`) |
 | `orbit/desk/` | Sessions, request queues, cards (rebuilt from the harness's own transcript): `desk.py` (state, events, lifecycle), `session.py`, `driving.py`, `requests.py`, `groups.py`, `fleet.py`, `agents.py` |
-| `orbit/drivers/` | One adapter per harness, all on one engine: `base.py` (the contract; Orbit session → harness conversation ids), `process.py` (the engine: the process, the request's life, Stop, a process that dies), `claude.py` (one long-lived `claude -p --input-format stream-json` per session), `codex.py` (`codex exec --json [resume\|fork]` per request; history from rollouts), `agy.py` (stream-json; history from its SQLite store), `opencode.py` (one `opencode serve` per session: HTTP + its SSE event stream; history and Resume read-only from its SQLite store), `external.py` (conversations started in a terminal), `protocol.py` (any harness that speaks the Orbit Harness Protocol) |
+| `orbit/drivers/` | One adapter per harness, all on one engine: `base.py` (the contract; Orbit session → harness conversation ids), `process.py` (the engine: the process, the request's life, Stop, a process that dies), `claude.py` (one long-lived `claude -p --input-format stream-json` per session), `codex.py` (`codex exec --json [resume\|fork]` per request; history from rollouts), `agy.py` (stream-json; history from its SQLite store), `opencode.py` (one `opencode serve` per session: HTTP + its SSE event stream; history and Resume read-only from its SQLite store), `acp.py` (any ACP agent configured in `~/.orbit/acp-agents.json`: JSON-RPC on stdio; history kept by Orbit), `external.py` (conversations started in a terminal), `protocol.py` (any harness that speaks the Orbit Harness Protocol) |
 | `orbit/machines/` | `remote.py` (the token, the remotes registry), `federation.py` (other servers' sessions, files and shells as this one's: `NAME~ID`, `/@NAME/…`) |
 | `orbit/harness_server/` | The Harness Server: a daemon (stdlib only) that runs the agent processes and journals their output, so they outlive a restart of the server; `client.py` (the launcher the drivers spawn through) |
 | `orbit/workspace/` | `files.py` (tree, read / save, ± Review), `notes.py` (the vault, wiki links, week note), `skills.py` |

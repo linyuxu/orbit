@@ -42,7 +42,7 @@ class HarnessCases:
         cls.work = str((t / "work").resolve())
         cls.state = t / "state"
         cls.store = Path({"codex": os.environ["ORBIT_CODEX_SESSIONS"], "agy": os.environ["ORBIT_AGY_CONVERSATIONS"],
-                          "opencode": str(t / "opencode")}[cls.HARNESS])
+                          "opencode": str(t / "opencode")}.get(cls.HARNESS) or t / cls.HARNESS)
         from orbit.workspace import notes
         os.environ.pop("ORBIT_VAULT", None)
         notes.configure(str(t / "data"))
@@ -927,6 +927,135 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AcpTest(HarnessCases, unittest.TestCase):
+    """A configured ACP agent (drivers/acp.py, Req #72) through every harness case, on tests/fake_acp.py."""
+    HARNESS = "fakeacp"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.acp_tmp = tempfile.TemporaryDirectory()
+        a = Path(cls.acp_tmp.name)
+        py = shlex.quote(sys.executable)
+        (a / "agents.json").write_text(json.dumps([
+            {"id": "fakeacp", "label": "Fake ACP", "command": [sys.executable, str(HERE / "fake_acp.py")], "model_flag": "--model",
+             "models": ["m-1", {"value": "m-2", "label": "Model Two"}], "modes": {"plan": "plan-mode", "bypassPermissions": "yolo"}},
+            {"id": "claude", "command": ["x"]}, {"id": "Bad Id", "command": ["x"]}, {"id": "nocmd"}]))
+        os.environ["ORBIT_ACP_AGENTS"] = str(a / "agents.json")
+        os.environ["FAKE_ACP_STORE"] = str(a / "store")
+        super().setUpClass()
+        cls.store = a / "store"
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        for k in ("ORBIT_ACP_AGENTS", "FAKE_ACP_STORE"):
+            os.environ.pop(k, None)
+        from orbit.desk.session import DRIVERS
+        from orbit.drivers import acp
+        acp.register(DRIVERS)  # (its agents gone again)
+        cls.acp_tmp.cleanup()
+
+    def ask_on(self, sid, cid):
+        """Card cid's question, once it waits."""
+        end = time.time() + 10
+        while time.time() < end:
+            c = next((x for x in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"] if x["id"] == cid), {})
+            q = next((a for a in c.get("asks") or [] if not a["done"]), None)
+            if q:
+                return q
+            time.sleep(0.05)
+        self.fail(f"card {cid} asked nothing")
+
+    def messages(self, method):
+        f = self.store / "messages.log"
+        return [m for m in (json.loads(l) for l in f.read_text().splitlines()) if m.get("method") == method]
+
+    def test_listed_with_models(self):
+        super().test_listed_with_models()
+        h = {x["id"]: x for x in self.req("GET", "/api/harnesses")[1]["harnesses"]}
+        self.assertEqual((h["fakeacp"]["label"], h["fakeacp"]["models"]),
+                         ("Fake ACP", [{"value": "m-1", "label": "m-1"}, {"value": "m-2", "label": "Model Two"}]))
+        self.assertEqual(h["fakeacp"]["modes"], ["default", "acceptEdits", "plan", "bypassPermissions"])
+        self.assertEqual(h["claude"]["label"], "Claude Code")  # (a built-in's id is not an ACP agent's)
+        self.assertNotIn("nocmd", h)
+
+    def test_send_to_card(self):
+        s = self.new_session()
+        self.send(s["id"], "hello")
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(c["answer"], "answer: hello")
+        self.assertEqual([(st["kind"], st["name"], st["summary"], st["done"]) for st in c["steps"]], [("tool", "Bash", "echo hi", True)])
+        init = self.messages("initialize")[-1]["params"]
+        self.assertEqual((init["protocolVersion"], init["clientCapabilities"]["terminal"]), (1, False))
+        self.assertEqual(self.messages("session/new")[-1]["params"], {"cwd": self.work, "mcpServers": []})
+        self.send(s["id"], "think")
+        c = self.wait_card(s["id"], 2, ("completed",))
+        self.assertEqual(c["answer"], "thought: done")
+        self.send(s["id"], "refuse")
+        self.assertEqual(self.wait_card(s["id"], 3, ("error",))["error"], "Fake ACP stopped: refusal")
+
+    def test_mode_and_model_flags(self):
+        s = self.new_session(mode="plan", model="m-1")
+        self.send(s["id"], "flags")
+        self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual(self.argv()[-1][-2:], ["--model", "m-1"])
+        self.assertEqual(self.messages("session/set_mode")[-1]["params"]["modeId"], "plan-mode")
+        # a mode changed in place: set_mode, no new process
+        n = len(self.argv())
+        self.req("POST", f"/api/sessions/{s['id']}/mode", {"mode": "bypassPermissions"})
+        self.send(s["id"], "again")
+        self.wait_card(s["id"], 2, ("completed",))
+        self.assertEqual(self.messages("session/set_mode")[-1]["params"]["modeId"], "yolo")
+        self.assertEqual(len(self.argv()), n)
+
+    def test_permissions_by_mode_or_asked(self):
+        s = self.new_session("asks")
+        self.send(s["id"], "perm")
+        q = self.ask_on(s["id"], 1)
+        self.assertEqual((q["kind"], q["title"], q["default"]), ("command", "Run rm -rf build", "no"))
+        self.assertEqual([o["label"] for o in q["options"]], ["Allow once", "Always allow", "Reject"])
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": q["id"], "option": "always"})
+        self.assertEqual(self.wait_card(s["id"], 1, ("completed",))["answer"], "allowed: always")
+        self.send(s["id"], "edit")
+        q = self.ask_on(s["id"], 2)
+        self.req("POST", f"/api/sessions/{s['id']}/answer", {"id": q["id"], "option": "no"})
+        c = self.wait_card(s["id"], 2, ("completed",))
+        self.assertEqual((c["answer"], c["steps"][0]["error"]), ("rejected: no", True))
+        # Stop while it asks: answered cancelled, the request cancelled
+        self.send(s["id"], "perm")
+        self.ask_on(s["id"], 3)
+        self.req("POST", f"/api/sessions/{s['id']}/stop")
+        self.wait_card(s["id"], 3, ("cancelled",))
+        self.assertEqual(self.messages("session/cancel")[-1]["params"]["sessionId"], self.conversations().pop())
+        # acceptEdits: an edit allowed at once, a command still asked; bypassPermissions: everything allowed
+        e = self.new_session("edits", mode="acceptEdits")
+        self.send(e["id"], "edit")
+        self.assertEqual(self.wait_card(e["id"], 1, ("completed",))["answer"], "allowed: yes")
+        self.send(e["id"], "perm")
+        q = self.ask_on(e["id"], 2)
+        self.req("POST", f"/api/sessions/{e['id']}/answer", {"id": q["id"], "option": "yes"})
+        self.wait_card(e["id"], 2, ("completed",))
+        b = self.new_session("bypass", mode="bypassPermissions")
+        self.send(b["id"], "perm")
+        self.assertEqual(self.wait_card(b["id"], 1, ("completed",))["answer"], "allowed: yes")
+
+    def test_the_file_read_again_when_it_changes(self):
+        from orbit.desk.session import DRIVERS
+        f = Path(os.environ["ORBIT_ACP_AGENTS"])
+        was = f.read_text()
+        try:
+            f.write_text(json.dumps([*json.loads(was), {"id": "other", "label": "Other", "command": "other-acp --stdio"}]))
+            os.utime(f, (time.time() + 5, time.time() + 5))
+            h = {x["id"]: x for x in self.req("GET", "/api/harnesses")[1]["harnesses"]}
+            self.assertEqual(h["other"]["label"], "Other")
+            self.assertEqual(DRIVERS["other"].entry["command"], ["other-acp", "--stdio"])
+        finally:
+            f.write_text(was)
+            os.utime(f, (time.time() + 10, time.time() + 10))
+            self.req("GET", "/api/harnesses")
+        self.assertNotIn("other", DRIVERS)
 
 
 class CodexNamesTest(unittest.TestCase):

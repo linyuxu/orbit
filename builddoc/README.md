@@ -40,7 +40,7 @@ exceptions.
 | Agent-facing CLI and Orbit-for-agents context | A plugin system (removed in 0.2.0: integrations are code changes), graph view, mobile, an in-app browser pane (links open in the system browser; `orbit-agent show` pages and URLs open as a side tab) |
 | Schedule (agents that wake up), Calendar (read-only, optional) | Email, calendar write / sync |
 
-Decided (2026-11-17): **no right panel**: no in-app browser pane; ± Review (⌘⇧I) is a side tab kind. **Harnesses are Claude Code, Codex and agy**, each behind one harness-neutral driver contract (`driver.md`); a new harness is a new driver, never a change to the Desk or the page. (2026-11-23: OpenCode joins them, `opencode.md`.)
+Decided (2026-11-17): **no right panel**: no in-app browser pane; ± Review (⌘⇧I) is a side tab kind. **Harnesses are Claude Code, Codex and agy**, each behind one harness-neutral driver contract (`driver.md`); a new harness is a new driver, never a change to the Desk or the page. (2026-11-23: OpenCode joins them, `opencode.md`.) (2026-12-18: any agent that speaks ACP, one harness per configured entry: `orbit/drivers/acp.py`.)
 
 Decisions still open (待裁):
 

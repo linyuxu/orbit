@@ -12,12 +12,14 @@ from orbit.drivers.agy import AgyDriver
 from orbit.drivers.base import Driver
 from orbit.drivers.claude import ClaudeDriver
 from orbit.drivers.codex import CodexDriver
+from orbit.drivers import acp
 from orbit.drivers.opencode import OpenCodeDriver
 from orbit.services.live.config import DEFAULTS as LIVE_DEFAULTS
 
 
 DRIVERS: dict[str, type[Driver]] = {"claude": ClaudeDriver, "codex": CodexDriver, "agy": AgyDriver,
                                      "opencode": OpenCodeDriver}
+acp.register(DRIVERS)  # the ACP agents configured (drivers/acp.py): read again when the file changes (Desk.harnesses)
 ORBIT_PREFIX = "[orbit] "
 ORBIT_SKILLS = ROOT / "plugin" / "skills"  # Orbit's own skills (also offered by `/` in the input)
 
