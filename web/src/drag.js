@@ -19,6 +19,8 @@
      peers(el) -> [[els], …],      the units it can be placed among, in DOM order (not itself)
      drop(key, prevEl, nextEl),    where it landed: the first element of the peer unit before / after it (or null)
      redraw()                      draws the list again (after a cancelled drag)
+     out(key) -> src | null        optional: dragged out of the box, it opens where it is let go (dropto.js), src
+                                   being what it carries ({kind: "session", sid}, {kind: "tab", key}, paths)
    } */
 const DRAG = { active: false, pending: new Set() };
 /* Dragging near the top or bottom of the list's scroller scrolls it (faster the closer to the edge, or past it), so an
@@ -69,6 +71,7 @@ function dragSort(o) {
       on = true; DRAG.active = true; k = rectScale();
       const sel = getSelection(); if (sel && sel.rangeCount) sel.removeAllRanges();  // (nothing stays selected under it)
       document.body.classList.add("dragsort"); if (typeof hideTip === "function") hideTip();
+      if (o.out) document.body.classList.add("odrag");  // (from the start: over a side panel's page, the moves still come here)
       unit.forEach(el => el.classList.add("dragging"));
       peers.flat().forEach(el => el.classList.add("dragpeer"));
       const L = local({ clientX: x0, clientY: y0 }), u = span(unit);
@@ -105,19 +108,34 @@ function dragSort(o) {
         el.style.transition = ""; el.style.transform = "";  // (…to its place, by the CSS transition)
       }
     };
-    let last = null;
+    let last = null, outSrc, away = false;  // away: out of the box, over where it would open
     const track = ev => { follow(ev); const i = wanted(ev); if (i !== slot) { slot = i; place(i); follow(ev); } };
+    const outside = ev => { const b = o.box.getBoundingClientRect(); return ev.clientX < b.left - 8 || ev.clientX > b.right + 8 || ev.clientY < b.top - 8 || ev.clientY > b.bottom + 8; };
     const move = ev => {
       if (!on && (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5 || !start(ev))) return;
       ev.preventDefault();  // (the pointer passing over text selects none of it)
       last = ev;
+      if (o.out && typeof dropOver === "function") {
+        if (outSrc === undefined) outSrc = o.out(key) || null;
+        if (outSrc && outside(ev)) {
+          if (!away) { away = true; unit.forEach(el => el.classList.add("dragaway")); }
+          dropOver(ev.clientX, ev.clientY, outSrc);
+          return;
+        }
+        if (away) { away = false; unit.forEach(el => el.classList.remove("dragaway")); dropShow(null, 0, 0); }
+      }
       track(ev);
       if (o.axis === "y") edgeScroll(scrollerOf(o.box), ev.clientY, () => track(last));  // (at an edge: the list scrolls under it)
     };
-    const finish = drop => {
+    const finish = (drop, ev) => {
       document.removeEventListener("mousemove", move, true); document.removeEventListener("mouseup", up, true); removeEventListener("keydown", esc, true);
       edgeStop();
       if (!on) return;
+      if (away) {  // let go out of the box: it opens there (or nowhere), the list as it was
+        unit.forEach(el => el.classList.remove("dragaway"));
+        if (drop && ev) dropLet(ev.clientX, ev.clientY, outSrc); else dropEnd();
+        drop = false;
+      } else if (o.out && typeof dropEnd === "function") dropEnd();
       const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };  // the click a drag ends with does nothing
       document.addEventListener("click", swallow, true); setTimeout(() => document.removeEventListener("click", swallow, true), 0);
       unit.forEach(el => { el.classList.add("settling"); el.style.transform = ""; });  // it settles into its place
@@ -133,7 +151,7 @@ function dragSort(o) {
         const redraw = [...DRAG.pending]; DRAG.pending.clear(); redraw.forEach(f => f());
       }, 170);
     };
-    const up = () => finish(true);
+    const up = ev => finish(true, ev);
     const esc = ev => { if (ev.key === "Escape") { ev.stopImmediatePropagation(); ev.preventDefault(); finish(false); } };
     document.addEventListener("mousemove", move, true); document.addEventListener("mouseup", up, true); addEventListener("keydown", esc, true);  // (on the window: before the app's own keys)
   });

@@ -1384,6 +1384,10 @@ dragSort({
     return rows.filter(x => { const r = prowOf(x); return r && ((r.kind === "session" && r.gid !== "fleet") || r.kind === "group") && groupMachine(r.gid) === home; }).map(x => [x]);
   },
   redraw: () => renderLeft(),
+  out: key => {  // (out of the panel: a session or a file tab opens where it is let go, dropto.js)
+    const r = PROWS.find(x => x.k === key);
+    return !r ? null : r.kind === "session" ? { kind: "session", sid: r.sid } : r.kind === "ftab" ? { kind: "ftab", path: r.path } : null;
+  },
   drop: (key, prev, next) => {
     const src = PROWS.find(x => x.k === key), pr = prowOf(prev), nr = prowOf(next);
     if (!src) return renderLeft();

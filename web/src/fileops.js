@@ -126,7 +126,11 @@ function refreshAround(paths) {
 }
 /* The tree's rows, after each draw: which can be dragged, which are cut. */
 function opsDecorate() {
-  if (S.left.tab !== "files" || S.filter) return;
+  if (S.left.tab === "notes" || (S.left.tab === "files" && S.filter)) {  // (a note, a file found: dragged out only, dropto.js)
+    for (const el of plist.querySelectorAll(".prow[data-k]")) { const r = PROWS.find(x => x.k === el.dataset.k); if (r && r.kind === "file") el.draggable = true; }
+    return;
+  }
+  if (S.left.tab !== "files") return;
   const cut = FCLIP.cut ? new Set(FCLIP.paths) : null;
   for (const el of plist.querySelectorAll(".prow.ft[data-k]")) {
     const r = PROWS.find(x => x.k === el.dataset.k); if (!r) continue;
@@ -139,10 +143,25 @@ function opsDecorate() {
 const opsRowAt = el => { const row = el && el.closest && el.closest(".prow[data-k]"); return row ? PROWS.find(x => x.k === row.dataset.k) : null; };
 function opsClearOver() { clearTimeout(FDRAG.timer); FDRAG.over = ""; for (const el of plist.querySelectorAll(".droptgt")) el.classList.remove("droptgt"); }
 const opsCopying = (e, dir) => e.altKey || !FDRAG.path || machineOfPath(FDRAG.path) !== machineOfPath(dir);
+/* A row dragged out of the panel opens where it is let go (dropto.js): ODRAG is what it carries meanwhile, and the
+   side panel's pages let the drag pass over them (body.odrag). */
+let ODRAG = null;
 plist.addEventListener("dragstart", e => {
+  if (S.left.tab === "notes" || (S.left.tab === "files" && S.filter)) {
+    const r = opsRowAt(e.target);
+    if (!r || r.kind !== "file") { e.preventDefault(); return; }
+    ODRAG = { kind: "paths", paths: [rowPath(r)], from: "panel" };
+    document.body.classList.add("odrag");
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("application/x-orbit-path", ODRAG.paths[0]);
+    e.dataTransfer.setData("text/plain", ODRAG.paths[0]);
+    return;
+  }
   if (S.left.tab !== "files") return;
   const r = opsRowAt(e.target), p = opsPath(r);
   if (!p) { e.preventDefault(); return; }
+  ODRAG = { kind: "paths", paths: FSEL.keys.has(r.k) ? selectedPaths(r) : [p], from: "panel" };
+  document.body.classList.add("odrag");
   FDRAG.paths = FSEL.keys.has(r.k) ? selectedPaths(r) : [p];  // (a selected row: the whole selection; another: itself)
   FDRAG.path = FDRAG.paths[0];
   e.dataTransfer.effectAllowed = "copyMove";
@@ -199,6 +218,19 @@ plist.addEventListener("drop", async e => {
   const list = [...(e.dataTransfer.files || [])];
   if (list.length) uploadInto(dir, list);
 });
+// Out of the panel: where it would open, shown; let go there, it opens (before the editors and the input take it as text).
+document.addEventListener("dragover", e => {
+  if (!ODRAG || plist.contains(e.target)) { if (ODRAG) dropShow(null, 0, 0); return; }
+  if (dropOver(e.clientX, e.clientY, ODRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+  else e.dataTransfer.dropEffect = "none";
+}, true);
+document.addEventListener("drop", e => {
+  if (!ODRAG || plist.contains(e.target)) return;
+  e.preventDefault(); e.stopPropagation();
+  const src = ODRAG; ODRAG = null;
+  dropLet(e.clientX, e.clientY, src);
+}, true);
+document.addEventListener("dragend", () => { if (ODRAG) { ODRAG = null; dropEnd(); } }, true);
 // (a folder opened under the drag redraws the rows, the dragged one with them: its dragend may never come)
 for (const t of ["dragend", "drop"]) document.addEventListener(t, () => setTimeout(() => { opsClearOver(); FDRAG.path = ""; FDRAG.paths = []; FDRAG.dragged = Date.now(); }, 0), true);
 /* The mouse in the Files tab (from the panel's mousedown): a row that can be dragged is not redrawn on the press (its

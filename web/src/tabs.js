@@ -399,6 +399,7 @@ dragSort({
   unit: el => [el],
   peers: el => [...$("#tabs").querySelectorAll(".tab")].filter(t => t !== el).map(t => [t]),
   redraw: () => renderTabs(),
+  out: key => ({ kind: "tab", key }),  // (out of the row: beside, dropto.js)
   drop: (key, prev, next) => {
     const keys = allTabKeys().filter(k => k !== key);
     let i = next ? keys.indexOf(tabElKey(next)) : prev ? keys.indexOf(tabElKey(prev)) + 1 : 0;

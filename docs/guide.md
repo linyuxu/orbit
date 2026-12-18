@@ -212,6 +212,12 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   `![name](path)` (an image shows in place) or `[name](path)` (in the app the real path; a paste or a browser drop is
   saved under `~/.orbit/uploads/` first). Dropped on a Markdown file it is copied beside it and linked (`attachments/` +
   `![[name]]` in the vault); on a code file its path is typed in; anywhere else it opens in a tab.
+- **A drag opens where you let it go**, the same for Finder's files (in the app), a row of the left panel (a file, a
+  note, a session, a group's file tab) and a tab: on the tab row it becomes a tab at the line shown; on the side panel
+  it opens beside (files over a session beside go into its input); with no side panel, hold it over the right quarter
+  of the main pane and a zone opens one. A label by the pointer says what letting go will do. A tab dragged beside
+  leaves the row (each tab has its own side panel: it opens beside the one in front then); a folder from Finder shows
+  in the Files panel, or dropped on a folder of the Files tree is copied into it. Esc ends a drag of a tab or a row.
 - **The Files panel is a file manager**, on this Mac and across machines. ⌘-click and ⇧-click (⇧↑ ⇧↓) select several;
   ⌥W copies, ⌃W cuts, ⌃Y pastes into the cursor's folder (⌘C ⌘X ⌘V too; the menus have Copy, Cut, Paste here); ⌘⌫
   sends the selection to the Trash. Drag a file or folder onto any folder: on its

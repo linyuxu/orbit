@@ -322,3 +322,16 @@ body.dragsort, body.dragsort * { cursor:grabbing !important; -webkit-user-select
 #webframes { flex:1; min-height:0; display:flex; flex-direction:column; }
 #webframes iframe { flex:1; width:100%; border:0; background:#fff; }
 #webframes iframe[hidden] { display:none; }
+/* Where a drag opens what it carries (dropto.js): a label by the pointer, the line in the tab row, the zone that opens
+   the side panel, the side panel outlined; the side's pages let the drag pass over them. */
+#droplbl { position:fixed; z-index:200; pointer-events:none; padding:3px 9px; border-radius:var(--r-s, 6px); background:var(--accent);
+  color:#fff; font-size:calc(12px * var(--ui-k, 1)); font-weight:500; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+#dropcaret { position:fixed; z-index:200; pointer-events:none; width:3px; border-radius:2px; background:var(--focus); }
+#dropzone { position:fixed; z-index:150; pointer-events:none; display:grid; place-items:center; border-radius:10px;
+  background:color-mix(in srgb, var(--focus) 16%, transparent); outline:2px dashed var(--focus); outline-offset:-8px;
+  color:var(--focus); font-weight:600; animation:dropzone-in .14s ease-out; }
+@keyframes dropzone-in { from { opacity:0; transform:translateX(24px); } }
+#side.droptgt { outline:2px dashed var(--focus); outline-offset:-3px; }
+body.odrag iframe { pointer-events:none; }
+.dragaway { opacity:.45; }
+#droplbl[hidden], #dropcaret[hidden], #dropzone[hidden] { display:none; }

@@ -76,22 +76,11 @@ document.addEventListener("click", e => {
   else if (f) openFile(f.dataset.rfile);
 });
 
-/* Files dropped from Finder. In the app the shell passes real paths (WKWebView never gives the page a drop); in a
-   browser only the session view and the editors take File objects (uploaded). Where it lands decides:
-   a Markdown editor → copied beside it and linked (![[img]] in the vault); a code editor → its paths as text;
-   the session view → paths into the input; anywhere else → the files open in tabs. */
+/* Files dropped from Finder. In the app the shell passes real paths (WKWebView never gives the page a drop): where they
+   are let go decides (dropto.js: a tab, beside, the input, an editor). In a browser only the session view and the
+   editors take File objects (uploaded). An editor gets a Markdown file a copy beside it, linked (![[img]] in the
+   vault), a code file the paths as text. */
 const dropAt = (x, y) => { const k = rectScale(); return { cx: x / S.zoom * k, cy: y / S.zoom * k }; };
-function dropTarget(el) {
-  if (!el) return null;
-  if (el.closest("#fbody .cm-editor") && S.file && EDITORS.get(S.file) && EDITORS.get(S.file).ed) return { kind: "editor", path: S.file };
-  if (el.closest("#sessview") && S.current && !S.file) return { kind: "input" };
-  if (el.closest("#side iframe")) return { kind: "frame", frame: el.closest("iframe") };
-  return { kind: "open" };
-}
-function dropHint(t) {
-  $("#composer").classList.toggle("drop", !!t && t.kind === "input");
-  $("#fbody").classList.toggle("drop", !!t && t.kind === "editor");
-}
 async function dropIntoEditor(path, pos, items) {  // items: [{src}] (paths) or [{file}] (File objects)
   const ed = EDITORS.get(path); if (!ed || !ed.ed) return;
   if (!ed.ed.markdown) {  // code: the paths as text (uploaded first when only the bytes are known)
@@ -125,26 +114,20 @@ async function dropIntoEditor(path, pos, items) {  // items: [{src}] (paths) or 
   if (isNote(path)) { loadNoteNames(); refreshTree(S.vault, true); }
   toast(links.length === 1 ? `Added ${basename(links[0].path)} to ${basename(dirname(links[0].path))}/` : `${links.length} files added to ${basename(dirname(links[0].path))}/`);
 }
+/* The app's native drop (Finder's files, with their paths: app/src/main.rs): where they are let go decides (dropto.js),
+   a label by the pointer says what will happen. Its paths come with "enter" and "drop" (not with "over"). */
+const NATIVE_DROP = { paths: [] };
 window.orbitDrop = ev => {
-  if (modal) { dropHint(null); return; }
-  const { cx, cy } = ev.type === "leave" ? { cx: 0, cy: 0 } : dropAt(ev.x, ev.y);
-  const t = ev.type === "leave" ? null : dropTarget(document.elementFromPoint(cx, cy));
-  if (t && t.kind === "frame") {  // a side tab: its own page decides, in its own coordinates
-    const k = rectScale(), r = t.frame.getBoundingClientRect();
-    try { t.frame.contentWindow.orbitDrop({ ...ev, x: ev.x - r.left / k * S.zoom, y: ev.y - r.top / k * S.zoom }); } catch {}
-    dropHint(null);
-    if (ev.type !== "drop") return;
-    return;
-  }
-  dropHint(ev.type === "drop" ? null : t);
-  if (ev.type !== "drop" || !t || !ev.paths || !ev.paths.length) return;
-  if (t.kind === "editor") { const ed = EDITORS.get(t.path); dropIntoEditor(t.path, ed.ed.posAt(cx, cy), ev.paths.map(src => ({ src }))); }
-  else if (t.kind === "input") insertPaths(ev.paths);
-  else ev.paths.forEach(p => openFile(p));
+  if (modal || ev.type === "leave") { NATIVE_DROP.paths = []; dropEnd(); return; }
+  if (ev.paths && ev.paths.length) NATIVE_DROP.paths = ev.paths;
+  const { cx, cy } = dropAt(ev.x, ev.y), src = { kind: "paths", paths: NATIVE_DROP.paths, from: "finder" };
+  if (!src.paths.length) return;
+  if (ev.type === "drop") { NATIVE_DROP.paths = []; dropLet(cx, cy, src); return; }
+  dropOver(cx, cy, src);
 };
 // A browser drop outside the session view and the editors must not navigate the page away to the file.
 document.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
-document.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); toast("Drop it on the input or into a file"); } });
+document.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); toast("Drop it on the input or into a file (in the Orbit app, anywhere: it opens there)"); } });
 $("#sessview").addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("#composer").classList.add("drop"); } });
 $("#sessview").addEventListener("dragleave", e => { if (!e.relatedTarget || !$("#sessview").contains(e.relatedTarget)) $("#composer").classList.remove("drop"); });
 $("#sessview").addEventListener("drop", e => {

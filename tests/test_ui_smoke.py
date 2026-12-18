@@ -2745,6 +2745,127 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click(".afpop.apdf [data-apnotes]")
             page.wait_for_function(f"() => S.file === {json.dumps(notes['path'])}", timeout=5000)
 
+    def test_a_drag_opens_where_it_is_let_go(self):
+        """One rule for every drag that opens something (dropto.js): Finder's files (the app's native drop), a session
+        row of the left panel, a main tab, a Files row. The tab row: a tab at the line shown; the side panel: beside
+        (files over a session beside: its input); no side panel: the main pane's right quarter, held, opens it; the
+        session view: the input; a folder: the Files panel. A label by the pointer says which before it is let go."""
+        d = Path(self.work) / "drops"
+        d.mkdir(exist_ok=True)
+        for f in ("one.md", "two.py", "three.txt", "four.txt"):
+            (d / f).write_text(f + "\n")
+        sid = self.new_session("drops")["id"]
+        other = self.new_session("drops beside")["id"]
+        lbl = "(() => { const l = document.getElementById('droplbl'); return l && !l.hidden ? l.textContent : ''; })()"
+        center = lambda page, sel: page.evaluate(f"(() => {{ const r = document.querySelector({json.dumps(sel)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); closeAllSides(); 0"); page.wait_for_timeout(200)
+            native = lambda typ, x, y, paths=None: page.evaluate(f"orbitDrop({json.dumps({'type': typ, 'x': x, 'y': y, **({'paths': paths} if paths else {})})}); 0")
+            # Finder → the tab row, before the session's tab: a tab there
+            r = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(); return [t.left + 4, t.top + t.height / 2]; })()")
+            native("enter", r[0], r[1], [str(d / "one.md")])
+            self.assertEqual(page.evaluate(lbl), "Open as tab", name)
+            self.assertTrue(page.evaluate("!document.getElementById('dropcaret').hidden"), name)
+            native("drop", r[0], r[1], [str(d / "one.md")])
+            page.wait_for_function(f"() => S.file === {json.dumps(str(d / 'one.md'))}", timeout=5000)
+            self.assertEqual(page.evaluate("allTabKeys()[0]"), "f:" + str(d / "one.md"), name)
+            self.assertEqual(page.evaluate(lbl), "", name)  # (gone once let go)
+            # Finder → the main pane's right quarter with no side panel: held, a zone opens it beside
+            page.evaluate(f"switchTo({json.dumps(sid)}); closeAllSides(); 0")
+            page.wait_for_function("() => !S.side && document.querySelector('#side').hidden", timeout=5000); page.wait_for_timeout(150)
+            mc = page.evaluate("(() => { const r = document.querySelector('#maincol').getBoundingClientRect(); return [r.right - 40, r.top + r.height / 2]; })()")
+            native("enter", mc[0], mc[1], [str(d / "two.py")])
+            self.assertEqual(page.evaluate(lbl), "", name)  # (not yet: passing by opens nothing)
+            page.wait_for_timeout(350); native("over", mc[0], mc[1])
+            self.assertEqual(page.evaluate(lbl), "Open beside", name)
+            self.assertTrue(page.evaluate("!document.getElementById('dropzone').hidden"), name)
+            native("drop", mc[0], mc[1], [str(d / "two.py")])
+            page.wait_for_function(f"() => S.side && S.side.path === {json.dumps(str(d / 'two.py'))}", timeout=5000)
+            # Finder → the side panel (a file there): another side tab
+            sc = center(page, "#sideframes")
+            native("enter", sc[0], sc[1], [str(d / "three.txt")])
+            self.assertEqual(page.evaluate(lbl), "Open beside", name)
+            native("drop", sc[0], sc[1], [str(d / "three.txt")])
+            page.wait_for_function(f"() => S.side && S.side.path === {json.dumps(str(d / 'three.txt'))}", timeout=5000)
+            # Finder → a session beside: its input
+            page.evaluate(f"openSide({{ kind: 'session', sid: {json.dumps(other)} }}, {{ focus: false }}); 0")
+            page.wait_for_function(f"() => S.side && S.side.sid === {json.dumps(other)}", timeout=5000)
+            fr = None
+            for _ in range(80):
+                fr = next((f for f in page.frames if other in urllib.parse.unquote(f.url)), None)
+                if fr:
+                    try:
+                        if fr.evaluate("typeof insertPaths === 'function' && !!S.current"):
+                            break
+                    except Exception:
+                        pass
+                page.wait_for_timeout(100)
+            native("enter", sc[0], sc[1], [str(d / "four.txt")])
+            self.assertEqual(page.evaluate(lbl), "Add to its input", name)
+            native("drop", sc[0], sc[1], [str(d / "four.txt")])
+            fr.wait_for_function("() => (input.value || '').includes('four.txt')", timeout=5000)
+            # Finder → the session view: the input (as before); a folder: the Files panel
+            page.evaluate("closeAllSides(); 0"); page.wait_for_timeout(150)
+            cv = center(page, "#conv")
+            native("enter", cv[0], cv[1], [str(d / "one.md")])
+            self.assertEqual(page.evaluate(lbl), "Add to input", name)
+            native("drop", cv[0], cv[1], [str(d / "one.md")])
+            self.assertIn("one.md", page.evaluate("input.value"), name)
+            page.evaluate("input.value = ''; saveDraft(); 0")
+            r = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(); return [t.left + 4, t.top + t.height / 2]; })()")
+            page.evaluate("S.left.shown = false; applyLeft(); 0")
+            native("enter", r[0], r[1], [str(d)])
+            native("drop", r[0], r[1], [str(d)])
+            page.wait_for_function("() => S.left.shown && S.left.tab === 'files'", timeout=5000)
+            native("leave", 0, 0)
+            # a session row of the left panel → the right quarter, held: beside
+            page.evaluate("setPanelTab('sessions'); 0"); page.wait_for_timeout(200)
+            row = f"#plist .prow.ss[data-k$={json.dumps(':' + other)}]"
+            rc = center(page, row)
+            page.mouse.move(rc[0], rc[1]); page.mouse.down()
+            page.mouse.move(rc[0] + 30, rc[1], steps=3); page.mouse.move(mc[0], mc[1], steps=8)
+            page.wait_for_timeout(350); page.mouse.move(mc[0] - 2, mc[1], steps=2)
+            self.assertEqual(page.evaluate(lbl), "Open beside", name)
+            page.mouse.up()
+            page.wait_for_function(f"() => S.side && S.side.kind === 'session' && S.side.sid === {json.dumps(other)}", timeout=5000)
+            page.wait_for_timeout(250)
+            # a main file tab → the side panel: beside, out of the row
+            page.evaluate(f"openFile({json.dumps(str(d / 'three.txt'))}, {{ pinned: true }}); 0"); page.wait_for_timeout(200)
+            page.evaluate(f"openSide({{ kind: 'session', sid: {json.dumps(other)} }}, {{ focus: false }}); 0")  # (its own side panel: each main tab has one)
+            page.wait_for_function("() => S.side && !document.querySelector('#side').hidden", timeout=5000); page.wait_for_timeout(200)
+            tc = center(page, f"#tabs .tab[data-file={json.dumps(str(d / 'three.txt'))}]")
+            sc = center(page, "#sideframes")
+            page.mouse.move(tc[0], tc[1]); page.mouse.down()
+            page.mouse.move(tc[0] + 20, tc[1] + 10, steps=3); page.mouse.move(sc[0], sc[1], steps=10)
+            self.assertEqual(page.evaluate(lbl), "Open beside", name)
+            page.mouse.up()
+            page.wait_for_function(f"() => S.side && S.side.path === {json.dumps(str(d / 'three.txt'))}", timeout=5000)
+            page.wait_for_timeout(250)
+            self.assertNotIn("f:" + str(d / "three.txt"), page.evaluate("allTabKeys()"), name)
+            page.evaluate("closeAllSides(); 0")
+            # a row of the Files panel → the tab row (a drag of the page's own: out of the panel, it opens)
+            page.evaluate(f"closeFile({json.dumps(str(d / 'one.md'))}); S.left.shown = true; applyLeft(); setPanelTab('files'); revealFile({json.dumps(str(d / 'one.md'))}); 0")
+            page.wait_for_selector('#plist .prow[data-k$="one.md"]', timeout=5000)
+            r = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(); return [t.left + 4, t.top + t.height / 2]; })()")
+            page.drag_and_drop('#plist .prow[data-k$="one.md"]', "#tabs", target_position={"x": 4, "y": r[1] - page.evaluate("document.querySelector('#tabs').getBoundingClientRect().top")})
+            page.wait_for_function(f"() => S.file === {json.dumps(str(d / 'one.md'))} && allTabKeys()[0] === {json.dumps('f:' + str(d / 'one.md'))}", timeout=5000)
+            self.assertEqual(page.evaluate(lbl), "", name)
+            # Finder → a folder of the Files tree: copied into it
+            (d / f"in-{name}").mkdir(exist_ok=True)
+            page.evaluate(f"refreshTree(panelRoot(), true); revealFile({json.dumps(str(d / f'in-{name}' / 'x'))}); 0")
+            page.wait_for_selector(f'#plist .prow[data-k$="in-{name}"]', timeout=5000)
+            fc = center(page, f'#plist .prow[data-k$="in-{name}"]')
+            native("enter", fc[0], fc[1], [str(d / "four.txt")])
+            self.assertEqual(page.evaluate(lbl), f"Copy into in-{name}", name)
+            native("drop", fc[0], fc[1], [str(d / "four.txt")])
+            for _ in range(50):
+                if (d / f"in-{name}" / "four.txt").exists():
+                    break
+                page.wait_for_timeout(100)
+            self.assertTrue((d / f"in-{name}" / "four.txt").exists(), name)
+            self.assertTrue((d / "four.txt").exists(), name)  # (a copy: Finder's stays)
+
     def test_a_card_over_a_pdf_form_is_over_its_fields(self):
         """A PDF with a form: PDF.js gives each field a z-index one step over the last (0, 2, 4 …); in the PDF's own
         stacking they went over the card under the text (z 5 and up), which then could not be read or typed in. Each
