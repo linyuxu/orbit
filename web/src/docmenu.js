@@ -6,7 +6,8 @@
    - an image: Copy image · Save image to Downloads · Quote image (into the session, an attachment) · Open in the viewer;
    - a link: Open · Open beside · Copy link (a file's link: Open in Orbit, Reveal in Finder, Copy path too);
    - nothing selected: the document's own (a PDF: zoom, go to page, its notes; a page: zoom, its notes; an answer: its
-     menu, cards.js answerMenu; a file: Paste, Select all, Find, then its tab's menu).
+     menu, cards.js answerMenu; a request: copy it, its link, quote it; the rest of a conversation: the session's
+     menu; a file: Paste, Select all, Find, then its tab's menu).
    Ask and Note show where they can be kept (Ask Anywhere on; an answer's notes: the session's notes file). */
 function docSelItems({ q, ask = null, note = null }) {
   const sp = q.file && typeof sideSession === "function" ? sideSession() : null;
@@ -118,6 +119,30 @@ function docMenuAnswer(e) {
   e.preventDefault();
   menu(items, docAt(e));
   return true;
+}
+
+/* ---------- the rest of the conversation: a selection (a request's text, a step's) gets the selection's items; a
+   request with nothing selected its own (copy it, its link, quote it); anywhere else the session's menu (its tab's). */
+function docMenuConversation(e, s) {
+  const at = docAt(e), q = String(getSelection() || "").trim() && typeof quoteSource === "function" ? quoteSource() : null;
+  e.preventDefault();
+  if (q && q.text.trim()) { menu(docSelItems({ q }), at); return; }
+  const a = e.target.closest("a[href]"); if (a) { menu(docLinkItems(a.getAttribute("href")), at); return; }
+  const card = e.target.closest(".card"), req = e.target.closest(".req");
+  const c = card && (S.cards.get(s.id) || []).find(x => "card-" + x.id === card.id);
+  if (req && c && c.text) {
+    const rq = { text: c.text, ref: `${s.name} #${c.id} (request)` };
+    menu([
+      { label: "Copy request", run: () => copyText(c.text) },
+      { label: "Copy as quote", run: () => copyText(quoteBlock(rq)) },
+      EMBED ? null : { label: `Quote into ${s.name}`, key: "Q", run: () => quoteTo(rq, s.id) },
+      { label: "Copy link", run: () => copyText(`orbit://session/${s.id}#${c.id}`) },
+      { sep: true },
+      EMBED ? null : { label: "Search in Orbit", key: "⌘⇧F", run: () => searchOrbit(c.text) },
+    ].filter(Boolean), at);
+    return;
+  }
+  tabMenu(s.id, at);
 }
 
 /* ---------- a file (its editor): a selection, a link, an image; else Paste, Select all, Find and its tab's menu */

@@ -349,9 +349,8 @@ $("#cards").addEventListener("contextmenu", e => {
     if (answerMenu(c, { at: { x: e.clientX, y: e.clientY } })) e.preventDefault();
     return;
   }
-  if (!fr || !s) return;
-  e.preventDefault();
-  fileRefMenu(fr.dataset.fref, s.cwd, { at: { x: e.clientX, y: e.clientY } });
+  if (fr && s) { e.preventDefault(); fileRefMenu(fr.dataset.fref, s.cwd, { at: { x: e.clientX, y: e.clientY } }); return; }
+  if (s && typeof docMenuConversation === "function") docMenuConversation(e, s);  // (the rest: a request, steps, the gaps)
 });
 /* Links open in the system browser. In the app shell a WebView ignores target=_blank, so the server opens them. */
 /* The app shell's bridge: a hidden frame navigates to http://orbit-shell.invalid/<what>?url=…, which the shell cancels
