@@ -42,6 +42,9 @@
 .pdfbar .pdfzoom { min-width:44px; text-align:center; font-variant-numeric:tabular-nums; }
 .pdfscroll { position:absolute; top:31px; left:0; right:0; bottom:0; overflow:auto; outline:none; }
 .pdfscroll .pdfViewer .page { margin:10px auto; box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 1px var(--line); }
+/* Each page keeps its layers to itself: PDF.js numbers a form's fields z-index 0, 2, 4 … (as many as it has), which in
+   the PDF's own stacking went over the cards beside the pages (asides.js, z 5 and up). */
+.pdfscroll .pdfViewer .page { isolation:isolate; }
 .pdfmsg { position:absolute; top:40%; left:0; right:0; text-align:center; color:var(--ink-3); }
 .backlinks { flex:none; border-top:1px solid var(--line); background:var(--note-bg); max-height:35%; display:flex; flex-direction:column; }
 .backlinks .bh { height:28px; flex:none; display:flex; align-items:center; gap:6px; padding:0 14px; font-size:calc(12px * var(--ui-k)); color:var(--ink-3); cursor:default; border:0; background:none; width:100%; text-align:left; }

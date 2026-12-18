@@ -57,6 +57,29 @@ def text_pdf(path, pages):
     Path(path).write_bytes(bytes(out))
 
 
+def form_pdf(path, text, fields=20):
+    """A one-page PDF form: a line of text at the top, then `fields` text fields (AcroForm widgets) under it, listed from
+    the bottom of the page up: PDF.js draws them as inputs over the page, each with a z-index higher than the last, so
+    the fields right under the text have the highest."""
+    body = f"BT /F1 18 Tf 72 740 Td ({text}) Tj ET".encode()
+    n0 = 6  # (the widgets' first object number)
+    widgets = [f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (f{i}) /Rect [72 {130 + i * 30} 540 {154 + i * 30}] /F 4 /P 5 0 R /DA (/Helv 12 Tf 0 g) >>"
+               for i in range(fields)]
+    refs = " ".join(f"{n0 + i} 0 R" for i in range(fields))
+    objs = [f"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{refs}] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> /NeedAppearances true >> >>",
+            "<< /Type /Pages /Kids [5 0 R] /Count 1 >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            f"<< /Length {len(body)} >>\nstream\n{body.decode()}\nendstream",
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /Helv 3 0 R >> >> /Contents 4 0 R /Annots [{refs}] >>",
+            *widgets]
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    out += f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    Path(path).write_bytes(bytes(out))
+
+
 @unittest.skipIf(sync_playwright is None, "Playwright is not installed (uv run --with playwright …)")
 class UiSmokeTest(test_skeleton.SkeletonTest):
     maxDiff = None
@@ -2721,6 +2744,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.locator("#fbody .page[data-page-number='1'] .textLayer mark.ahl").locator("visible=true").first.click(); page.wait_for_selector(".afpop.apdf", timeout=3000)
             page.click(".afpop.apdf [data-apnotes]")
             page.wait_for_function(f"() => S.file === {json.dumps(notes['path'])}", timeout=5000)
+
+    def test_a_card_over_a_pdf_form_is_over_its_fields(self):
+        """A PDF with a form: PDF.js gives each field a z-index one step over the last (0, 2, 4 …); in the PDF's own
+        stacking they went over the card under the text (z 5 and up), which then could not be read or typed in. Each
+        page keeps its layers to itself (isolation), so a card is over every field."""
+        self.experimental(True)
+        for name, page in self.each():
+            pdf = os.path.join(self.work, f"form-{name}.pdf")
+            form_pdf(pdf, "Fill in the application form")
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(pdf)}, {{pinned: true}}); 0")
+            page.wait_for_function("document.querySelectorAll('#fbody .annotationLayer input').length >= 20", timeout=20000)
+            page.wait_for_function("[...document.querySelectorAll('#fbody .textLayer span')].some(x => x.textContent.includes('application'))", timeout=20000)
+            page.wait_for_timeout(300)
+            page.evaluate("""() => { const s = [...document.querySelectorAll('#fbody .textLayer span')].find(x => x.textContent.includes('application'));
+              const n = s.firstChild, i = n.data.indexOf('application'); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 11);
+              getSelection().removeAllRanges(); getSelection().addRange(r); }""")
+            page.evaluate("askPdf(); 0")
+            page.wait_for_selector(".afpop.apdf", timeout=5000); page.wait_for_timeout(200)
+            top = page.evaluate("Math.max(...[...document.querySelectorAll('#fbody .annotationLayer section')].map(x => +x.style.zIndex || 0))")
+            self.assertGreater(top, page.evaluate("+document.querySelector('.afpop.apdf').style.zIndex"), name)  # (the case: fields numbered over it)
+            hits = page.evaluate("""(() => { const r = document.querySelector('.afpop.apdf').getBoundingClientRect(), out = [];
+              for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) { const e = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+                out.push(!!(e && e.closest('.afpop'))); } return out; })()""")
+            self.assertEqual(hits, [True] * 9, name)
+            page.click(".afpop.apdf .cm-content"); page.keyboard.type("can I sign it?")
+            self.assertIn("can I sign it?", page.evaluate("ASIDE_CARDS[0].ed.getDoc()"), name)
 
     def test_cards_over_a_pdf_stay_and_are_windows(self):
         """(Req #68, #69) Cards over a PDF stay until closed, several at once, the one pressed in front; one with
