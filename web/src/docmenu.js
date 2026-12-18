@@ -6,7 +6,7 @@
    - an image: Copy image · Save image to Downloads · Quote image (into the session, an attachment) · Open in the viewer;
    - a link: Open · Open beside · Copy link (a file's link: Open in Orbit, Reveal in Finder, Copy path too);
    - nothing selected: the document's own (a PDF: zoom, go to page, its notes; a page: zoom, its notes; an answer: its
-     menu, cards.js answerMenu; a Markdown file: the system's, for spelling and paste).
+     menu, cards.js answerMenu; a file: Paste, Select all, Find, then its tab's menu).
    Ask and Note show where they can be kept (Ask Anywhere on; an answer's notes: the session's notes file). */
 function docSelItems({ q, ask = null, note = null }) {
   const sp = q.file && typeof sideSession === "function" ? sideSession() : null;
@@ -120,7 +120,7 @@ function docMenuAnswer(e) {
   return true;
 }
 
-/* ---------- a Markdown file (its editor): a selection, a link, an image; else the system's menu */
+/* ---------- a file (its editor): a selection, a link, an image; else Paste, Select all, Find and its tab's menu */
 function docMenuFile(e, path, ed) {
   const v = ed.ed && ed.ed.view; if (!v) return false;
   const r = v.state.selection.main, pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -136,7 +136,20 @@ function docMenuFile(e, path, ed) {
   if (l && !l.wiki) { e.preventDefault(); menu(docLinkItems(l.url, path), docAt(e)); return true; }
   const img = e.target.closest && e.target.closest("img");
   if (img) { e.preventDefault(); menu(docImageItems(img.currentSrc || img.src), docAt(e)); return true; }
-  return false;
+  // nothing selected: editing (Paste where it was clicked, Select all, Find), then the file's own menu (its tab's)
+  e.preventDefault();
+  if (pos != null && r.empty) v.dispatch({ selection: { anchor: pos } });
+  v.focus();
+  menu([
+    { label: "Paste", key: "⌘V", run: () => navigator.clipboard.readText().then(t => {
+        const s = v.state.selection.main; v.dispatch({ changes: { from: s.from, to: s.to, insert: t }, selection: { anchor: s.from + t.length }, userEvent: "input.paste" }); v.focus();
+      }, () => toast("Paste: the clipboard could not be read (⌘V pastes)")) },
+    { label: "Select all", key: "⌘A", run: () => { v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }); v.focus(); } },
+    typeof openFind === "function" ? { label: "Find…", key: "⌘F", run: () => { v.focus(); openFind(); } } : null,
+    { sep: true },
+    ...fileMenuItems(path).filter(x => x.label !== "Open"),
+  ].filter(Boolean), docAt(e));
+  return true;
 }
 
 /* ---------- a PDF drawn here (pdfview.js): a selection, a link; else zoom, go to page, its notes */

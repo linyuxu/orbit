@@ -2921,6 +2921,16 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.mouse.click(lk[0], lk[1], button="right")
             page.wait_for_selector(".menu .row", timeout=3000)
             self.assertEqual(labels(), ["Open", "Open beside", "Copy link"], name)
+            page.keyboard.press("Escape")
+            # nothing selected, on its blank part (under the text): editing, then the file's own menu (its tab's)
+            bl = page.evaluate("(() => { const r = document.querySelector('#fbody .cm-content').getBoundingClientRect(), sc = document.querySelector('#fbody .cm-scroller').getBoundingClientRect(); return [r.left + 40, Math.min(sc.bottom - 20, r.bottom + 60)]; })()")
+            page.mouse.click(bl[0], bl[1], button="right")
+            page.wait_for_selector(".menu .row", timeout=3000)
+            got = labels()
+            self.assertEqual(got[:3], ["Paste", "Select all", "Find…"], (name, got))
+            for want in ("Copy path", "Open in Finder", "Rename…", "Reload from disk"):
+                self.assertIn(want, got, (name, got))
+            self.assertNotIn("Open", got, name)
             page.keyboard.press("Escape"); page.evaluate(f"closeFile(S.file); switchTo({json.dumps(sid)}); 0")
             # an answer: the selection, a link
             page.wait_for_selector("#cards .card .ans .md", timeout=8000)

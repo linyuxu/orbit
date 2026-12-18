@@ -425,9 +425,13 @@ async function showAsPage(path) {
   } catch (e) { toast("Show as page: " + e.message); }
 }
 function fileMenu(path, where) {
+  menu(fileMenuItems(path), where || { anchor: document.querySelector(`.tab[data-file="${CSS.escape(path)}"]`) || $("#fhead") });
+}
+/* A file's items: its tab's menu, and the documents' menu (docmenu.js) on its page with nothing selected. */
+function fileMenuItems(path) {
   const t = fileTabs().find(x => x.path === path);
   const root = ctxRoot();
-  menu([
+  return [
     { label: "Open", run: () => openFile(path, { pinned: true }) },
     t ? { label: t.pinned ? "Pinned" : "Pin", disabled: t.pinned, run: () => pinFile(path) } : null,
     EMBED ? null : { label: "Open in side tab", run: () => openSide({ kind: "file", path }) },
@@ -453,7 +457,7 @@ function fileMenu(path, where) {
     { label: "Delete…", danger: true, run: () => trashPath(path) },
     t && !EMBED ? { label: "Move to", sub: () => moveTabItems(path, S.group) } : null,
     t && !EMBED ? { label: "Close", key: "⌘W", run: () => closeFile(path) } : null,
-  ].filter(Boolean), where || { anchor: document.querySelector(`.tab[data-file="${CSS.escape(path)}"]`) || $("#fhead") });
+  ].filter(Boolean);
 }
 async function newFileIn(dir) {
   if (createInPlace(dir, "file")) return;  // (in the tree, as a file manager does; the dialog where no tree shows)
