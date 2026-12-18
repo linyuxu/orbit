@@ -368,6 +368,34 @@ function shellAsk(what, url) {
 }
 function inApp() { try { return !!(window.__ORBIT_APP__ || (window.parent !== window && window.parent.__ORBIT_APP__)); } catch { return false; } }
 if (window.__ORBIT_APP__) document.body.classList.add("app");
+/* The app's windows move by the tab row: a press on its empty part (a tab, a button, a field aside) asks the shell to
+   drag the window (app main.rs window_drag), a double click there zooms it (the system's setting: window_zoom). Not
+   Tauri's drag script (data-tauri-drag-region), by which the windows after the first never moved. An app from before
+   (__ORBIT_APP__ true, not 2) has no such asks: it keeps that script. */
+const TITLE_CLICKABLE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "LABEL", "SUMMARY"]);
+const TITLE_ROLES = new Set(["button", "link", "menuitem", "tab", "checkbox", "radio", "switch", "option"]);
+function titleDragAt(t) {  // (as Tauri's drag region "deep": the title bar's own, unless something clickable is on the way)
+  for (let el = t; el && el !== document.body; el = el.parentElement) {
+    if (el.id === "titlebar") return true;
+    if (TITLE_CLICKABLE.has(el.tagName) || el.isContentEditable || (el.hasAttribute("tabindex") && el.getAttribute("tabindex") !== "-1")
+        || TITLE_ROLES.has(el.getAttribute("role"))) return false;
+  }
+  return false;
+}
+if (!EMBED && window.__ORBIT_APP__ === 2) {
+  const tb = $("#titlebar"), press = { x: 0, y: 0, n: 0 };
+  tb.removeAttribute("data-tauri-drag-region");
+  tb.addEventListener("mousedown", e => {
+    if (e.button !== 0 || !titleDragAt(e.target)) { press.n = 0; return; }
+    e.preventDefault();  // (no text cursor, no selection)
+    Object.assign(press, { x: e.clientX, y: e.clientY, n: e.detail });
+    if (e.detail === 1) shellAsk("window-drag", "");
+  });
+  // (zoomed on the second click's release, as macOS does: moved between, it is not a double click)
+  tb.addEventListener("mouseup", e => {
+    if (e.button === 0 && e.detail === 2 && press.n === 2 && press.x === e.clientX && press.y === e.clientY && titleDragAt(e.target)) shellAsk("window-zoom", "");
+  });
+}
 function openUrl(url) {
   // orbit://session/<id>#<request>: a card in this app (week-note links, copied links)
   const m = /^orbit:\/\/session\/([\w~-]+)(?:#(\d+))?/.exec(url);

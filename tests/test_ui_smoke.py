@@ -2745,6 +2745,35 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click(".afpop.apdf [data-apnotes]")
             page.wait_for_function(f"() => S.file === {json.dumps(notes['path'])}", timeout=5000)
 
+    def test_every_app_window_moves_by_its_tab_row(self):
+        """In the app (__ORBIT_APP__ 2) a press on the tab row's empty part asks the shell to drag the window, a double
+        click there to zoom it (app main.rs window_drag / window_zoom; not Tauri's drag script, by which a window
+        after the first never moved); a press on a tab or a button asks nothing. An older app (true) keeps the script."""
+        self.new_session("drag the window")
+        for name, b in self.browsers.items():
+            for app in (2, True):
+                ctx = b.new_context(viewport={"width": 1280, "height": 860})
+                ctx.add_init_script(f"window.__ORBIT_APP__ = {json.dumps(app)};")
+                asks = []
+                ctx.route("http://orbit-shell.invalid/**", lambda route: (asks.append(urllib.parse.urlparse(route.request.url).path), route.abort()))
+                page = ctx.new_page()
+                try:
+                    page.goto(f"http://127.0.0.1:{self.port}/?win=w2")
+                    page.wait_for_function(READY, timeout=15000); page.wait_for_timeout(300)
+                    self.assertEqual(page.evaluate("document.querySelector('#titlebar').hasAttribute('data-tauri-drag-region')"), app is True, name)
+                    empty = page.evaluate("(() => { const r = document.querySelector('#tabs').getBoundingClientRect(); return [r.right - 6, r.top + r.height / 2]; })()")
+                    self.assertEqual(page.evaluate(f"document.elementFromPoint({empty[0]}, {empty[1]}).id"), "tabs", name)
+                    tab = page.evaluate("(() => { const r = document.querySelector('#tabs .tab').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+                    page.mouse.click(tab[0], tab[1]); page.wait_for_timeout(150)
+                    page.mouse.click(empty[0], empty[1]); page.wait_for_timeout(150)
+                    page.mouse.dblclick(empty[0], empty[1]); page.wait_for_timeout(300)
+                    if app == 2:
+                        self.assertEqual(asks, ["/window-drag", "/window-drag", "/window-zoom"], name)  # (the tab: none; the double click's first press drags)
+                    else:
+                        self.assertEqual(asks, [], name)
+                finally:
+                    ctx.close()
+
     def test_a_drag_opens_where_it_is_let_go(self):
         """One rule for every drag that opens something (dropto.js): Finder's files (the app's native drop), a session
         row of the left panel, a main tab, a Files row. The tab row: a tab at the line shown; the side panel: beside

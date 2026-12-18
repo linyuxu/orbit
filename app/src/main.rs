@@ -528,6 +528,10 @@ fn shell_request(app: &AppHandle, win: &str, url: &Url) -> bool {
         return false;
     }
     match url.path() {
+        // The window moved by its tab row, zoomed by a double click on it (web/src/status.js): asked here, on the main
+        // thread as the press happens (Tauri's drag script left the windows after the first one where they were).
+        "/window-drag" => window_drag(app, win),
+        "/window-zoom" => window_zoom(app, win),
         "/connect" => {
             let app = app.clone();
             thread::spawn(move || connect(&app, &arg));
@@ -542,6 +546,68 @@ fn shell_request(app: &AppHandle, win: &str, url: &Url) -> bool {
         _ => {}
     }
     false
+}
+
+/// The window follows the mouse while its button stays down, as a title bar's drag: a mouse-down made where the
+/// pointer is now (performWindowDragWithEvent wants one; the current event, by the time the page's ask arrives, may be
+/// a move or another window's). Nothing when the button is up already (the press ended: no drag left hanging).
+fn window_drag(app: &AppHandle, label: &str) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc2::runtime::AnyObject;
+        let Some(w) = app.get_window(label) else { return };
+        let Ok(ns) = w.ns_window() else { return };
+        let ns = ns as *mut AnyObject;
+        let ev_cls = objc2::class!(NSEvent);
+        let buttons: usize = objc2::msg_send![ev_cls, pressedMouseButtons];
+        if buttons & 1 == 0 {
+            return;
+        }
+        let at: objc2_point::P = objc2::msg_send![ev_cls, mouseLocation];
+        let local: objc2_point::P = objc2::msg_send![ns, convertPointFromScreen: at];
+        let number: isize = objc2::msg_send![ns, windowNumber];
+        let info: *mut AnyObject = objc2::msg_send![objc2::class!(NSProcessInfo), processInfo];
+        let now: f64 = objc2::msg_send![info, systemUptime];
+        let ctx: *mut AnyObject = std::ptr::null_mut();
+        let ev: *mut AnyObject = objc2::msg_send![ev_cls, mouseEventWithType: 1usize, location: local, modifierFlags: 0usize,
+            timestamp: now, windowNumber: number, context: ctx, eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32];
+        if !ev.is_null() {
+            let _: () = objc2::msg_send![ns, performWindowDragWithEvent: ev];
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_window(label) {
+        let _ = w.start_dragging();
+    }
+}
+
+/// A double click on the tab row: what the system's setting says (Desktop & Dock → Double-click a window's title bar
+/// to: zoom, minimize, or nothing).
+fn window_zoom(app: &AppHandle, label: &str) {
+    let Some(w) = app.get_window(label) else { return };
+    #[cfg(target_os = "macos")]
+    {
+        let act = Command::new("defaults").args(["read", "-g", "AppleActionOnDoubleClick"]).output().ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        match act.as_str() {
+            "Minimize" => { let _ = w.minimize(); }
+            "None" => {}
+            _ => { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    { if w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); } else { let _ = w.maximize(); } }
+}
+
+/// The point type AppKit's NSPoint is (two CGFloats), for msg_send.
+#[cfg(target_os = "macos")]
+mod objc2_point {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct P { pub x: f64, pub y: f64 }
+    unsafe impl objc2::Encode for P {
+        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGPoint", &[<f64 as objc2::Encode>::ENCODING, <f64 as objc2::Encode>::ENCODING]);
+    }
 }
 
 /// ⌘⇧R: reload the page, keeping drafts (the page's own reloadUi saves them first).
@@ -707,7 +773,8 @@ fn make_window(app: &AppHandle, label: &str, url: WebviewUrl, frame: Option<(f64
     win = win.on_navigation(move |url| shell_request(&nav, &lbl, url));
     // Tells the page it runs in the app (links go to the system browser via the server). Every frame gets Orbit's keys
     // (web/src/framekeys.js: it acts only in a side tab's page of another origin, whose keys never reach Orbit's page).
-    win.initialization_script("window.__ORBIT_APP__ = true;")
+    // (2: the shell moves and zooms the window by the tab row itself, /window-drag: web/src/status.js)
+    win.initialization_script("window.__ORBIT_APP__ = 2;")
         .initialization_script_for_all_frames(include_str!("../../web/src/framekeys.js"))
         .build()
 }
