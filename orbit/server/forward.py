@@ -43,6 +43,9 @@ class Forward:
                     return self._json({"error": "no such session"}, 404)
                 except (ValueError, OSError) as e:
                     return self._json({"error": str(e)}, 400)
+            # Its own machine and folder: that server forks it, as one of its own. The machine the dialog names is that
+            # server itself, which has no remote by its name ("no remote called …"): not sent; its folder, as there.
+            b = {k: v for k, v in b.items() if k not in ("machine", "cwd")}
         if action == "mention":  # the sender is not a session there: a note as a plain request
             src = self.desk.sessions.get(str(b.get("from", "")))
             who = f'session "{src.name}"' if src else "a session"

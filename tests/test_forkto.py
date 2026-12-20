@@ -96,6 +96,17 @@ class ForkToTest(test_remote.RemoteTest):
         self.assertIn("tune the gamma model", Path(r["handover"]).read_text())
         self.assertIn("rbox", self.wait_card(r["id"], 1, ("completed",))["text"])
 
+    def test_on_another_machine_in_its_own_folder(self):
+        """A session of another machine forked there, in its folder (another harness, say): its server forks it, as
+        one of its own; the machine the dialog names is that server itself (it failed: "rbox: no remote called rbox")."""
+        code, far = self.req("POST", "/api/sessions", {"cwd": self.rwork, "name": "delta far", "machine": "rbox", "group": "main"})
+        self.assertEqual(code, 200, far)
+        self.assertTrue(wait_for(lambda: any(x["id"] == far["id"] for x in self.req("GET", "/api/sessions")[1]["sessions"])))
+        code, r = self.req("POST", f"/api/sessions/{far['id']}/fork", {"machine": "rbox", "cwd": self.rwork, "name": "delta forked", "harness": "claude"})
+        self.assertEqual(code, 200, r)
+        self.assertFalse(r.get("fork_across"), r)
+        self.assertTrue(any(x.name == "delta forked" for x in self.rdesk.sessions.values()))
+
 
 def load_tests(loader, tests, pattern):  # (its own tests only: not the remote test's again)
     suite = unittest.TestSuite()
