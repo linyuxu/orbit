@@ -2,7 +2,8 @@
 # Build the Orbit app for iOS, sign it with your Xcode team and install it on your iPhone (or iPad).
 #
 #   ./install.sh             build, sign, install (USB, or Wi-Fi once paired; the phone may be locked)
-#   ./install.sh --refresh   the same, only when the last install is 5 days old or more (a free Apple ID signs for 7 days)
+#   ./install.sh --refresh   the same, only when the installed app's profile expires within 2 days (a free Apple ID's
+#                            lasts 7); with no Apple ID in Xcode it can't be renewed: a notification says to sign in
 #   ./install.sh --schedule  re-sign from Orbit's scheduler from now on: a watch every 3 h runs --watch (no agent; one
 #                            wakes only when it fails, to look into it); --schedule off removes it
 #   ./install.sh --watch     --refresh for that watch: prints nothing when all is well, one event line when it failed
@@ -49,14 +50,18 @@ if [ "${1:-}" = "--watch" ]; then  # (the scheduler's check: its output is event
   exit 0
 fi
 
-last=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('at', 0))" "$STATE" 2>/dev/null || echo 0)
-age=$(( $(date +%s) - ${last%.*} ))
-if [ "${1:-}" = "--refresh" ] && [ "$age" -lt $((5 * 86400)) ]; then
-  say "installed $((age / 3600)) h ago: nothing to do"; exit 0
+# When the app on the phone stops opening: its profile's ExpirationDate (kept at the install). Not the install's time + 7
+# days: with no Apple ID in Xcode, a build signs with the cached profile, whose 7 days ran from when it was made.
+expires() { security cms -D -i "$1" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null \
+  | python3 -c "import sys,datetime; print(int(datetime.datetime.fromisoformat(sys.stdin.read().strip().replace('Z','+00:00')).timestamp()))" 2>/dev/null || echo 0; }
+last=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('expires') or d.get('at', 0) + 7 * 86400)" "$STATE" 2>/dev/null || echo 0)
+left=$(( ${last%.*} - $(date +%s) ))
+if [ "${1:-}" = "--refresh" ] && [ "$left" -gt $((2 * 86400)) ]; then
+  say "signed for $((left / 3600)) h more: nothing to do"; exit 0
 fi
 date "+%F %T"
 MODE="${1:-}"
-trap 'rc=$?; if [ $rc -ne 0 ] && [ "$MODE" = "--refresh" ] && [ "$age" -ge $((6 * 86400)) ]; then
+trap 'rc=$?; if [ $rc -ne 0 ] && [ "$MODE" = "--refresh" ] && [ "$left" -le $((86400)) ]; then
   orbit-agent notify --key "ios-resign-$(date +%F)" "Orbit app: not re-signed" \
     "It stops opening within a day. Have the iPhone unlocked on the Mac'"'"'s Wi-Fi, or run ios/install.sh." || true; fi' EXIT
 
@@ -99,9 +104,24 @@ locked() {  # (passcodeRequired: locked now)
 
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --quiet
+signin() {  # (Xcode has no Apple ID: only the user can sign in; say so now, not when the app stops opening)
+  orbit-agent notify --key "ios-signin-$(date +%F)" "Orbit app: sign in to Xcode" \
+    "Xcode → Settings → Accounts: add your Apple ID, or the app stops opening in $(( left / 3600 )) h. $1" >/dev/null 2>&1 || true
+  say "Xcode has no Apple ID: Xcode → Settings → Accounts, add it; then run ios/install.sh. $1"; exit 5
+}
+B=$(mktemp)
+set +e
 xcodebuild -project Orbit.xcodeproj -scheme Orbit -configuration Release -destination 'generic/platform=iOS' \
-  -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$(date +%y%m%d%H%M)" build -quiet
+  -derivedDataPath build -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$(date +%y%m%d%H%M)" build -quiet \
+  2>&1 | tee "$B"; rc=${PIPESTATUS[0]}
+set -e
+if [ "$rc" -ne 0 ]; then grep -q "No Accounts" "$B" && { rm -f "$B"; signin "(The build failed.)"; }; rm -f "$B"; exit "$rc"; fi
+rm -f "$B"
 APP=build/Build/Products/Release-iphoneos/Orbit.app
+EXP=$(expires "$APP/embedded.mobileprovision")
+if [ "$MODE" != "--ota" ] && [ "$EXP" -gt 0 ] && [ $(( EXP - $(date +%s) )) -lt $((5 * 86400)) ]; then
+  signin "(Xcode reused a cached profile that expires $(date -r "$EXP" '+%F %H:%M').)"
+fi
 if [ "$MODE" = "--ota" ]; then  # (Payload/Orbit.app zipped, and what the manifest says: the server's /ios/manifest.plist)
   P=$(mktemp -d); mkdir "$P/Payload"; cp -R "$APP" "$P/Payload/"
   mkdir -p ../dist; rm -f ../dist/Orbit.ipa; (cd "$P" && zip -qry "$OLDPWD/../dist/Orbit.ipa" Payload); rm -rf "$P"
@@ -116,7 +136,7 @@ if ! xcrun devicectl device install app --device "$DEV" "$APP" > "$HOME/.orbit/i
   grep -qi "locked" "$HOME/.orbit/ios-install.last" || { cat "$HOME/.orbit/ios-install.last"; exit 4; }
   if [ "$MODE" = "--refresh" ]; then
     orbit-agent notify --key "ios-unlock-$(date +%F)" "Orbit app: unlock the iPhone for a minute" \
-      "The Mac re-signs the app now (it stops opening $(( 7 - age / 86400 )) day(s) from now otherwise)." >/dev/null 2>&1 || true
+      "The Mac re-signs the app now (it stops opening in $(( left / 3600 )) h otherwise)." >/dev/null 2>&1 || true
   fi
   say "the iPhone is locked (restarted since its last install): waiting for it to be unlocked (20 min at most)"
   for _ in $(seq 1 60); do sleep 20; locked || break; done
@@ -124,5 +144,5 @@ if ! xcrun devicectl device install app --device "$DEV" "$APP" > "$HOME/.orbit/i
   xcrun devicectl device install app --device "$DEV" "$APP"
 fi
 mkdir -p "$(dirname "$STATE")"
-printf '{"at": %s, "device": "%s"}\n' "$(date +%s)" "$DEV" > "$STATE"
-say "installed on $DEV; signed until $(date -v+7d '+%F')"
+printf '{"at": %s, "device": "%s", "expires": %s}\n' "$(date +%s)" "$DEV" "$EXP" > "$STATE"
+say "installed on $DEV; signed until $(date -r "$EXP" '+%F %H:%M')"
