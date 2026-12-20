@@ -41,7 +41,7 @@ function dictSoundUnlock() {  // (in a tap or a key: the element may play later)
   try {
     if (!DSND.el) { DSND.el = new Audio(); DSND.el.preload = "auto"; }
     const el = DSND.el; if (el._open) return;
-    el.src = chimeUrl("start", "dict", DICT_SOUND); el.muted = true;
+    el.src = silentUrl(); el.muted = true;  // (silence: never the sound itself, muted)
     el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; el._open = true; }).catch(() => { el.muted = false; });
   } catch {}
 }
@@ -139,12 +139,17 @@ function dictFail(why) {
   toast("Dictation: " + why);
   try { api("POST", "/api/log", { kind: "dictation", what: "failed", why: String(why).slice(0, 300), ua: navigator.userAgent.slice(-60) }).catch(() => {}); } catch {}
 }
-async function dictStart(btn, held) {
+/* What started it (page.log: kind "dictation", start and stop): a button, a key, the modifiers alone ("chord held",
+   "chord tap"), fn ("fn held", "fn tap"), a menu. */
+const dictLog = (what, extra = {}) => { try { api("POST", "/api/log", { kind: "dictation", what, via: DICT.via, focused: document.hasFocus(), ...extra }).catch(() => {}); } catch {} };
+const dictByMods = () => /^(chord|fn)/.test(DICT.via || "");
+async function dictStart(btn, held, via = btn ? "button" : "key") {
   if (DICT.rec || DICT.busy) return;
   if (!dictOk()) { dictFail("this browser cannot record"); return; }
   dictSoundUnlock();  // (still in the tap or the key)
   const view = dictView(btn); if (!view) return;
   DICT.view = view; DICT.btn = btn || document.querySelector("[data-dictate='input']"); DICT.held = held; DICT.cancel = false;
+  DICT.via = via; DICT.quiet = "";
   if (dictFocus()) view.focus();  // (the phone, a tablet: no keyboard comes up)
   else if (DICT_DESK && document.activeElement && view.dom.contains(document.activeElement)) document.activeElement.blur();
   if (dictNative()) return dictStartNative();
@@ -163,10 +168,14 @@ async function dictStart(btn, held) {
     stream.getTracks().forEach(t => t.stop()); DICT.view = null;
     dictFail("cannot record (" + (e.name || e.message) + ")"); return;
   }
+  if (dictByMods() && !document.hasFocus()) {  // (the window went while the microphone opened: see dictDrop)
+    try { rec.stop(); } catch {} stream.getTracks().forEach(t => t.stop()); DICT.view = null;
+    DICT.quiet = "window left"; dictLog("dropped", { why: DICT.quiet, secs: 0 }); return;
+  }
   DICT.rec = rec; DICT.stream = stream; DICT.t0 = Date.now(); DICT.ev = [];
   const tr0 = stream.getAudioTracks()[0];  // (what happens to the microphone while it records: said if it comes back empty)
   if (tr0) for (const k of ["mute", "unmute", "ended"]) tr0.addEventListener(k, () => DICT.ev.push(`${k} ${((Date.now() - DICT.t0) / 1000).toFixed(1)}s`));
-  dictSound("start");
+  dictSound("start"); dictLog("start");
   dictRecording();
 }
 /* The iOS app records (NativeDictate.swift: AAC, its sounds): stop gives the recording, as a MediaRecorder's chunks. */
@@ -202,7 +211,8 @@ function dictRecording() {
 function dictStop(cancel = false) {
   const rec = DICT.rec; if (!rec) return;
   DICT.cancel = cancel;
-  dictSound("end", cancel);
+  if (!DICT.quiet) dictSound("end", cancel);
+  dictLog(DICT.quiet ? "dropped" : cancel ? "cancel" : "stop", { secs: +((Date.now() - DICT.t0) / 1000).toFixed(1), ...(DICT.quiet ? { why: DICT.quiet } : {}) });
   clearInterval(DICT.tick);
   try { rec.stop(); } catch { dictDone(rec); }
 }
@@ -216,7 +226,7 @@ async function dictDone(rec) {
   DICT.stream = null;
   const blob = new Blob(DICT.chunks, { type: rec.mimeType || "audio/webm" }), view = DICT.view;
   if (!DICT.cancel && !blob.size && Date.now() - DICT.t0 >= 400) { dictState(""); dictPill(""); dictFail(`nothing was recorded (${track}, ${rec.mimeType || "no type"})`); return; }
-  if (DICT.cancel || !blob.size || Date.now() - DICT.t0 < 400) { dictState(""); dictPill(""); if (DICT.cancel) toast("Dictation cancelled"); return; }
+  if (DICT.cancel || !blob.size || Date.now() - DICT.t0 < 400) { dictState(""); dictPill(""); if (DICT.cancel && !DICT.quiet) toast("Dictation cancelled"); return; }
   DICT.busy = true; dictState("busy");
   // Thinking: a bar that runs over the time it should take (the transcript, then the clean-up: about 2 s, more for a
   // long recording), waits at 90% for the answer, then fills (Typeless's way; the server says nothing in between).
@@ -307,11 +317,15 @@ addEventListener("keydown", e => {
   CHORD.hit = chordHit(e);  // (another modifier after it: no longer that chord)
   if (CHORD.hit === "dictate" && !CHORD.other && !DICT.rec && !DICT.busy) {
     CHORD.t0 = Date.now(); CHORD.upAt = 0;
-    CHORD.timer = setTimeout(() => { if (!CHORD.other && !DICT.rec) { CHORD.rec = true; dictStart(null, true); } }, 250);
+    CHORD.timer = setTimeout(() => { if (!CHORD.other && !DICT.rec) { CHORD.rec = true; dictStart(null, true, "chord held"); } }, 250);
   }
 }, true);
 addEventListener("keyup", e => {
-  if (KEY_RECORDING || !(e.key in MOD_KEYS)) return;
+  if (KEY_RECORDING) return;
+  if (!(e.key in MOD_KEYS)) {  // (a key's up whose down the page never had: a shortcut of the system's took it, as dictDrop)
+    for (const K of [CHORD, FN]) if (K.down) { K.other = true; clearTimeout(K.timer); if (K.rec) { K.rec = false; dictDrop("another key"); } }
+    return;
+  }
   if (!CHORD.upAt) CHORD.upAt = Date.now();  // (how long it was held: until the first of them came up)
   const hit = CHORD.hit, held = CHORD.upAt - CHORD.t0;
   clearTimeout(CHORD.timer);
@@ -319,7 +333,7 @@ addEventListener("keyup", e => {
     CHORD.rec = false;
     if (DICT.rec && held > HOLD_MS + 250) dictStop(); else DICT.held = false;
   } else if (!CHORD.other && hit && modsOf(e) === "") {  // (all let go, nothing else pressed: a tap of the chord)
-    if (hit === "dictate") { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
+    if (hit === "dictate") { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false, "chord tap"); }
     else if (hit === "voice" && typeof toggleCall === "function") {
       if (typeof voiceBusy === "function" && voiceBusy()) voiceStop(); else toggleCall();
     }
@@ -335,7 +349,7 @@ window.orbitFn = down => {
   const dict = customKeys("dictate").includes("Fn"), voice = customKeys("voice").includes("Fn");
   if (down) {
     FN.down = true; FN.other = false; FN.t0 = Date.now(); clearTimeout(FN.timer);
-    if (dict && !DICT.rec && !DICT.busy) FN.timer = setTimeout(() => { if (FN.down && !FN.other && !DICT.rec) { FN.rec = true; dictStart(null, true); } }, 250);
+    if (dict && !DICT.rec && !DICT.busy) FN.timer = setTimeout(() => { if (FN.down && !FN.other && !DICT.rec) { FN.rec = true; dictStart(null, true, "fn held"); } }, 250);
     return;
   }
   if (!FN.down) return;
@@ -343,9 +357,24 @@ window.orbitFn = down => {
   const held = Date.now() - FN.t0;
   if (FN.rec) { FN.rec = false; if (DICT.rec && held > HOLD_MS + 250) dictStop(); else DICT.held = false; return; }
   if (FN.other) return;
-  if (dict) { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false); }
+  if (dict) { if (DICT.rec) dictStop(); else if (held < 250) dictStart(null, false, "fn tap"); }
   else if (voice && typeof toggleCall === "function") { if (typeof voiceBusy === "function" && voiceBusy()) voiceStop(); else toggleCall(); }
 };
+/* The modifiers alone or fn started it, and within 1.5 s the window went (or a key came up whose down the page never
+   had): what was pressed was a shortcut the system or another app took, the key with them never reaching the page
+   (⌘⌃⇧4: a screenshot; fn C: Control Centre; a window switched), so it looked like the chord alone. Dropped: no sound,
+   no "cancelled", nothing sent. The keys' state goes too: their ups come to another window. */
+function dictDrop(why) {
+  if (!DICT.rec || !dictByMods() || Date.now() - DICT.t0 > 1500) return false;
+  DICT.quiet = why; dictStop(true); return true;
+}
+function dictKeysLost() {
+  for (const K of [CHORD, FN]) { clearTimeout(K.timer); K.down = false; K.other = false; K.rec = false; }
+  CHORD.hit = ""; CHORD.upAt = 0;
+  dictDrop("window left");
+}
+addEventListener("blur", e => { if (e.target === window) dictKeysLost(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) dictKeysLost(); });
 /* From ⌘⇧P (or a menu): listening into the editor in front until called again (or Esc). */
 /* A message sent from the input: the server's dictionary learns its technical words, and, when it was dictated there
    (in the last hour) and edited before it was sent, the speaker's corrections (services/dictate.py learn). */
@@ -356,7 +385,7 @@ function dictLearn(sent) {
   if (!sent || !sent.trim()) return;
   api("POST", "/api/dictate/learn", { sent, dictated }).catch(() => {});
 }
-function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false); }
+function dictToggle() { if (DICT.rec) dictStop(); else dictStart(null, false, "menu"); }
 /* A 🎤 for a field: its button (asides.js puts one in each Ask box and follow-up field). */
 const dictBtnHtml = (cls = "amic") => dictOk() ? `<button type="button" class="${cls}" data-dictate title="Dictate: hold to talk, or tap and tap again (${keyLabels("dictate")})" aria-label="Dictate">${I("mic", 14)}</button>` : "";
 { const b = $("#dictbtn"); if (b) { b.innerHTML = I("mic", document.getElementById("quotebtn") ? 16 : 22); b.hidden = !dictOk(); } }

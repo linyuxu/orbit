@@ -275,6 +275,16 @@ function iceGathered(pc, ms = 10000) {
    listening (the moment to speak), a falling one when it ends. The AudioContext is made in the click that starts
    the call (Safari lets it play then) and kept for the next call. */
 const CHIME = { ctx: null, el: null, urls: new Map() };
+/* A tenth of a second of silence (a WAV, made once): what an element plays to be unlocked in a gesture. Not the sound
+   itself muted: a muted play may still be heard in WebKit, a click's "ding" from nowhere. */
+function silentUrl() {
+  if (CHIME.silent) return CHIME.silent;
+  const n = 800, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+  b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+  w(36, "data"); b.setUint32(40, n * 2, true);
+  return (CHIME.silent = URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
+}
 function chimeReady() {
   try {
     if (!CHIME.ctx) CHIME.ctx = new AudioContext();
@@ -286,7 +296,7 @@ function chimeReady() {
   try {
     if (!CHIME.el) { CHIME.el = new Audio(); CHIME.el.preload = "auto"; }
     const el = CHIME.el;
-    el.src = chimeUrl("start", VOICE.chime || CHIME_DEFAULT); el.muted = true;
+    el.src = silentUrl(); el.muted = true;
     el.play().then(() => { el.pause(); el.currentTime = 0; el.muted = false; }).catch(() => { el.muted = false; });
   } catch {}
 }

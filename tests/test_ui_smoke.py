@@ -99,6 +99,19 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             cls.pw.stop()
             super().tearDownClass()
             raise unittest.SkipTest("no Playwright browser installed (playwright install chromium webkit)")
+        # Silent pages: Playwright mutes Chromium, not WebKit, whose dictation and chime tests were heard on the Mac.
+        # Every element plays at volume 0, every Web Audio graph through a gain of 0 (what is asserted is what plays).
+        mute = """(() => { const P = HTMLMediaElement.prototype, play = P.play; P.play = function () { try { this.volume = 0; } catch (e) {} return play.call(this); };
+          if (window.AudioNode) { const C = AudioNode.prototype.connect; AudioNode.prototype.connect = function (d, ...a) {
+            if (window.AudioDestinationNode && d instanceof AudioDestinationNode && !this.__mute) { const g = this.context.createGain(); g.__mute = true; g.gain.value = 0; C.call(this, g); return C.call(g, d); }
+            return C.call(this, d, ...a); }; } })()"""
+        for b in cls.browsers.values():
+            make = b.new_context
+            def muted(*a, _make=make, **k):
+                ctx = _make(*a, **k)
+                ctx.add_init_script(mute)
+                return ctx
+            b.new_context = muted
 
     @classmethod
     def tearDownClass(cls):
@@ -4635,6 +4648,59 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 self.req("POST", "/api/settings", {"key_dictate": "AltRight", "key_voice": "MS:KeyV"})
                 page.wait_for_function("() => S.settings.key_voice === 'MS:KeyV'", timeout=5000)
+                page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
+
+    def test_a_dictation_key_the_window_loses_is_dropped_quietly(self):
+        """The modifiers alone or fn, then the window lost within 1.5 s (or a key's up whose down the page never had):
+        a shortcut the system took (⌘⌃⇧4, fn C), not dictation: dropped with no sound, no "cancelled", nothing sent;
+        page.log says what started it. Kept, the window there: as before."""
+        sid = self.new_session("dict-drop")["id"]
+        mic = """() => { const ctx = new AudioContext(), o = ctx.createOscillator(); o.start();
+          Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true,
+            value: async () => { const d = ctx.createMediaStreamDestination(); o.connect(d); return d.stream; } }); }"""
+        played = """() => __snd.map(u => { const k = [...CHIME.urls].find(([, v]) => v === u); return k ? k[0] : u; })"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            sent, logs = [], []
+            page.route("**/api/dictate*", lambda route, req: (sent.append(1), route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"raw": "x", "text": "x", "level": "light"}))))
+            page.on("request", lambda r: "/api/log" in r.url and logs.append(json.loads(r.post_data or "{}")))
+            page.evaluate(mic)
+            page.evaluate("""() => { window.__snd = []; DSND.el = new Audio(); DSND.el._open = true;
+              DSND.el.play = function () { if (!this.muted) __snd.push(this.src); return Promise.resolve(); }; }""")
+            try:
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight Fn"})
+                page.wait_for_function("() => S.settings.key_dictate === 'AltRight Fn'", timeout=5000)
+                page.click("#inputhost .cm-content")
+                # tapped, then the window goes: dropped
+                page.evaluate("orbitFn(true); orbitFn(false); 0"); page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.evaluate("window.dispatchEvent(new Event('blur')); 0")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=3000)
+                page.wait_for_timeout(300)
+                self.assertEqual(page.evaluate(played), ["start:dict:"], name)
+                self.assertEqual(page.locator(".toast", has_text="cancelled").count(), 0, name)
+                # held, a key's up the page never had down (fn C): dropped
+                page.evaluate("__snd.length = 0; orbitFn(true); 0"); page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.evaluate("dispatchEvent(new KeyboardEvent('keyup', { key: 'c', code: 'KeyC' })); orbitFn(false); 0")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=3000)
+                page.wait_for_timeout(300)
+                self.assertEqual(page.evaluate(played), ["start:dict:"], name)
+                self.assertEqual(sent, [], name)
+                dl = [(l.get("what"), l.get("via"), l.get("why")) for l in logs if l.get("kind") == "dictation"]
+                self.assertEqual(dl, [("start", "fn tap", None), ("dropped", "fn tap", "window left"),
+                                      ("start", "fn held", None), ("dropped", "fn held", "another key")], name)
+                # the window kept, past 1.5 s: a blur stops nothing
+                page.evaluate("__snd.length = 0; orbitFn(true); orbitFn(false); 0"); page.wait_for_selector("#dictbtn.rec", timeout=5000)
+                page.wait_for_timeout(1700); page.evaluate("window.dispatchEvent(new Event('blur')); 0"); page.wait_for_timeout(200)
+                self.assertTrue(page.locator("#dictbtn.rec").count(), name)
+                page.evaluate("orbitFn(true); orbitFn(false); 0")
+                page.wait_for_function("() => !document.querySelector('#dictbtn.rec, #dictbtn.busy')", timeout=8000)
+                self.assertEqual(page.evaluate(played), ["start:dict:", "end:dict:"], name)
+                self.assertEqual(len(sent), 1, name)
+            finally:
+                self.req("POST", "/api/settings", {"key_dictate": "AltRight"})
+                page.wait_for_function("() => S.settings.key_dictate === 'AltRight'", timeout=5000)
                 page.unroute("**/api/dictate*"); page.evaluate("input.value = ''; 0")
 
     def test_dictation_and_call_buttons_on_a_tablet(self):

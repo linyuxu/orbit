@@ -207,7 +207,9 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   back the words as said. Settings → Voice → Dictation: As said · Clean (default) · Reorganize (a list when you
   list things). Its key and the voice call's are yours: Settings → Voice → Keys (click, press the keys; Reset), a key with
   ⌘ ⌃ ⌥ ⇧, a right-hand one alone (right ⌥, the default) or two or more of them alone (⌃⌥⇧): hold to talk, tap to
-  start and stop; with another key it stays typing or a shortcut. Uses the
+  start and stop; with another key it stays typing or a shortcut. A shortcut the system takes before the page sees its
+  key (⌘⌃⇧4, fn C) looks like the modifiers alone: if the window goes within 1.5 s, that start is dropped without a
+  sound; still, a chord that begins system shortcuts (⌘⌃⇧) is a poor dictation key. Uses the
   same OpenAI key as calls: gpt-transcribe, $0.0045 a minute. Design: `builddoc/features/dictation.md`.
 - **⌘K** quick ask: a one-off request to a Fleet helper (a background agent in the current folder; no tab, its
   answer shows in the side tab without taking the keyboard) or to any open session. Up to 3 helpers per folder.
