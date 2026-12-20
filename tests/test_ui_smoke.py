@@ -1698,6 +1698,38 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.click("#pbyfolder")
             page.wait_for_function(f"() => {heads}.length === 0 && !S.left.byFolder", timeout=5000)
 
+    def test_languages_by_name_and_by_their_first_line(self):
+        """Files are highlighted by their extension or name (some 50 languages), a script with none by its #! line; in a
+        shell script its commands, $VARs and keywords each have a colour (its $VARs only: a Python name defined stays
+        ink); a Markdown file's ```bash block is highlighted as shell."""
+        d = Path(self.work) / "langs"
+        d.mkdir(exist_ok=True)
+        files = {"run.sh": 'set -e\nif [ -n "$X" ]; then echo hi; fi\n', "deploy": "#!/usr/bin/env python3\nprint(1)\n",
+                 "Dockerfile": "FROM python:3\n", "x.rb": "def hi\nend\n", ".env": "KEY=v\n", "a.kt": "fun main() {}\n",
+                 "b.swift": "let x = 1\n", "c.proto": "message A {}\n", "d.xyz": "plain\n", "v.py": "total = 1\n",
+                 "n.md": "# T\n\n```bash\nif true; then echo x; fi\n```\n"}
+        for k, v in files.items():
+            (d / k).write_text(v)
+        want = {"run.sh": "Shell", "deploy": "Python", "Dockerfile": "Dockerfile", "x.rb": "Ruby", ".env": "Config", "a.kt": "Kotlin",
+                "b.swift": "Swift", "c.proto": "Protobuf", "d.xyz": "Plain text", "v.py": "Python", "n.md": "Markdown"}
+        color = "(t => [...document.querySelectorAll('#fbody .host:not([hidden]) .cm-line span')].filter(s => s.textContent.trim() === t).map(s => getComputedStyle(s).color)[0] || '')"
+        var = "(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim())"
+        for name, page in self.each():
+            self.open(page)
+            rgb = lambda css: page.evaluate(f"(c => {{ const e = document.createElement('i'); e.style.color = c; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; }})({json.dumps(css)})")
+            kw, fn, ty = (rgb(page.evaluate(f"{var}('{n}')")) for n in ("--hl-kw", "--hl-fn", "--hl-type"))
+            for f, lang in want.items():
+                page.evaluate(f"openFile({json.dumps(str(d / f))}, {{pinned: true}}); 0"); page.wait_for_timeout(350)
+                self.assertEqual(page.evaluate("EDITORS.get(S.file).ed.language"), lang, (name, f))
+                if f == "run.sh":
+                    self.assertEqual(page.evaluate(f"{color}('echo')"), fn, name)
+                    self.assertEqual(page.evaluate(f"{color}('$X')"), ty, name)
+                    self.assertEqual(page.evaluate(f"{color}('then')"), kw, name)
+                if f == "v.py":
+                    self.assertNotEqual(page.evaluate(f"{color}('total')"), ty, name)  # (a Python name: not the shell's colour)
+                if f == "n.md":
+                    self.assertEqual(page.evaluate(f"{color}('then')"), kw, name)  # (the ```bash block, as shell)
+
     def test_extend_selection_as_pycharm(self):
         """⌃⌥W (⌃⌥; too) extends the selection as PyCharm's Extend Selection: the word, a string's or brackets' inside,
         then the whole, the statement, the line, the document; ⌃⌥⇧W goes back the same way. In a file's editor, and in

@@ -35,36 +35,135 @@ import { java } from "@codemirror/lang-java";
 import { go } from "@codemirror/lang-go";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
+import { sCSS, less } from "@codemirror/legacy-modes/mode/css";
+import { sass } from "@codemirror/legacy-modes/mode/sass";
+import { stylus } from "@codemirror/legacy-modes/mode/stylus";
+import { xml } from "@codemirror/legacy-modes/mode/xml";
+import { kotlin, scala, csharp, dart, objectiveCpp } from "@codemirror/legacy-modes/mode/clike";
+import { groovy } from "@codemirror/legacy-modes/mode/groovy";
+import { swift } from "@codemirror/legacy-modes/mode/swift";
+import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
+import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import { cmake } from "@codemirror/legacy-modes/mode/cmake";
+import { nginx } from "@codemirror/legacy-modes/mode/nginx";
+import { properties } from "@codemirror/legacy-modes/mode/properties";
+import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { protobuf } from "@codemirror/legacy-modes/mode/protobuf";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { perl } from "@codemirror/legacy-modes/mode/perl";
+import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { r } from "@codemirror/legacy-modes/mode/r";
+import { julia } from "@codemirror/legacy-modes/mode/julia";
+import { haskell } from "@codemirror/legacy-modes/mode/haskell";
+import { erlang } from "@codemirror/legacy-modes/mode/erlang";
+import { clojure } from "@codemirror/legacy-modes/mode/clojure";
+import { commonLisp } from "@codemirror/legacy-modes/mode/commonlisp";
+import { scheme } from "@codemirror/legacy-modes/mode/scheme";
+import { oCaml, fSharp } from "@codemirror/legacy-modes/mode/mllike";
+import { elm } from "@codemirror/legacy-modes/mode/elm";
+import { crystal } from "@codemirror/legacy-modes/mode/crystal";
+import { d } from "@codemirror/legacy-modes/mode/d";
+import { verilog } from "@codemirror/legacy-modes/mode/verilog";
+import { vhdl } from "@codemirror/legacy-modes/mode/vhdl";
+import { pascal } from "@codemirror/legacy-modes/mode/pascal";
+import { fortran } from "@codemirror/legacy-modes/mode/fortran";
+import { tcl } from "@codemirror/legacy-modes/mode/tcl";
+import { coffeeScript } from "@codemirror/legacy-modes/mode/coffeescript";
+import { pug } from "@codemirror/legacy-modes/mode/pug";
+import { jinja2 } from "@codemirror/legacy-modes/mode/jinja2";
+import { gherkin } from "@codemirror/legacy-modes/mode/gherkin";
+import { http } from "@codemirror/legacy-modes/mode/http";
+import { gas } from "@codemirror/legacy-modes/mode/gas";
+import { vb } from "@codemirror/legacy-modes/mode/vb";
+import { stex } from "@codemirror/legacy-modes/mode/stex";
+import { troff } from "@codemirror/legacy-modes/mode/troff";
 import { livePreview, lpRefresh, lpField, hostField } from "./livepreview.js";
 
-// ------------------------------------------------------------------ languages by file name
-const EXT = {
-  js: () => javascript(), mjs: () => javascript(), cjs: () => javascript(), jsx: () => javascript({ jsx: true }),
-  ts: () => javascript({ typescript: true }), tsx: () => javascript({ typescript: true, jsx: true }),
-  py: () => python(), pyi: () => python(), json: () => json(), jsonl: () => json(), css: () => css(),
-  html: () => html(), htm: () => html(), rs: () => rust(), yml: () => yaml(), yaml: () => yaml(), sql: () => sql(),
-  c: () => cpp(), h: () => cpp(), cc: () => cpp(), cpp: () => cpp(), hpp: () => cpp(), java: () => java(), go: () => go(),
-  sh: () => StreamLanguage.define(shell), bash: () => StreamLanguage.define(shell), zsh: () => StreamLanguage.define(shell),
-  fish: () => StreamLanguage.define(shell), toml: () => StreamLanguage.define(toml),
-};
-const NAMES = { "makefile": null, "dockerfile": () => StreamLanguage.define(shell), ".bashrc": () => StreamLanguage.define(shell),
-  ".zshrc": () => StreamLanguage.define(shell) };
-export const MARKDOWN_EXT = new Set(["md", "markdown", "mdown", "mkd"]);
-export function languageName(path) {
+// ------------------------------------------------------------------ languages by file name (or a script's #! line)
+const legacy = mode => () => StreamLanguage.define(mode);
+/* A shell script: its $VARs (and NAME=) are the mode's "def" tokens, black elsewhere (a declaration in JS, Python):
+   coloured as variables here only (a style scoped to the shell language). */
+const SHELL = StreamLanguage.define(shell);
+const shellLang = () => [SHELL, syntaxHighlighting(HighlightStyle.define([{ tag: t.definition(t.variableName), color: "var(--hl-type)" }], { scope: SHELL }))];
+/* [name, extensions, file names, the language]: one table for the highlighting and the name the status bar shows. */
+const LANGS = [
+  ["JavaScript", ["js", "mjs", "cjs"], [], () => javascript()], ["JavaScript", ["jsx"], [], () => javascript({ jsx: true })],
+  ["TypeScript", ["ts", "mts", "cts"], [], () => javascript({ typescript: true })], ["TypeScript", ["tsx"], [], () => javascript({ typescript: true, jsx: true })],
+  ["Python", ["py", "pyi", "pyw"], [], () => python()],
+  ["JSON", ["json", "jsonl", "ndjson", "jsonc", "json5", "ipynb", "webmanifest", "geojson", "har"], [".babelrc", ".eslintrc", ".prettierrc"], () => json()],
+  ["CSS", ["css"], [], () => css()], ["SCSS", ["scss"], [], legacy(sCSS)], ["Less", ["less"], [], legacy(less)],
+  ["Sass", ["sass"], [], legacy(sass)], ["Stylus", ["styl"], [], legacy(stylus)],
+  ["HTML", ["html", "htm", "xhtml", "vue", "svelte"], [], () => html()],
+  ["XML", ["xml", "svg", "plist", "xsd", "xsl", "xslt", "rss", "atom", "xaml", "csproj", "fsproj", "iml", "storyboard", "xib", "kml", "gpx"], [], legacy(xml)],
+  ["Rust", ["rs"], [], () => rust()], ["YAML", ["yml", "yaml"], [".clang-format"], () => yaml()], ["SQL", ["sql"], [], () => sql()],
+  ["C", ["c", "h"], [], () => cpp()], ["C++", ["cc", "cpp", "cxx", "hpp", "hh", "hxx", "cu", "cuh", "ino"], [], () => cpp()],
+  ["Objective-C", ["mm"], [], legacy(objectiveCpp)],
+  ["Java", ["java"], [], () => java()], ["Kotlin", ["kt", "kts"], [], legacy(kotlin)], ["Scala", ["scala", "sc", "sbt"], [], legacy(scala)],
+  ["C#", ["cs", "csx"], [], legacy(csharp)], ["Dart", ["dart"], [], legacy(dart)], ["Groovy", ["groovy", "gradle"], ["jenkinsfile"], legacy(groovy)],
+  ["Go", ["go"], [], () => go()], ["Swift", ["swift"], [], legacy(swift)],
+  ["Shell", ["sh", "bash", "zsh", "ksh", "fish", "command", "bats"],
+   [".bashrc", ".bash_profile", ".bash_aliases", ".profile", ".zshrc", ".zprofile", ".zshenv", ".envrc", "pkgbuild"], shellLang],
+  ["PowerShell", ["ps1", "psm1", "psd1"], [], legacy(powerShell)],
+  ["Dockerfile", ["dockerfile"], ["dockerfile", "containerfile"], legacy(dockerFile)],
+  ["CMake", ["cmake"], ["cmakelists.txt"], legacy(cmake)], ["Nginx", [], ["nginx.conf"], legacy(nginx)],
+  ["TOML", ["toml"], ["cargo.lock", "poetry.lock", "uv.lock", "pipfile"], legacy(toml)],
+  ["Config", ["ini", "cfg", "conf", "properties", "env", "editorconfig", "gitconfig", "desktop"],
+   [".env", ".gitignore", ".dockerignore", ".gitattributes", ".npmrc", ".gitmodules", "setup.cfg"], legacy(properties)],
+  ["Diff", ["diff", "patch"], [], legacy(diff)], ["Protobuf", ["proto"], [], legacy(protobuf)],
+  ["Ruby", ["rb", "rake", "gemspec", "ru"], ["gemfile", "rakefile", "vagrantfile", "podfile", "brewfile"], legacy(ruby)],
+  ["Perl", ["pl", "pm", "t"], [], legacy(perl)], ["Lua", ["lua"], [], legacy(lua)], ["R", ["r", "rmd"], [".rprofile"], legacy(r)],
+  ["Julia", ["jl"], [], legacy(julia)], ["Haskell", ["hs", "lhs"], [], legacy(haskell)], ["Erlang", ["erl", "hrl"], [], legacy(erlang)],
+  ["Clojure", ["clj", "cljs", "cljc", "edn"], [], legacy(clojure)], ["Common Lisp", ["lisp", "lsp", "el"], [], legacy(commonLisp)],
+  ["Scheme", ["scm", "ss", "rkt"], [], legacy(scheme)], ["OCaml", ["ml", "mli"], [], legacy(oCaml)], ["F#", ["fs", "fsi", "fsx"], [], legacy(fSharp)],
+  ["Elm", ["elm"], [], legacy(elm)], ["Crystal", ["cr"], [], legacy(crystal)], ["D", ["d"], [], legacy(d)],
+  ["Verilog", ["v", "sv", "svh", "vh"], [], legacy(verilog)], ["VHDL", ["vhd", "vhdl"], [], legacy(vhdl)],
+  ["Pascal", ["pas", "pp"], [], legacy(pascal)], ["Fortran", ["f", "for", "f90", "f95", "f03"], [], legacy(fortran)],
+  ["Tcl", ["tcl"], [], legacy(tcl)], ["CoffeeScript", ["coffee"], [], legacy(coffeeScript)], ["Pug", ["pug", "jade"], [], legacy(pug)],
+  ["Jinja", ["j2", "jinja", "jinja2"], [], legacy(jinja2)], ["Gherkin", ["feature"], [], legacy(gherkin)], ["HTTP", ["http"], [], legacy(http)],
+  ["Assembly", ["s", "asm"], [], legacy(gas)], ["Visual Basic", ["vb", "bas"], [], legacy(vb)],
+  ["LaTeX", ["tex", "sty", "cls", "ltx"], [], legacy(stex)], ["troff", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "man", "roff"], [], legacy(troff)],
+];
+const BY_EXT = new Map(), BY_NAME = new Map();
+for (const L of LANGS) { for (const e of L[1]) BY_EXT.set(e, L); for (const n of L[2]) BY_NAME.set(n, L); }
+// A script with no telling name: its #! line names the interpreter (#!/bin/sh, #!/usr/bin/env python3 …)
+const SHEBANG = [[/^(ba|z|k|da|a|fi)?sh$/, "sh"], [/^python[\d.]*$/, "py"], [/^(node|deno|bun|nodejs)$/, "js"], [/^ruby/, "rb"],
+  [/^perl/, "pl"], [/^lua/, "lua"], [/^(Rscript|r)$/, "r"], [/^julia/, "jl"], [/^(pwsh|powershell)$/, "ps1"], [/^tclsh/, "tcl"]];
+function langOf(path, doc = "") {
   const base = path.split("/").pop().toLowerCase();
   const ext = base.includes(".") ? base.split(".").pop() : "";
-  if (MARKDOWN_EXT.has(ext)) return "Markdown";
-  return { js: "JavaScript", mjs: "JavaScript", jsx: "JavaScript", ts: "TypeScript", tsx: "TypeScript", py: "Python",
-    json: "JSON", jsonl: "JSON", css: "CSS", html: "HTML", rs: "Rust", yml: "YAML", yaml: "YAML", sql: "SQL",
-    c: "C", h: "C", cc: "C++", cpp: "C++", java: "Java", go: "Go", sh: "Shell", bash: "Shell", zsh: "Shell",
-    fish: "Shell", toml: "TOML" }[ext] || (base === "dockerfile" ? "Dockerfile" : "Plain text");
+  if (MARKDOWN_EXT.has(ext)) return ["Markdown", [], [], () => markdown({ base: markdownLanguage, codeLanguages: fenceLanguage })];
+  const L = BY_NAME.get(base) || BY_EXT.get(ext) || (base.startsWith(".env") ? BY_EXT.get("env") : null);
+  if (L) return L;
+  const m = /^#!\s*(\S+)(?:\s+(?:-\S+\s+)*(\S+))?/.exec(typeof doc === "string" ? doc.slice(0, 200) : "");
+  if (m) {
+    const prog = (/\/env$/.test(m[1]) ? m[2] || "" : m[1]).split("/").pop();
+    const hit = SHEBANG.find(([re]) => re.test(prog));
+    if (hit) return BY_EXT.get(hit[1]);
+  }
+  return null;
 }
-function languageFor(path) {
-  const base = path.split("/").pop().toLowerCase();
-  const ext = base.includes(".") ? base.split(".").pop() : "";
-  if (MARKDOWN_EXT.has(ext)) return markdown({ base: markdownLanguage });
-  const f = EXT[ext] || NAMES[base];
-  return f ? f() : [];
+export const MARKDOWN_EXT = new Set(["md", "markdown", "mdown", "mkd"]);
+/* A fenced block's language in Markdown (```bash, ```python …): the same table, by its name or an extension. */
+const FENCE = { shell: "sh", console: "sh", shellsession: "sh", javascript: "js", node: "js", typescript: "ts", python: "py",
+  python3: "py", ruby: "rb", rust: "rs", golang: "go", "c++": "cpp", csharp: "cs", "c#": "cs", kotlin: "kt", yml: "yaml",
+  jsonc: "json", html: "html", xml: "xml", docker: "dockerfile", powershell: "ps1", latex: "tex", tex: "tex", ini: "ini",
+  toml: "toml", sql: "sql", diff: "diff", patch: "diff", proto: "proto", protobuf: "proto", lua: "lua", r: "r", perl: "pl" };
+function fenceLanguage(info) {
+  const k = String(info || "").trim().toLowerCase().split(/[\s{]/)[0];
+  if (!k || MARKDOWN_EXT.has(k)) return null;
+  const L = BY_EXT.get(FENCE[k] || k) || BY_NAME.get(k);
+  if (!L) return null;
+  const v = L[3]();
+  const one = Array.isArray(v) ? v[0] : v;
+  return one && (one.language || one) || null;
+}
+export function languageName(path, doc = "") {
+  const L = langOf(path, doc);
+  return L ? L[0] : "Plain text";
+}
+function languageFor(path, doc = "") {
+  const L = langOf(path, doc);
+  return L ? L[3]() : [];
 }
 
 // ------------------------------------------------------------------ highlighting from Orbit's tokens (no new colors)
@@ -75,6 +174,8 @@ const codeStyle = HighlightStyle.define([
   { tag: [t.number, t.bool, t.null, t.atom], color: "var(--hl-num)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--hl-fn)" },
   { tag: [t.typeName, t.className, t.namespace], color: "var(--hl-type)" },
+  { tag: [t.special(t.variableName)], color: "var(--hl-type)" },  // ($VAR in a shell script, @x …)
+  { tag: [t.standard(t.variableName)], color: "var(--hl-fn)" },  // (a shell's commands: echo, grep, curl …; builtins)
   { tag: [t.definition(t.variableName), t.definition(t.propertyName)], color: "var(--ink)" },
   { tag: [t.propertyName, t.attributeName], color: "var(--ink-2)" },
   { tag: [t.meta, t.processingInstruction, t.annotation], color: "var(--ink-3)" },
@@ -455,7 +556,7 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
         indentOnInput(), bracketMatching(), highlightActiveLine(), indentUnit.of("  "),
         EditorState.allowMultipleSelections.of(true),
         isMd ? EditorView.lineWrapping : [],
-        lang.of(languageFor(path)),
+        lang.of(languageFor(path, doc)),
         isMd && wiki ? [wikiPlugin, autocompletion({ override: [wikiCompletion(wiki.names)], icons: false })] : [],
         composer ? [composerTheme, ph.of(cmPlaceholder(composer.placeholder || "")),
                     composer.attrs ? EditorView.contentAttributes.of(composer.attrs) : []] : [],
@@ -509,7 +610,7 @@ export function createEditor({ parent, doc, path, onChange, onOpenLink, extraKey
     }),
   });
   return {
-    view, markdown: isMd, language: languageName(path),
+    view, markdown: isMd, language: languageName(path, doc),
     getDoc: () => view.state.doc.toString(),
     setDoc(text, keepCursor = true) {
       const head = Math.min(view.state.selection.main.head, text.length);
