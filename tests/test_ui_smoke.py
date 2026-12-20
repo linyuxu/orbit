@@ -3062,7 +3062,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             native("enter", cv[0], cv[1], [str(d / "one.md")])
             self.assertEqual(page.evaluate(lbl), "Add to input", name)
             native("drop", cv[0], cv[1], [str(d / "one.md")])
-            self.assertIn("one.md", page.evaluate("input.value"), name)
+            self.assertRegex(page.evaluate("input.value"), r"(^|\s)@\S*drops/one\.md\s", name)  # (a file reference, as @ makes)
             page.evaluate("input.value = ''; saveDraft(); 0")
             r = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(); return [t.left + 4, t.top + t.height / 2]; })()")
             page.evaluate("S.left.shown = false; applyLeft(); 0")
@@ -3160,6 +3160,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             d("dragover", cv, "b4.txt"); self.assertEqual(page.evaluate(lbl), "Add to input", name)
             d("drop", cv, "b4.txt")
             page.wait_for_function("() => (input.value || '').includes('b4.txt')", timeout=5000)
+            self.assertRegex(page.evaluate("input.value"), r"(^|\s)@\S*b4\.txt\s", name)
             page.evaluate("input.value = ''; saveDraft(); 0")
 
     def test_files_from_outside_dropped_on_notes_go_into_the_vault(self):

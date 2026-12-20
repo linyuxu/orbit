@@ -962,6 +962,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn drag_drop(window: &tauri::Window, e: &tauri::DragDropEvent) {
     let Some(w) = page(window.app_handle(), window.label()) else { return };  // (the window dropped on)
+    // Where the pointer is, in the window's points: on a Mac wry gives draggingLocation (points already; Tauri calls it
+    // a PhysicalPosition but does not scale it), so dividing by the scale put a drop on a Retina screen at half its
+    // place (the upper left: the left panel, the tab row), where nothing opened.
+    #[cfg(target_os = "macos")]
+    let k = 1.0;
+    #[cfg(not(target_os = "macos"))]
     let k = window.scale_factor().unwrap_or(1.0);
     let paths = |ps: &Vec<std::path::PathBuf>| {
         ps.iter().map(|p| js_string(&p.to_string_lossy())).collect::<Vec<_>>().join(",")

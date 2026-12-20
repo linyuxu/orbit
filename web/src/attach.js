@@ -17,17 +17,24 @@ async function attachFiles(files) {
   }
   insertPaths(paths);
 }
-/* Files into the input at the cursor, as Markdown: an image as ![name](path) (it shows in place), any other file as
-   [name](path). The agent reads the files from their paths. */
+/* Files into the input at the cursor: an image as ![name](path) (it shows in place), any other file as a file
+   reference, as @ completes one: @path (in the session's folder: from there), quoted when it has a space. The agent
+   reads the files from their paths. */
 const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/i;
 const quotePath = p => /[\s"']/.test(p) ? `"${p.replace(/"/g, '\\"')}"` : p;
 const mdPath = p => /[\s()<>]/.test(p) ? `<${p}>` : p;
 const mdLink = p => `${IMG_RE.test(p) ? "!" : ""}[${basename(p).replace(/[\[\]]/g, "")}](${mdPath(p)})`;
+function fileRef(p) {
+  const s = cur(), cwd = s && s.cwd ? s.cwd.replace(/\/$/, "") : "";
+  let r = cwd && p.startsWith(cwd + "/") ? p.slice(cwd.length + 1) : p;
+  if (r === p && s && s.remote) r = r.replace(new RegExp(`^/@${s.remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=/)`), "");  // (that machine's own path)
+  return "@" + (/\s/.test(r) ? `"${r}"` : r);
+}
 function insertPaths(paths) {
   if (!paths.length || !S.current) return;
   const v = input.value, at = document.activeElement === input ? input.selectionStart : v.length;
   const before = v.slice(0, at), after = v.slice(at);
-  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(mdLink).join(" ") + (/^\s/.test(after) ? "" : " ");
+  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(p => IMG_RE.test(p) ? mdLink(p) : fileRef(p)).join(" ") + (/^\s/.test(after) ? "" : " ");
   input.focus();
   input.insertAt(ins, at);
   updateSend(); saveDraft();
