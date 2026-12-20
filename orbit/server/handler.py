@@ -843,8 +843,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
             from orbit.desk import stats
             return self._json(stats.group(self.desk, m.group(1), int(q.get("days") or 84)))
         try:
-            if p == "/api/tree":
-                return self._json(files.tree(q.get("root", "")))
+            if p == "/api/tree":  # (kept by the server: files.tree_cached; etag: "same" if the page has it already)
+                return self._json(files.tree_cached(q.get("root", ""), q.get("etag", ""), fresh=q.get("fresh") == "1"))
             if p == "/api/sharing":  # Settings → Machines: whether other machines reach this server, and its URLs
                 if self.from_remote:
                     return self._json({"error": "only on the server's own machine"}, 403)
@@ -1007,7 +1007,20 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         self.end_headers()
 
     # ------------------------------------------------------------------ POST
+    # POSTs that may write files: the kept trees are read again after them (files.tree_changed)
+    TREE_WRITES = ("/api/file", "/api/attach", "/api/downloads", "/api/notes", "/api/note", "/api/pdfnotes", "/api/review",
+                   "/api/git", "/api/places", "/api/week", "/api/calendar")
+
     def do_POST(self):
+        p = urlparse(self.path).path
+        writes = p.startswith(self.TREE_WRITES) or (p.startswith("/api/remote/") and "/api/file" in p)
+        try:
+            self._do_post()
+        finally:
+            if writes:
+                files.tree_changed()
+
+    def _do_post(self):
         if not self._guard(write=True):
             return
         u = urlparse(self.path)

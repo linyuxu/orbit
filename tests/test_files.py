@@ -67,6 +67,34 @@ class FilesTest(test_skeleton.SkeletonTest):
             self.assertEqual(files.editor_command(t, 5, "default"), ["open", "/x/a.py"])
 
     # ------------------------------------------------------------------ tree
+    def test_the_server_keeps_trees(self):
+        """The server keeps a folder's tree (files.tree_cached): read again once TREE_TTL old, at once after Orbit wrote a
+        file, or when asked fresh; a page that has the current one (its etag) gets {"same": true}, not the paths."""
+        root = str(self.repo)
+        code, t = self.req("GET", f"/api/tree?root={root}")
+        self.assertEqual(code, 200)
+        etag = t["etag"]
+        self.assertEqual(self.req("GET", f"/api/tree?root={root}&etag={etag}")[1], {"same": True, "etag": etag, "root": t["root"]})
+        (self.repo / "outside.txt").write_text("x")  # (written outside Orbit: seen once the kept tree is old, or fresh)
+        self.assertTrue(self.req("GET", f"/api/tree?root={root}&etag={etag}")[1].get("same"))
+        t2 = self.req("GET", f"/api/tree?root={root}&etag={etag}&fresh=1")[1]
+        self.assertIn("outside.txt", t2["files"])
+        self.assertNotEqual(t2["etag"], etag)
+        code, _ = self.req("POST", "/api/files/create", {"path": self.p("made.txt")})  # (Orbit wrote one: read again at once)
+        self.assertEqual(code, 200)
+        self.assertIn("made.txt", self.req("GET", f"/api/tree?root={root}")[1]["files"])
+        (self.repo / "later.txt").write_text("y")
+        with mock.patch.object(files, "TREE_TTL", 0.0):  # (old: read again)
+            self.assertIn("later.txt", self.req("GET", f"/api/tree?root={root}")[1]["files"])
+        reads = []
+        real = files.tree
+        with mock.patch.object(files, "tree", side_effect=lambda r: (reads.append(r), real(r))[1]):
+            files.tree_changed()
+            import threading
+            ts = [threading.Thread(target=self.req, args=("GET", f"/api/tree?root={root}")) for _ in range(4)]
+            [x.start() for x in ts]; [x.join() for x in ts]
+        self.assertEqual(len(reads), 1)  # (four asking at once: one read)
+
     def test_tree_is_git_aware(self):
         (self.repo / "new.txt").write_text("n")
         (self.repo / "ignored.txt").write_text("i")

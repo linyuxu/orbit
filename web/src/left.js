@@ -5,7 +5,10 @@ async function refreshTree(root, force = false) {
   const t = S.trees.get(root);
   if (t && !force && Date.now() - t.at < 1500) return;
   try {
-    const d = await api("GET", "/api/tree?root=" + encodeURIComponent(root));
+    // (the server keeps each tree: the etag of the one here asks for it only if it changed; Refresh reads it now)
+    const have = t && !t.error && !force && t.etag ? "&etag=" + encodeURIComponent(t.etag) : "";
+    const d = await api("GET", "/api/tree?root=" + encodeURIComponent(root) + have + (force ? "&fresh=1" : ""));
+    if (d.same && t) { t.at = Date.now(); return; }  // (unchanged: nothing came but that)
     d.at = Date.now();
     // Unchanged (the 5-second refresh, mostly): not drawn again. A redraw replaces the rows under the pointer.
     d.sig = JSON.stringify([d.files, d.dirs, d.status, d.branch, d.git, d.truncated]);

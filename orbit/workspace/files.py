@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -210,6 +211,50 @@ def tree(root: str) -> dict[str, Any]:
         branch = _git(groot, "branch", "--show-current", check=False).strip()
     return {"root": str(base), "git": bool(groot), "branch": branch, "files": files, "status": status,
             "truncated": truncated, "dirs": sorted(empty)[:MAX_TREE]}
+
+
+# A folder's tree, kept by the server (every page, window and side tab asks for the same folders: the Files panel every
+# 5 s, ⌘P all of them): read again once TREE_TTL s old, or at once after Orbit wrote a file (tree_changed: the handler
+# after a POST that writes); those asking meanwhile wait for the one reading. Each has an etag: a page that has that
+# one already gets {"same": true} back (a few bytes, not its 20 000 paths).
+TREE_TTL = 10.0
+_TREES: dict[str, tuple[float, int, dict]] = {}  # root as asked → (when read, generation, the tree)
+_TREE_GEN = [0]
+_TREE_LOCK = threading.Lock()
+_TREE_READING: dict[str, threading.Lock] = {}
+
+
+def tree_changed(root: str = "") -> None:
+    """Files may have changed (Orbit wrote some; root: that folder's tree alone, "": every one)."""
+    with _TREE_LOCK:
+        _TREE_GEN[0] += 1
+        if root:
+            _TREES.pop(root, None)
+        else:
+            _TREES.clear()
+
+
+def tree_cached(root: str, etag: str = "", fresh: bool = False) -> dict[str, Any]:
+    """tree(root), as kept (fresh: read now); {"same": True, "etag"} when the asker's etag is still the one."""
+    if fresh:
+        tree_changed(root)
+    with _TREE_LOCK:
+        reading = _TREE_READING.setdefault(root, threading.Lock())
+    with reading:  # (one read at a time per folder: the others take what it read)
+        with _TREE_LOCK:
+            hit, gen = _TREES.get(root), _TREE_GEN[0]
+        if hit and time.time() - hit[0] < TREE_TTL and hit[1] == gen:
+            data = hit[2]
+        else:
+            data = tree(root)
+            sig = repr((data["files"], data["dirs"], sorted(data["status"].items()), data["branch"], data["git"], data["truncated"]))
+            data["etag"] = hashlib.sha1(sig.encode()).hexdigest()[:16]
+            with _TREE_LOCK:
+                if _TREE_GEN[0] == gen:  # (no write since the read began: what it read is current)
+                    _TREES[root] = (time.time(), gen, data)
+    if etag and etag == data["etag"]:
+        return {"same": True, "etag": etag, "root": data["root"]}
+    return data
 
 
 def dirlist(path: str) -> dict[str, Any]:
