@@ -218,7 +218,55 @@ def tree(root: str) -> dict[str, Any]:
 # after a POST that writes); those asking meanwhile wait for the one reading. Each has an etag: a page that has that
 # one already gets {"same": true} back (a few bytes, not its 20 000 paths).
 TREE_TTL = 10.0
+TREE_TTL_WATCHED = 60.0  # a folder watched (treewatch: FSEvents, inotify): its changes come as they happen
 _TREES: dict[str, tuple[float, int, dict]] = {}  # root as asked → (when read, generation, the tree)
+_TREE_LISTENERS: list = []  # fn(root): a folder's tree changed (its files made, removed, renamed): the server tells the pages
+_WATCH: list = []  # the TreeWatch (made when a tree is first asked for)
+
+
+def on_tree_change(fn) -> None:
+    """fn(root) once a watched folder's tree changed (its entries: a page asked for it within treewatch.IDLE)."""
+    _TREE_LISTENERS.append(fn)
+
+
+def _watch():
+    if not _WATCH:
+        with _TREE_LOCK:
+            if not _WATCH:
+                if os.environ.get("ORBIT_TREE_WATCH") == "off":
+                    _WATCH.append(None)
+                else:
+                    from orbit.workspace.treewatch import TreeWatch
+                    _WATCH.append(TreeWatch(_watched_changed))
+    return _WATCH[0]
+
+
+def _watched_changed(root: str) -> None:
+    """A watched folder's entries changed: read again; the pages told when what they list did."""
+    with _TREE_LOCK:
+        hit = _TREES.get(root)
+    before = hit[2].get("etag") if hit else None
+    tree_changed(root)
+    now = tree_cached(root)
+    if now.get("etag") != before:
+        for fn in list(_TREE_LISTENERS):
+            try:
+                fn(root)
+            except Exception:  # noqa: BLE001 - a listener's failure is its own
+                pass
+
+
+def _tree_dirs(data: dict) -> set[str]:
+    dirs = set(data.get("dirs") or [])
+    for f in data.get("files") or []:
+        i = f.rfind("/")
+        while i > 0:
+            d = f[:i]
+            if d in dirs:
+                break
+            dirs.add(d)
+            i = d.rfind("/")
+    return dirs
 _TREE_GEN = [0]
 _TREE_LOCK = threading.Lock()
 _TREE_READING: dict[str, threading.Lock] = {}
@@ -243,7 +291,10 @@ def tree_cached(root: str, etag: str = "", fresh: bool = False) -> dict[str, Any
     with reading:  # (one read at a time per folder: the others take what it read)
         with _TREE_LOCK:
             hit, gen = _TREES.get(root), _TREE_GEN[0]
-        if hit and time.time() - hit[0] < TREE_TTL and hit[1] == gen:
+        w = _watch()
+        watched = w.touch(root) if w else ""
+        ttl = TREE_TTL_WATCHED if watched in ("fsevents", "inotify") else TREE_TTL
+        if hit and time.time() - hit[0] < ttl and hit[1] == gen:
             data = hit[2]
         else:
             data = tree(root)
@@ -252,6 +303,11 @@ def tree_cached(root: str, etag: str = "", fresh: bool = False) -> dict[str, Any
             with _TREE_LOCK:
                 if _TREE_GEN[0] == gen:  # (no write since the read began: what it read is current)
                     _TREES[root] = (time.time(), gen, data)
+            if w and not data.get("error"):
+                try:
+                    w.want(root, data["root"], _tree_dirs(data))  # (watched from now on: its directories as read)
+                except OSError:
+                    pass
     if etag and etag == data["etag"]:
         return {"same": True, "etag": etag, "root": data["root"]}
     return data

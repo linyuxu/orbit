@@ -225,7 +225,10 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   panel scrolls at its edges. With Finder: what you copy here Finder pastes (another machine's files fetched first;
   Finder takes a cut as a copy), and ⌃Y pastes what you copied in Finder, into a local or a remote folder; files
   dragged in from Finder land in that folder. A move across machines sends the original to its Trash only once the
-  copy is in place (`POST /api/files/transfer`, orbit/workspace/transfer.py). Empty folders show too.
+  copy is in place (`POST /api/files/transfer`, orbit/workspace/transfer.py). Empty folders show too. A file made,
+  removed or renamed outside Orbit (an agent's shell, a terminal, Finder) shows within a second: the server watches
+  the folders a page shows, as PyCharm does (FSEvents on a Mac, inotify on Linux; else it polls, at most 2% of a
+  core a folder), and keeps their trees, so a page asks again only for what changed (orbit/workspace/treewatch.py).
 - **The input** is the same live-preview editor as notes. `@` picks a file or folder of the session's folder, `/` a
   skill or command (the folder's, yours, and Orbit's own in `skills/`), `@@` another session; ↑ in the empty input
   brings back an earlier request.

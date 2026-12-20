@@ -67,6 +67,8 @@ def make_server(port: int, desk: Desk, schedules: Path | None = None, binds: lis
         from orbit.services.live import Live
         desk.live = Live(desk)
     from orbit.server.build import Build
+    from orbit.workspace import files as _files
+    _files.on_tree_change(lambda root: desk.broadcast({"t": "tree", "root": root}))  # (a watched folder's files: the pages read it again)
     handler = type("BoundHandler", (Handler,), {"desk": desk, "port": port, "build": (build or Build.here()).load(desk)})
     binds = list(binds or ["127.0.0.1"])
     if "0.0.0.0" in binds:

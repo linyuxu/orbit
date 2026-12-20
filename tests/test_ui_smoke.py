@@ -1602,6 +1602,26 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_a_file_made_outside_shows_in_the_files_panel_at_once(self):
+        """A file made in the session's folder by something else (an agent's shell, Finder): the server watches the
+        folder (FSEvents here) and tells the page, which lists it within a couple of seconds (its own poll: every 30 s)."""
+        import tempfile
+        root = Path(tempfile.mkdtemp(prefix="watched-"))
+        self.addCleanup(__import__("shutil").rmtree, root, True)
+        (root / "first.txt").write_text("1")
+        sid = self.req("POST", "/api/sessions", {"cwd": str(root), "name": "watched"})[1]["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); S.left.shown = true; applyLeft(); setPanelTab('files'); 0")
+            page.wait_for_selector('#plist .prow[data-k$="first.txt"]', timeout=8000)
+            page.wait_for_timeout(600)  # (the folder watched since the page asked)
+            made = root / f"made-{name}.txt"
+            made.write_text("x"); t0 = time.time()
+            page.wait_for_selector(f'#plist .prow[data-k$="made-{name}.txt"]', timeout=5000)
+            self.assertLess(time.time() - t0, 4, name)
+            made.unlink()
+            page.wait_for_function(f"() => !document.querySelector('#plist .prow[data-k$=\"made-{name}.txt\"]')", timeout=5000)
+
     def test_files_and_folders_come_as_each_folder_is_read(self):
         """⌘P → Files & Folders: each folder's files show as soon as it is read, with a line saying which folders are
         still being read (it showed nothing till the slowest was: 6 s for a big folder on another machine); the

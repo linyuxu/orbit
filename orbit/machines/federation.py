@@ -190,6 +190,10 @@ class Federation:
         if t == "hello":
             self._set_groups(name, ev.get("groups", []))
             self._replace(name, [s for s in ev.get("sessions", []) if SEP not in s.get("id", "")])
+        elif t == "tree":  # one of its folders' files changed (made, removed, renamed): its path as ours
+            root = str(ev.get("root") or "")
+            if root.startswith("/") and not root.startswith(PFX):
+                self.desk.broadcast({"t": "tree", "root": f"{PFX}{name}{root}"})
         elif t == "groups":  # its groups changed (made, renamed, moved, nested, deleted, restyled)
             self._set_groups(name, ev.get("groups", []))
         elif t == "session":

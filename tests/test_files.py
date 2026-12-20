@@ -69,7 +69,9 @@ class FilesTest(test_skeleton.SkeletonTest):
     # ------------------------------------------------------------------ tree
     def test_the_server_keeps_trees(self):
         """The server keeps a folder's tree (files.tree_cached): read again once TREE_TTL old, at once after Orbit wrote a
-        file, or when asked fresh; a page that has the current one (its etag) gets {"same": true}, not the paths."""
+        file, or when asked fresh; a page that has the current one (its etag) gets {"same": true}, not the paths. (The
+        folder unwatched here: the watch, which re-reads it when its files change, is test_treewatch's.)"""
+        self.enterContext(mock.patch.object(files, "_WATCH", [None]))
         root = str(self.repo)
         code, t = self.req("GET", f"/api/tree?root={root}")
         self.assertEqual(code, 200)

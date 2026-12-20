@@ -1,9 +1,9 @@
 "use strict";
 /* ===================================================================== Files tree (left panel) */
-async function refreshTree(root, force = false) {
+async function refreshTree(root, force = false, now = false) {  // now: the server said it changed (no 1.5 s pause)
   if (!root || EMBED) return;
   const t = S.trees.get(root);
-  if (t && !force && Date.now() - t.at < 1500) return;
+  if (t && !force && !now && Date.now() - t.at < 1500) return;
   try {
     // (the server keeps each tree: the etag of the one here asks for it only if it changed; Refresh reads it now)
     const have = t && !t.error && !force && t.etag ? "&etag=" + encodeURIComponent(t.etag) : "";
@@ -1306,7 +1306,7 @@ setInterval(() => {
   if (S.left.tab !== "files") return refreshTree(panelRoot());
   const R = filesRoots();  // (the open session folders, the current one first: a few at most)
   [R.cur, ...R.all.map(f => f.path).filter(p => p !== R.cur && rootOpen(p))].filter(Boolean).slice(0, 6).forEach(p => refreshTree(p));
-}, 5000);
+}, 30000);  // (a backstop: the server tells when a watched folder's files change, the "tree" event)
 
 /* Resize: drag a split, or ⌃⌥H / ⌃⌥L. Drag math divides by the page zoom (rectScale). */
 /* A pane's edge dragged: a clear shield over the window takes the mouse for the drag (a frame under it would swallow

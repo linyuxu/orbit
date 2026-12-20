@@ -52,6 +52,7 @@ function connect() {
 }
 function liveIn(m) {
     extLive(m);  // (a build's handlers: ext.js)
+    if (m.t === "tree") { if (!EMBED && S.trees.has(m.root)) refreshTree(m.root, false, true); return; }  // (a watched folder's files changed: files.py)
     if (typeof homeSoon === "function" && HOME_EVENTS.has(m.t)) homeSoon();  // (a group's home in front: drawn again, soon)
     if (m.t === "machines") { S.machines = m.machines || []; renderLeft(); renderTabs(); return; }
     if (m.t === "live") { if (!EMBED) voiceEvent(m); return; }
