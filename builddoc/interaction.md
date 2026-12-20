@@ -207,6 +207,7 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 | Tab · ⇧Tab | Indent / outdent in Markdown (Tab never leaves the editor) |
 | ⌃/ · ⌘Z ⌘⇧Z | Undo · undo / redo (the shell routes ⌘Z to the editor's own history) |
 | ⌃X H | Select all |
+| ⌃⌥W (⌃⌥;) · ⌃⌥⇧W | Extend selection, as PyCharm's: the word, a string's or brackets' inside then them, a syntax node, the line's text, the line, the document · back the way it came |
 | ⌥-click · ⌘-click | Edit a link's text · open it (a plain click opens it) |
 
 ### App

@@ -318,7 +318,7 @@ const SHORTCUTS = [
     ["⌃Space · ⌃G", "Set mark · cancel (⌃A ⌃E ⌃F ⌃B ⌃N ⌃P ⌥F ⌥B extend the region while the mark is set)"], ["⌃W · ⌥W · ⌃Y", "Cut region · copy region · yank"], ["⌥D · ⌥⌫ · ⌃K", "Kill a word forward / back (presses in a row make one kill) · to the end of the line"], ["⌃V · ⌥V", "Page down / up"],
     ["⌃S · ⌃R", "Incremental search: open the find bar, then next / previous match; Esc closes"],
     ["⌃L", "Recenter (middle, top, bottom)"], ["⌥⇧, · ⌥⇧.", "Top / end of the document"], ["Tab · ⇧Tab", "Indent / outdent (Tab never leaves the editor)"],
-    ["⌃/ · ⌘Z ⌘⇧Z", "Undo · undo / redo"], ["⌃X H", "Select all"], ["⌥-click · ⌘-click", "Edit a link's text · open it (a plain click opens it in Markdown)"],
+    ["⌃/ · ⌘Z ⌘⇧Z", "Undo · undo / redo"], ["⌃X H", "Select all"], ["⌃⌥W (⌃⌥;) · ⌃⌥⇧W", "Extend the selection (a word, the brackets, the statement, the line… as PyCharm) · back"], ["⌥-click · ⌘-click", "Edit a link's text · open it (a plain click opens it in Markdown)"],
   ]],
   ["Schedules and Calendar", [
     ["⌘⌃S", "Schedules (a main tab): ⏎ edit · N new · Space pause/resume · R run now · O journal · L last run · ⌫ remove", "MC:KeyS", () => toggleView("orbit:schedules")],

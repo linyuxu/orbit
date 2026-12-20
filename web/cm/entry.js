@@ -171,8 +171,56 @@ const motionKeys = [
   ["Mod-ArrowUp", cursorDocStart, selectDocStart], ["Mod-ArrowDown", cursorDocEnd, selectDocEnd],
   ["Home", cursorLineBoundaryLeft, selectLineBoundaryLeft], ["End", cursorLineBoundaryRight, selectLineBoundaryRight],
 ].map(([key, move, extend]) => ({ key, run: motion(key, move, extend) }));
+/* Extend Selection (⌃⌥W, ⌃⌥; as PyCharm's) and its way back (⌃⌥⇧W): each press takes the smallest of these that holds
+   the selection and is bigger: the word at the cursor, a quoted string's or brackets' inside then the whole of them, a
+   syntax node around it, the line's text then the line, the document. The way back pops the selections it went
+   through (while the selection is still the one it made). */
+const EXTEND = new WeakMap();  // view → {stack: [{anchor, head}], last: "from:to"}
+const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`", "<": ">" };
+function extendCandidates(state, from, to) {
+  const out = [], doc = state.doc;
+  if (from === to) {
+    const w = state.wordAt(from);
+    if (w) out.push([w.from, w.to]);
+  }
+  for (let n = syntaxTree(state).resolveInner(from, 1); n; n = n.parent) {
+    if (n.to - n.from > 1 && PAIRS[doc.sliceString(n.from, n.from + 1)] === doc.sliceString(n.to - 1, n.to)) out.push([n.from + 1, n.to - 1]);
+    out.push([n.from, n.to]);
+  }
+  const l1 = doc.lineAt(from), l2 = doc.lineAt(to);
+  if (l1.number === l2.number) {
+    const t = l1.text, a = l1.from + (t.length - t.trimStart().length), b = l1.to - (t.length - t.trimEnd().length);
+    out.push([a, b]);
+  }
+  out.push([l1.from, l2.to], [0, doc.length]);
+  return out;
+}
+function extendSelection(v) {
+  const st = v.state, r = st.selection.main, key = `${r.from}:${r.to}`;
+  const best = extendCandidates(st, r.from, r.to).filter(([a, b]) => a <= r.from && b >= r.to && b - a > r.to - r.from)
+    .sort((x, y) => (x[1] - x[0]) - (y[1] - y[0]))[0];
+  if (!best) return true;
+  let e = EXTEND.get(v);
+  if (!e || e.last !== key) e = { stack: [] };
+  e.stack.push({ anchor: r.anchor, head: r.head });
+  e.last = `${best[0]}:${best[1]}`;
+  EXTEND.set(v, e);
+  v.dispatch({ selection: { anchor: best[0], head: best[1] }, effects: setMark.of(null), scrollIntoView: true, userEvent: "select.extend" });
+  return true;
+}
+function shrinkSelection(v) {
+  const r = v.state.selection.main, e = EXTEND.get(v);
+  if (!e || e.last !== `${r.from}:${r.to}` || !e.stack.length) return false;
+  const prev = e.stack.pop();
+  const p = EditorSelection.range(prev.anchor, prev.head);
+  e.last = `${p.from}:${p.to}`;
+  v.dispatch({ selection: { anchor: prev.anchor, head: prev.head }, scrollIntoView: true, userEvent: "select.extend" });
+  return true;
+}
 const emacsKeys = [
   ...motionKeys,
+  { key: "Ctrl-Alt-w", run: extendSelection }, { key: "Ctrl-Alt-;", run: extendSelection },
+  { key: "Ctrl-Alt-Shift-w", run: shrinkSelection },
   { key: "Ctrl-Space", run: v => { const h = v.state.selection.main.head; v.dispatch({ effects: setMark.of(h), selection: { anchor: h } }); return true; } },
   { key: "Ctrl-g", run: v => { const h = v.state.selection.main.head; v.dispatch({ effects: setMark.of(null), selection: { anchor: h } }); return true; } },
   { key: "Ctrl-w", run: v => {

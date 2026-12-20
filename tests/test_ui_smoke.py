@@ -1602,6 +1602,50 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_extend_selection_as_pycharm(self):
+        """⌃⌥W (⌃⌥; too) extends the selection as PyCharm's Extend Selection: the word, a string's or brackets' inside,
+        then the whole, the statement, the line, the document; ⌃⌥⇧W goes back the same way. In a file's editor, and in
+        the input (the same editor). Sent as playwright presses it and as a Mac does (key "∑", keyCode 87)."""
+        f = Path(self.work) / "extend.py"
+        f.write_text("def f():\n    total = compute(alpha_beta, 'two words')\n    return total\n")
+        sid = self.new_session("extend")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"openFile({json.dumps(str(f))}, {{pinned: true}}); 0")
+            page.wait_for_selector("#fbody .cm-content"); page.wait_for_timeout(400)
+            V = f"EDITORS.get({json.dumps(str(f))}).ed.view"
+            sel = lambda: page.evaluate(f"(() => {{ const v = {V}, r = v.state.selection.main; return v.state.sliceDoc(r.from, r.to); }})()")
+            at = lambda off: page.evaluate(f"(() => {{ const v = {V}; v.focus(); const i = v.state.doc.toString().indexOf('alpha_beta') + {off}; v.dispatch({{selection: {{anchor: i}}}}); }})()")
+            at(3)
+            seen = []
+            for _ in range(12):  # (pressed till it holds the document: each press a bigger one)
+                page.keyboard.press("Control+Alt+KeyW"); seen.append(sel())
+                if seen[-1] == f.read_text():
+                    break
+            self.assertEqual(seen[:6], ["alpha_beta", "alpha_beta, 'two words'", "(alpha_beta, 'two words')", "compute(alpha_beta, 'two words')",
+                                        "total = compute(alpha_beta, 'two words')", "    total = compute(alpha_beta, 'two words')"], name)
+            self.assertEqual(seen[-1], f.read_text(), name)  # (at last the document)
+            self.assertTrue(all(len(x) < len(y) for x, y in zip(seen, seen[1:])), (name, seen))
+            page.keyboard.press("Control+Alt+Shift+KeyW"); page.keyboard.press("Control+Alt+Shift+KeyW")
+            self.assertEqual(sel(), seen[-3], name)  # (back the way it came)
+            for _ in range(10):
+                page.keyboard.press("Control+Alt+Shift+KeyW")
+            self.assertEqual(sel(), "", name)  # (back to the cursor it started from)
+            # a string's inside first; and as a Mac sends it (⌃⌥W: key "∑", keyCode 87) and ⌃⌥;
+            page.evaluate(f"(() => {{ const v = {V}; v.focus(); const i = v.state.doc.toString().indexOf('two words') + 5; v.dispatch({{selection: {{anchor: i}}}}); }})()")
+            mac = lambda key, code, kc: page.evaluate(f"""(() => {{ const v = {V}; const e = new KeyboardEvent('keydown', {{ key: {json.dumps(key)}, code: {json.dumps(code)}, ctrlKey: true, altKey: true, bubbles: true, cancelable: true }});
+              Object.defineProperty(e, 'keyCode', {{ get: () => {kc} }}); v.contentDOM.dispatchEvent(e); return e.defaultPrevented; }})()""")
+            self.assertTrue(mac("∑", "KeyW", 87), name); self.assertEqual(sel(), "words", name)
+            self.assertTrue(mac("…", "Semicolon", 186), name); self.assertEqual(sel(), "two words", name)
+            page.keyboard.press("Control+Alt+Semicolon"); self.assertEqual(sel(), "'two words'", name)
+            page.evaluate("closeFile(S.file)")
+            # the input: the same editor
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(200)
+            page.evaluate("input.focus(); inputEd.view.dispatch({changes: {from: 0, to: inputEd.view.state.doc.length, insert: 'please refactor parse_config now'}, selection: {anchor: 12}}); 0")
+            page.keyboard.press("Control+Alt+KeyW")
+            self.assertEqual(page.evaluate("(r => inputEd.view.state.sliceDoc(r.from, r.to))(inputEd.view.state.selection.main)"), "refactor", name)
+            page.evaluate("inputEd.view.dispatch({changes: {from: 0, to: inputEd.view.state.doc.length, insert: ''}}); 0")
+
     def test_emacs_option_keys_run_on_a_mac(self):
         """(Req #67) On a Mac ⌥ with a key types a character (⌥V "√"), and CodeMirror looks an ⌥ key up by it: the
         Emacs ⌥ keys never ran. Sent as a Mac sends them (key "√", code KeyV): ⌥⇧, ⌥⇧. go to the ends, ⌥V a page up,
