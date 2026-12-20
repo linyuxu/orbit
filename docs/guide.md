@@ -56,6 +56,9 @@ The **orbit server** (`orbit serve`) is the backend: it owns the agents, their q
 (`~/.orbit`). Everything you look at is a client of one server over HTTP: the app, a browser, later a phone, and
 `orbit-agent`. The app is only the face: it shows this Mac's server by default (and starts it when nothing listens on
 8770), or any other server you point it at (**Orbit → Connect to Server…**: a URL from `orbit url` on that machine).
+On another Mac, with no Orbit there: **Settings → Machines → Mac app…** gives a command (`curl … /mac/install.sh?token=… |
+sh`) that installs this Mac's build of the app into ~/Applications and opens it showing this server, no server of its
+own (curl, not a browser: an app downloaded by a browser would be stopped by Gatekeeper; this one is signed ad hoc).
 
 A server can also reach other servers. Their sessions then show in it as its own, with live answers: the Groups panel
 has a section per machine (this one first, then each by the name you gave it), each with that machine's groups as they

@@ -36,6 +36,7 @@ from orbit.workspace import files, findfiles, notes, skills
 
 WEB = ROOT / "web"
 IPA = ROOT / "dist" / "Orbit.ipa"  # the iPhone app, as ios/install.sh --ota packs it: installed from a link, anywhere (Tailscale)
+MACAPP = ROOT / "dist" / "Orbit.app"  # the Mac app, as app/build-app.sh builds it: another Mac installs it (Settings → Machines → Mac app…)
 APK = ROOT / "dist" / "Orbit.apk"  # the Android app, as android/install.sh builds it (Settings → Machines → Android app…)
 mimetypes.add_type("application/vnd.android.package-archive", ".apk")  # (its download: Chrome installs it)
 DEFAULT_PORT = 8770
@@ -349,6 +350,8 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             st["ipad_url"] = f"{st['url']}/?token={tok}"
             st["android_url"] = f"{st['url']}/android/Orbit.apk?token={tok}"  # (the APK: Settings → Machines → Android app…)
             st["android_built"] = APK.is_file()
+            st["mac_cmd"] = f"curl -fsSL '{st['url']}/mac/install.sh?token={tok}' | sh"  # (another Mac: the app, connected here)
+            st["mac_built"] = sys.platform == "darwin" and (MACAPP / "Contents" / "MacOS").is_dir()
             st["join_url"] = remote.join_url(st["url"], tok)  # (the code another Orbit's phone scans to add this machine)
         return st
 
@@ -425,6 +428,64 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+    MAC_INSTALL = r"""#!/bin/sh
+# Orbit for this Mac, connected to __BASE__: the app alone (no server here), from that server's build.
+# Run as it was given: curl -fsSL '__BASE__/mac/install.sh?token=…' | sh
+set -e
+BASE='__BASE__'; TOKEN='__TOKEN__'
+say() { echo "orbit: $*"; }
+[ "$(uname -s)" = Darwin ] || { say "this installs the Mac app (on a Mac)"; exit 1; }
+[ "$(uname -m)" = arm64 ] || { say "the app is built for Apple silicon (arm64); this Mac is $(uname -m): open $BASE/?token=… in a browser instead"; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+say "downloading the app from $BASE"
+curl -fSL --progress-bar -H "Authorization: Bearer $TOKEN" "$BASE/mac/Orbit.zip" -o "$T/Orbit.zip"
+if pgrep -xq Orbit; then say "quitting the Orbit that runs"; osascript -e 'tell application "Orbit" to quit' >/dev/null 2>&1 || true; sleep 2; fi
+mkdir -p "$HOME/Applications"
+rm -rf "$HOME/Applications/Orbit.app"
+ditto -x -k "$T/Orbit.zip" "$HOME/Applications"
+xattr -dr com.apple.quarantine "$HOME/Applications/Orbit.app" 2>/dev/null || true
+# The server it shows: this one (its app.json; Connect to Server… changes it, an empty one is this Mac's own)
+CFG="${ORBIT_HOME:-$HOME/.orbit}"; mkdir -p "$CFG"; chmod 700 "$CFG"
+osascript -l JavaScript - "$CFG/app.json" "$BASE/?token=$TOKEN" >/dev/null <<'JS'
+function run(argv) {
+  let o = {};
+  try { o = JSON.parse($.NSString.stringWithContentsOfFileEncodingError(argv[0], 4, null).js) || {}; } catch (e) {}
+  o.server = argv[1];
+  $(JSON.stringify(o, null, 2)).writeToFileAtomicallyEncodingError(argv[0], true, 4, null);
+}
+JS
+chmod 600 "$CFG/app.json"
+open "$HOME/Applications/Orbit.app"
+say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this Mac). Run this again for a newer build."
+"""
+
+    def _mac_app(self, p: str) -> None:
+        """The Mac app for another Mac: install.sh (this server's address and token in it) or the app, zipped (ditto,
+        again only when the app was built since)."""
+        if sys.platform != "darwin" or not (MACAPP / "Contents" / "MacOS").is_dir():
+            return self._json({"error": "no Mac app built here: run app/build-app.sh on this Mac"}, 404)
+        if p == "/mac/install.sh":
+            proto = "https" if https.via_https(self.headers) else "http"
+            base = f"{proto}://{self.headers.get('Host')}"
+            body = self.MAC_INSTALL.replace("__BASE__", base).replace("__TOKEN__", remote.token(self.desk.state_dir)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/x-shellscript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        z = MACAPP.parent / "Orbit-mac.zip"
+        built = max((f.stat().st_mtime for f in (MACAPP / "Contents").rglob("*") if f.is_file()), default=0)
+        if not z.is_file() or z.stat().st_mtime < built:
+            tmp = z.with_suffix(".tmp.zip")
+            r = subprocess.run(["ditto", "-c", "-k", "--keepParent", str(MACAPP), str(tmp)], capture_output=True, text=True)
+            if r.returncode != 0:
+                return self._json({"error": f"could not pack the app: {r.stderr.strip()}"}, 500)
+            os.replace(tmp, z)
+        return self._file(z, cache=False, headers={"Content-Type": "application/zip",
+                                                   "Content-Disposition": 'attachment; filename="Orbit.zip"'})
 
     def _web_pdf(self, url: str) -> None:
         """A PDF from the web, passed on as it comes (a site beside, a tab): only a PDF (anything else could run as
@@ -531,6 +592,8 @@ code { font:14px ui-monospace,Menlo,Consolas,monospace; background:#eeeeec; padd
                 return self._json(json.loads(APK.with_suffix(".json").read_text()))
             except (OSError, ValueError):
                 return self._json({"versionCode": 0})
+        if p in ("/mac/install.sh", "/mac/Orbit.zip"):  # the Mac app for another Mac, connected to this server
+            return self._mac_app(p)
         if p == "/android/Orbit.apk":  # the Android app (android/install.sh builds it into dist/): Settings → Machines → Android app…
             if not APK.is_file():
                 return self._json({"error": "not built yet: run android/install.sh on the Mac"}, 404)

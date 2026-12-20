@@ -79,12 +79,20 @@ function thisServerSection(pane) {
         <button type="button" class="btn sm${qrOpen === "phone" ? " on" : ""}" data-qr="phone" aria-expanded="${qrOpen === "phone"}" title="The phone's app: an iPhone or an Android phone">Phone…</button>
         <button type="button" class="btn sm${qrOpen === "ipad" ? " on" : ""}" data-qr="ipad" aria-expanded="${qrOpen === "ipad"}" title="The whole of Orbit, made for touch: an iPad or an Android tablet">Tablet…</button>
         <button type="button" class="btn sm${qrOpen === "android" ? " on" : ""}" data-qr="android" aria-expanded="${qrOpen === "android"}" title="The Android app (a tablet or a phone): voice calls go on with the screen off">Android app…</button>
+        <button type="button" class="btn sm${qrOpen === "mac" ? " on" : ""}" data-qr="mac" aria-expanded="${qrOpen === "mac"}" title="The Mac app on another Mac, showing this server (no server there)">Mac app…</button>
         <button type="button" class="btn sm${qrOpen === "join" ? " on" : ""}" data-qr="join" aria-expanded="${qrOpen === "join"}" title="A code another Orbit's phone scans to add this machine">Add to another Orbit…</button></div>
       <div class="set-line"><span class="set-desc">On the other machine: Settings → Machines → Add, with this URL.</span></div>
       ${qrOpen === "join" ? `<div class="mqr"><div class="qr">${qrSvg(st.join_url)}</div><ol class="set-desc">
         <li>On the phone of the Orbit that should reach this machine: Settings → Add a machine → Scan.</li>
         <li>It is added as <b>${esc(new URL(st.join_url).searchParams.get("name") || "")}</b> (a name you can change there).</li>
         <li>The code carries this machine's token: show it only to your own devices.</li></ol></div>`
+      : qrOpen === "mac" ? (st.mac_built ? `<div class="set-line"><code class="murl">${esc(st.mac_cmd.replace(/token=[^']*/, "token=…"))}</code>
+        <button type="button" class="btn sm" data-copyurl="${esc(st.mac_cmd)}">Copy command</button></div><ol class="set-desc">
+        <li>On the other Mac (Apple silicon, Tailscale on, in this tailnet): paste it into Terminal.</li>
+        <li>It downloads this Mac's build of the app into ~/Applications and opens it, showing this server: no server runs there.
+          Run it again for a newer build. (Connect to Server… in the app's menu changes the server it shows.)</li>
+        <li>The command carries this machine's token: give it only to your own Macs.</li></ol>`
+        : `<div class="set-line"><span class="set-desc">No Mac app built here: run <code>app/build-app.sh</code> on this Mac, then open this again.</span></div>`)
       : qrOpen === "android" ? (st.android_built ? `<div class="mqr"><div class="qr">${qrSvg(st.android_url)}</div><ol class="set-desc">
         <li>Scan this with the Android device's camera (Tailscale on, in this tailnet); open it in Chrome: Orbit.apk downloads.</li>
         <li>Open it; allow Chrome to install apps when asked; Install. Later builds install over it, the pairing kept.</li>
