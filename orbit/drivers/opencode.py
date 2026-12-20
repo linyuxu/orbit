@@ -323,6 +323,7 @@ class OpenCodeDriver(ProcessDriver):
             self._open = True
             text, self._queued = self._queued, None
         if text is not None:
+            self.emit(DriverEvent("activity", {"detail": ""}))
             self._send_request(text)
 
     def _open_session(self) -> None:
@@ -358,9 +359,12 @@ class OpenCodeDriver(ProcessDriver):
     # ------------------------------------------------------------------ requests
     def request_line(self, text: str) -> str:
         with self.lock:
-            if not self._open:  # sent once the session is open
+            waits = not self._open
+            if waits:  # sent once the session is open
                 self._queued = text
-                return ""
+        if waits:  # (its server can take a while to come up: the card says so, not a bare "Thinking")
+            self.emit(DriverEvent("activity", {"detail": "Starting OpenCode…"}))
+            return ""
         self._later(self._send_request, text)
         return ""
 

@@ -45,7 +45,10 @@ class Forward:
                     return self._json({"error": str(e)}, 400)
             # Its own machine and folder: that server forks it, as one of its own. The machine the dialog names is that
             # server itself, which has no remote by its name ("no remote called …"): not sent; its folder, as there.
+            # Its group too, as that server names it (NAME~GID → GID; one of this machine's: its default there).
             b = {k: v for k, v in b.items() if k not in ("machine", "cwd")}
+            if b.get("group") and fed:
+                b["group"] = fed.group_there(name, str(b["group"]))
         if action == "mention":  # the sender is not a session there: a note as a plain request
             src = self.desk.sessions.get(str(b.get("from", "")))
             who = f'session "{src.name}"' if src else "a session"

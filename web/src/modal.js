@@ -54,7 +54,7 @@ function closeModal() {
   const m = modal; modal = null;
   if (m) { m.teardown(); if (m.restore) m.restore(); }
 }
-function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide = false, validate, render, kind = "dialog", cancel = "Cancel", extra = [], hint = "", focus = "" }) {
+function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide = false, validate, render, kind = "dialog", cancel = "Cancel", extra = [], hint = "", focus = "", busy = "" }) {
   return new Promise(resolve => {
     const prev = document.activeElement;
     const back = document.createElement("div"); back.className = "backdrop";
@@ -84,11 +84,19 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
     const errEl = box.querySelector(".error");
     const focusables = () => [...box.querySelectorAll("input, button, [tabindex='0']")].filter(el => el.offsetParent !== null);
     const values = () => Object.fromEntries(Object.entries(ctl).map(([k, c]) => [k, c.get()]));
-    let done = false;
+    let done = false, checking = false;
     const finish = async okd => {
-      if (done) return;
+      if (done || checking) return;
       if (okd && validate) {
-        const err = await validate(values());
+        // An async check (a fork, say, made on the server) says it is under way and is not asked twice.
+        const okb = box.querySelector("[data-ok]");
+        checking = true; errEl.textContent = "";
+        if (okb) { okb.disabled = true; if (busy) okb.textContent = busy; }
+        let err;
+        try { err = await validate(values()); } finally {
+          checking = false;
+          if (okb) { okb.disabled = false; okb.textContent = ok; }
+        }
         if (err) { errEl.textContent = err; return; }
       }
       done = true;

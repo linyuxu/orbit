@@ -466,23 +466,30 @@ function renderCard(c) {
 function upsertCard(c) {
   noteCard(c);
   const list = S.cards.get(c.sid);
-  if (!list) return;
+  if (!list) { const p = CARDS_LOADING.get(c.sid); if (p) p.push(c); return; }
   const i = list.findIndex(x => x.id === c.id);
   if (i >= 0) { if ((list[i].rev || 0) > (c.rev || 0)) return; list[i] = c; }
   else { list.push(c); list.sort((a, b) => a.id - b.id); }
   renderCard(c);
   if (c.sid === S.current) renderAgentBar();
 }
+/* A session's cards while they load: the card events that come meanwhile, kept to go over what the load brings. */
+const CARDS_LOADING = new Map();
 async function loadCards(sid) {
+  if (!CARDS_LOADING.has(sid)) CARDS_LOADING.set(sid, []);
   try {
     const d = await api("GET", `/api/sessions/${sid}/cards`);
-    const have = S.cards.get(sid) || [];
-    const byId = new Map(have.map(c => [c.id, c]));
-    const list = d.cards.map(c => { const h = byId.get(c.id); return h && (h.rev || 0) > (c.rev || 0) ? h : c; });
+    const byId = new Map((S.cards.get(sid) || []).map(c => [c.id, c]));
+    const came = new Map();
+    for (const c of CARDS_LOADING.get(sid) || []) { const h = came.get(c.id); if (!h || (c.rev || 0) >= (h.rev || 0)) came.set(c.id, c); }
+    for (const [id, c] of came) { const h = byId.get(id); if (!h || (c.rev || 0) >= (h.rev || 0)) byId.set(id, c); }
+    const list = d.cards.map(c => { const h = byId.get(c.id); came.delete(c.id); return h && (h.rev || 0) > (c.rev || 0) ? h : c; });
+    if (came.size) { list.push(...came.values()); list.sort((a, b) => a.id - b.id); }
     S.cards.set(sid, list);
     for (const c of list) S.cardState.set(c.sid + ":" + c.id, c.state);
     if (sid === S.current && !S.file) { S.atEnd = !SCROLL[sid]; renderConv(); }
   } catch (e) { toast("Could not load the conversation: " + e.message); }
+  finally { CARDS_LOADING.delete(sid); }
 }
 
 /* ===================================================================== notifications (⌘I) */

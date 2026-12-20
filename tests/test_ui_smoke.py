@@ -11,6 +11,8 @@ ORBIT_UI_BROWSERS=chromium (or webkit) runs one of them.
 
 import json
 import re
+import shlex
+import sys
 import urllib.parse
 from urllib.parse import quote
 import os
@@ -1942,6 +1944,41 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_selector(".dialog .title")
                 page.screenshot(path="/tmp/orbit-forkto.png")
                 page.keyboard.press("Escape")
+
+    def test_a_fork_shows_its_hand_over_at_once(self):
+        """Fork to… another harness that is slow to come up (OpenCode, 3 s): the new session shows its first request
+        (the hand-over) as soon as the dialog closes, "Starting OpenCode…" on it until the harness is up, then its
+        answer. Its card came before the fork's answer did; the page took the session as having none (2026-12-19)."""
+        env = {"ORBIT_OPENCODE_BIN": f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'fake_opencode.py'))}",
+               "ORBIT_OPENCODE_DB": str(Path(self.tmp.name) / "opencode" / "opencode.db"), "FAKE_OPENCODE_BOOT": "3"}
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in saved.items()])
+        src = self.new_session("slow-fork-src")
+        self.req("POST", f"/api/sessions/{src['id']}/send", {"text": "the first request"})
+        self.wait_card(src["id"], 1, ("completed",))
+        for name, page in self.each():
+            other = Path(self.work) / f"slow-fork-{name}"
+            other.mkdir(exist_ok=True)
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(src['id'])}); newSession(undefined, {{ fork: {json.dumps(src['id'])} }}); 0")
+            page.wait_for_selector(".dialog .title")
+            box = page.locator(".dialog input").nth(1)
+            box.fill(str(other))
+            page.get_by_role("button", name="Claude Code", exact=True).click()
+            page.locator(".menu >> text=OpenCode").first.click()
+            t0 = time.time()
+            page.keyboard.press("Meta+Enter")
+            page.wait_for_function("() => !document.querySelector('.dialog')", timeout=8000)
+            page.wait_for_function(f"() => S.current && S.current !== {json.dumps(src['id'])}", timeout=8000)
+            new = page.evaluate("S.current")
+            page.wait_for_selector("#cards .card .ans .cur", timeout=2500)
+            self.assertLess(time.time() - t0, 2.9, name)  # (before the harness is up)
+            self.assertIn("Starting OpenCode", page.inner_text("#cards .card .ans .head"), name)
+            self.assertIn("handover", page.inner_text("#cards .card .req"), name)
+            self.wait_card(new, 1, ("completed",), timeout=20)
+            page.wait_for_function("() => /Done/.test(document.querySelector('#cards .card .ans .head').innerText)", timeout=5000)
+            self.assertNotIn("Starting", page.inner_text("#cards .card .ans .head"), name)
 
     def test_a_click_in_the_left_panel_keeps_the_keyboard_there(self):
         """A click on a row of the left panel opens it (a file: beside) and the keyboard stays in the panel (↓ moves
@@ -4495,6 +4532,76 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertFalse(page.evaluate("$('#composer').classList.contains('multi') || $('#composer').contains($('#attach'))"), name)
             finally:
                 ctx.close()
+
+    def test_phone_forks_to_another_folder(self):
+        """The phone's session menu has Fork to… (as the Mac's): the New session sheet started from the session (its
+        name + (fork), its folder, agent and group); another folder makes a hand-over there, opened with its first
+        request."""
+        src = self.new_session("phone-fork-src")
+        self.req("POST", f"/api/sessions/{src['id']}/send", {"text": "the first request"})
+        self.wait_card(src["id"], 1, ("completed",))
+        for name, b in self.browsers.items():
+            other = Path(self.work) / f"phone-fork-{name}"
+            other.mkdir(exist_ok=True)
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(src['id'])}); sessionMenu(); 0")
+                page.click(".asheet .arow:has-text('Fork to…')")
+                page.wait_for_selector(".psheet #nf-cwd")
+                self.assertIn("Fork “phone-fork-src” to", page.inner_text(".psheet .ptitle"), name)
+                self.assertEqual(page.input_value("#nf-name"), "phone-fork-src (fork)", name)
+                self.assertTrue(page.input_value("#nf-cwd").rstrip("/").endswith("work"), name)
+                self.assertEqual(page.locator("#nf-text").count(), 0, name)  # (no first request: the hand-over is it)
+                self.assertEqual(page.locator("#nf-model").count(), 1, name)  # (the model and effort, as the Mac's dialog)
+                page.fill("#nf-cwd", str(other))
+                page.click("[data-chips=effort] .chip:has-text('high') >> nth=0")
+                page.click(".psheet [data-ok]")
+                page.wait_for_function(f"() => S.current && S.current !== {json.dumps(src['id'])}", timeout=8000)
+                new = page.evaluate("S.current")
+                self.assertEqual(os.path.realpath(self.desk.get(new).cwd), os.path.realpath(other), name)
+                self.assertEqual(self.desk.get(new).effort, "high", name)
+                page.wait_for_selector("#cards .card", timeout=3000)
+                self.assertIn("handover", page.inner_text("#cards .card"), name)
+                page.screenshot(path=f"/tmp/orbit-phone-forkto-{name}.png")
+            finally:
+                ctx.close()
+
+    def test_phone_answers_what_the_agent_asks(self):
+        """The phone shows what the agent asks on its card, as the Mac does, and answers it: a permission by its
+        option's button, a question by a typed answer (Send). OpenCode's own asks, answered there, end its turn."""
+        env = {"ORBIT_OPENCODE_BIN": f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'fake_opencode.py'))}",
+               "ORBIT_OPENCODE_DB": str(Path(self.tmp.name) / "opencode" / "opencode.db")}
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in saved.items()])
+        for name, b in self.browsers.items():
+            sid = self.req("POST", "/api/sessions", {"cwd": self.work, "name": f"phone-asks-{name}", "harness": "opencode", "mode": "default"})[1]["id"]
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                self.req("POST", f"/api/sessions/{sid}/send", {"text": "ask"})
+                page.wait_for_selector("#card-1 .needs [data-askopt]", timeout=15000)
+                page.screenshot(path=f"/tmp/orbit-phone-ask-{name}.png")
+                page.locator("#card-1 .needs .pill:not(.quiet)").first.click()
+                c = self.wait_card(sid, 1, ("completed",), timeout=15)
+                self.assertIn("allowed", c["answer"], name)
+                page.wait_for_selector("#card-1 .asked", timeout=5000)
+                self.assertEqual(page.locator("#card-1 .needs").count(), 0, name)
+                self.req("POST", f"/api/sessions/{sid}/send", {"text": "question"})
+                page.wait_for_selector("#card-2 .needs .ask-text", timeout=15000)
+                page.fill("#card-2 .ask-text", "orbit-db")
+                page.click("#card-2 [data-asksend]")
+                c = self.wait_card(sid, 2, ("completed",), timeout=15)
+                self.assertIn("orbit-db", c["answer"], name)
+            finally:
+                ctx.close()
+                self.req("POST", f"/api/sessions/{sid}/close")
 
     def test_phone_settings_choose_the_voice_provider(self):
         """The phone's Settings → Voice calls: GPT Live or Gemini Live (the server's live_provider), the chosen one

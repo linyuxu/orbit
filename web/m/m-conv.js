@@ -34,14 +34,23 @@ function closeSession() {  // back to the list
   renderList();
   renderVoice();
 }
+/* A session's cards while they load: the card events that come meanwhile, kept to go over what the load brings. */
+const CARDS_LOADING = new Map();
 async function loadCards(sid) {
+  if (!CARDS_LOADING.has(sid)) CARDS_LOADING.set(sid, []);
   try {
     const d = await api("GET", `/api/sessions/${encodeURIComponent(sid)}/cards`);
     const have = new Map((S.cards.get(sid) || []).map(c => [c.id, c]));
-    S.cards.set(sid, d.cards.map(c => { const h = have.get(c.id); return h && (h.rev || 0) > (c.rev || 0) ? h : c; }));
+    const came = new Map();
+    for (const c of CARDS_LOADING.get(sid) || []) { const h = came.get(c.id); if (!h || (c.rev || 0) >= (h.rev || 0)) came.set(c.id, c); }
+    for (const [id, c] of came) { const h = have.get(id); if (!h || (c.rev || 0) >= (h.rev || 0)) have.set(id, c); }
+    const list = d.cards.map(c => { const h = have.get(c.id); came.delete(c.id); return h && (h.rev || 0) > (c.rev || 0) ? h : c; });
+    if (came.size) { list.push(...came.values()); list.sort((a, b) => a.id - b.id); }
+    S.cards.set(sid, list);
     for (const c of S.cards.get(sid)) noteActive(c);
     if (sid === S.current) renderConv();
   } catch (e) { if (!(e instanceof NotPaired) && sid === S.current) toast("Could not load the conversation: " + e.message); }
+  finally { CARDS_LOADING.delete(sid); }
 }
 
 /* ===================================================================== the nav bar */
@@ -106,7 +115,9 @@ function renderCard(c) {
     box.appendChild(el);
   }
   const lists = [...el.querySelectorAll(".steps ol")].map(o => o.scrollTop);
+  const typed = [...el.querySelectorAll(".ask-text")].map(x => [x.dataset.ask, x.value, x === document.activeElement]);  // (kept: a redraw while typing)
   el.innerHTML = cardHtml(c);
+  for (const [id, v, f] of typed) { const x = el.querySelector(`.ask-text[data-ask="${CSS.escape(id)}"]`); if (x) { x.value = v; if (f) x.focus(); } }
   if (typeof isAside === "function") { if (isAside(c)) asideChanged(c); else decorateCard(el); }  // (asides.js)
   el.querySelectorAll(".steps ol").forEach((o, i) => { o.scrollTop = ACTIVE.has(c.state) ? o.scrollHeight : lists[i] || 0; });
   stick();
@@ -119,7 +130,7 @@ function noteActive(c) {
 function upsertCard(c) {
   noteActive(c);
   const list = S.cards.get(c.sid);
-  if (!list) return;
+  if (!list) { const p = CARDS_LOADING.get(c.sid); if (p) p.push(c); return; }
   const i = list.findIndex(x => x.id === c.id);
   if (i >= 0) { if ((list[i].rev || 0) > (c.rev || 0)) return; list[i] = c; }
   else { list.push(c); list.sort((a, b) => a.id - b.id); }
@@ -211,6 +222,10 @@ $("#cards").addEventListener("click", e => {
     const c = (S.cards.get(s.id) || []).find(x => s.id + ":" + x.id === key); if (c) renderCard(c);
     return;
   }
+  const ao = t.closest("[data-askopt]");  // an answer to what the agent asks (m-cards.js asksHtml)
+  if (ao) { ao.disabled = true; answerAsk(s.id, ao.dataset.ask, { option: ao.dataset.askopt }); return; }
+  const as = t.closest("[data-asksend]");
+  if (as) { sendAskText(s.id, as.closest(".needs").querySelector(".ask-text")); return; }
   let c;
   if ((c = card("data-copyreq"))) { copyText(c.text); return; }
   if ((c = card("data-resend"))) { sendText(s.id, c.text); return; }
@@ -233,6 +248,14 @@ $("#cards").addEventListener("click", e => {
   if (img) { openLightbox(img.src); return; }
   const a = t.closest('a.mention, a[href^="orbit://session/"]');  // (a mention, or a session link: bare ones are links too)
   if (a) { e.preventDefault(); const sid = (/^orbit:\/\/session\/([\w~-]+)/.exec(a.getAttribute("href") || "") || [])[1] || ""; if (S.sessions.has(sid)) openSession(sid); else toast("That session is not open here"); return; }
+});
+
+function sendAskText(sid, inp) {
+  const v = inp && inp.value.trim(); if (!v) return;
+  answerAsk(sid, inp.dataset.ask, { text: v });
+}
+$("#cards").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing && e.target.classList && e.target.classList.contains("ask-text") && S.current) { e.preventDefault(); sendAskText(S.current, e.target); }
 });
 
 /* ===================================================================== the subagents strip */
@@ -472,6 +495,7 @@ function sessionMenu(sid = S.current) {
     { label: `Mode: ${modeShort(s.mode)}`, icon: "gear", disabled: working, run: () => modeSheet(s) },
     { label: "Stop", icon: "stop", disabled: !working && !s.queued, run: () => sessionAction(s.id, "stop") },
     { label: "Fork", icon: "fork", run: () => sessionAction(s.id, "fork") },
+    { label: "Fork to…", icon: "fork", sub: "Another agent, machine or folder", run: () => newSession({ fork: s.id }) },
     { label: "Resume", icon: "play", disabled: s.state === "ready" || working, run: () => sessionAction(s.id, "resume") },
     { label: "Restart", icon: "refresh", run: () => sessionAction(s.id, "restart") },
     { label: "End its agent", icon: "x", disabled: working || s.state === "stopped", run: () => sessionAction(s.id, "end-agent") },

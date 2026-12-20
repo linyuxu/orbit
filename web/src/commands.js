@@ -47,7 +47,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   const harnessOpts = m => S.harnesses.filter(h => !m || !h.local_only).map(h => ({ value: h.id, label: h.label }));
   let harnessNow = harness;
   const v = await dialog({
-    title: src ? `Fork “${src.name}” to…` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎",
+    title: src ? `Fork “${src.name}” to…` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎", busy: src ? "Forking…" : "Starting…",
     ...(src ? { body: "Same machine and folder: it continues the conversation (another harness: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it as a file, it reads them, checks the working tree, reports and waits." } : {}),
     fields: [
       { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "unnamed (a name keeps it when the tab closes; e.g. softcensor review)" },
@@ -79,7 +79,9 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   if (!v) return;
   if (src) {  // (a fork: the last New session choices stay as they were)
     const r = newSession.created;
-    S.sessions.set(r.id, r); if (!S.cards.has(r.id)) S.cards.set(r.id, []);
+    // Its cards are loaded, not taken as none: its first request (a hand-over) was made, and its card event came,
+    // before this page knew the session.
+    S.sessions.set(r.id, r); S.cards.delete(r.id);
     switchTo(r.id);
     toast(r.fork_across ? `Forked “${src.name}” → “${r.name}”${v.machine ? " on " + v.machine : ""}: a hand-over (it reads ${r.handover ? "the turns written for it" : "this session's turns"}, checks the working tree, reports and waits)`
                         : `Forked “${src.name}” → “${r.name}”`);

@@ -160,12 +160,36 @@ function cardHtml0(c) {
         <span class="el"${active && c.started ? ` data-t0="${c.started}"` : ""}>${esc(footText(c))}</span>
         ${c.state === "paused" && !c.continued ? `<button class="pill" data-continue="${c.id}">Continue</button>` : ""}</div>
       ${timelineHtml(c)}
+      ${asksHtml(c)}
       ${active && c.thinking && !c.partial ? `<div class="thinking">${esc(c.thinking.slice(-300))}</div>` : ""}
       ${body ? `<div class="md">${renderMd(body)}</div>` : ""}
       ${c.error && (c.state === "error" || c.state === "paused") ? `<div class="err-line">${esc(c.error)}</div>` : ""}
       ${(c.followups || []).map(f => `<div class="followup"><div class="lbl">↳ Follow-up</div><div class="md">${renderMd(f)}</div></div>`).join("")}
       ${noReply(c, body)}
     </div>`;
+}
+/* What the agent asks the user on the card (a permission, a question: the Mac's asksHtml), answered here: an option's
+   button, or a typed answer (Send, or ⏎); answered ones a quiet line. */
+function asksHtml(c) {
+  return (c.asks || []).map(a => {
+    if (a.done) {
+      const how = a.by === "timeout" ? " (no answer in time: answered automatically)" : a.by === "gone" ? " (the agent stopped)" : "";
+      return `<div class="asked">${I("check", 13)}<span>${esc(a.title)}</span><b>${esc(a.answer || "—")}</b><i>${esc(how)}</i></div>`;
+    }
+    const opts = (a.options || []).map(o => `<button class="pill${o.id === a.default ? " quiet" : ""}" data-askopt="${esc(o.id)}" data-ask="${esc(a.id)}">${esc(o.label)}</button>`).join("");
+    const left = a.at && a.timeout ? Math.max(0, Math.round(a.at + a.timeout - Date.now() / 1000)) : 0;
+    const dflt = (a.options || []).find(o => o.id === a.default);
+    return `<div class="needs" data-askbox="${esc(a.id)}"><div class="nh">${I("bell", 15)}<b>${esc(a.title)}</b></div>` +
+      (a.detail ? `<pre class="nd">${esc(a.detail)}</pre>` : "") +
+      (opts ? `<div class="no">${opts}</div>` : "") +
+      (a.text ? `<div class="nx"><input class="ask-text tinput" data-ask="${esc(a.id)}" type="${a.secret ? "password" : "text"}" autocapitalize="sentences" enterkeyhint="send" placeholder="Type an answer">` +
+        `<button class="pill" data-asksend="${esc(a.id)}">Send</button></div>` : "") +
+      (left ? `<div class="nt">With no answer in ${Math.ceil(left / 60)} min: ${esc(dflt ? dflt.label : "no answer")}</div>` : "") + `</div>`;
+  }).join("");
+}
+async function answerAsk(sid, aid, answer) {
+  try { await api("POST", `/api/sessions/${encodeURIComponent(sid)}/answer`, { id: aid, ...answer }); }
+  catch (e) { if (!(e instanceof NotPaired)) toast(e.message); }
 }
 const cardDiv = c => `<div class="card" id="card-${c.id}">${cardHtml(c)}</div>`;
 

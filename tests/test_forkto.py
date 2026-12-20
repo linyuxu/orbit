@@ -102,10 +102,13 @@ class ForkToTest(test_remote.RemoteTest):
         code, far = self.req("POST", "/api/sessions", {"cwd": self.rwork, "name": "delta far", "machine": "rbox", "group": "main"})
         self.assertEqual(code, 200, far)
         self.assertTrue(wait_for(lambda: any(x["id"] == far["id"] for x in self.req("GET", "/api/sessions")[1]["sessions"])))
-        code, r = self.req("POST", f"/api/sessions/{far['id']}/fork", {"machine": "rbox", "cwd": self.rwork, "name": "delta forked", "harness": "claude"})
-        self.assertEqual(code, 200, r)
+        gid = self.rdesk.group_create("Delta there")["id"]  # (one of rbox's groups: rbox~GID here)
+        code, r = self.req("POST", f"/api/sessions/{far['id']}/fork", {"machine": "rbox", "cwd": self.rwork, "name": "delta forked",
+                                                                         "harness": "claude", "group": f"rbox~{gid}"})
+        self.assertEqual(code, 200, r)  # (before: "rbox: no remote called rbox", then "no such group: rbox~…")
         self.assertFalse(r.get("fork_across"), r)
-        self.assertTrue(any(x.name == "delta forked" for x in self.rdesk.sessions.values()))
+        forked = next(x for x in self.rdesk.sessions.values() if x.name == "delta forked")
+        self.assertEqual(forked.group, gid)
 
 
 def load_tests(loader, tests, pattern):  # (its own tests only: not the remote test's again)

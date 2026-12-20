@@ -18,6 +18,7 @@ like OpenCode 2's (session_v2, session_message, session_part) at $ORBIT_OPENCODE
                background (its tool answers at once), its result back as a synthetic message; then "answer: task"
   "think"      reasoning (two deltas), then the answer
   anything else: one shell step (echo hi), then "answer: <text>"
+$FAKE_OPENCODE_BOOT s (0) before it says its address: a slow start.
 Logs beside the store: argv.log, inputs.log (each request: conv, text, model as provider/id, agent, command, pid),
 http.log (each call).
 """
@@ -658,6 +659,7 @@ class Server(ThreadingHTTPServer):
 def main():
     signal.signal(signal.SIGINT, lambda *_: os._exit(130))  # (OpenCode ends on SIGINT; its input closing does nothing)
     srv = Server(("127.0.0.1", 0), Handler)
+    time.sleep(float(os.environ.get("FAKE_OPENCODE_BOOT", "0")))  # (a slow start, as on a loaded machine)
     print(f"server listening on http://127.0.0.1:{srv.server_address[1]}", flush=True)
     srv.serve_forever()
 
