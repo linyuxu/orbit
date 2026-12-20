@@ -223,9 +223,9 @@ Tree lists (Files, Notes): ← / → fold and unfold, ⏎ on a folder toggles it
 
 - **In the input**, `@@` lists the other open sessions (fuzzy by title, id and group): ↑↓ (⌃N ⌃P) move, ⏎ / Tab insert
   `@@Title-with-dashes`, Esc closes the list only.
-- **On send** the request goes to this session with `(also sent to @@x)` appended, and every mentioned session gets it
-  with: the source session (title, id), the user's words, the source's last 3 turns (request ≤300, answer ≤400 chars,
-  plus `orbit-agent read <id> --last 10`), and how to reply: `orbit-agent mention <source> "…"`, only when the source needs the result.
+- **On send** the request goes to this session only, with a line for each mentioned one appended: who it is (id as
+  `orbit-agent` names it from here, agent, folder, state) and `orbit-agent read <id> --last 10`, and that it was not sent
+  this. The agent decides whether to read it, ask it or tell it (the `orbit-agents` skill).
 - **`orbit-agent mention SESSION TEXT`** is an agent's note to another agent, not a task. It tells the receiver not to mention
   back unless asked (no ping-pong).
 - **`@@name` in an answer** links to that session.

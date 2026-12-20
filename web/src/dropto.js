@@ -11,7 +11,11 @@
    A folder (from Finder) shows in the Files panel wherever it goes. The left panel itself is the panel's (a move in
    the tree), so nothing here.
 
-   src: {kind: "paths", paths, from: "finder" | "panel"} | {kind: "session", sid} | {kind: "tab", key} (a main tab) |
+   A browser's drop of files (or the app's of files with no path: a screenshot's thumbnail, a mail's attachment) has
+   File objects only (attach.js): the input and an editor take them as before; a tab, beside or the tree get an
+   uploaded copy (~/.orbit/uploads/), uploaded as it is let go (src.files, set then).
+
+   src: {kind: "paths", paths, from: "finder" | "panel" | "browser", files?} | {kind: "session", sid} | {kind: "tab", key} (a main tab) |
    {kind: "ftab", path} (a group's file tab in the left panel: a file, or a view). */
 const DROP = { zoneAt: 0, place: null };
 const dropK = () => (typeof rectScale === "function" ? rectScale() : 1);
@@ -65,16 +69,20 @@ function dropPlace(cx, cy, src) {
   if (EMBED || modal) return null;
   const el = document.elementFromPoint(cx, cy);
   if (!el || el.closest("#lsplit, .menu, .dialog")) return null;
-  if (el.closest("#left")) {  // the panel's own; Finder's files over the Files tree: copied into the folder there
-    if (src.from !== "finder" || S.left.tab !== "files" || typeof opsFolder !== "function") return null;
-    const dir = opsFolder(opsRowAt(el));
-    return dir ? { label: `Copy into ${basename(dir)}`, run: () => runTransfers(src.paths, dir, false) } : null;
+  const paths = src.kind === "paths" ? src.paths : [], browser = src.from === "browser";
+  const withPaths = fn => browser ? () => dropUpload(src.files || []).then(ps => ps.length && fn(ps)) : () => fn(paths);
+  if (el.closest("#left")) {  // the panel's own; files from outside over Files or Notes: copied into the folder there
+    const notes = S.left.tab === "notes" && S.vault;
+    if (!paths.length || src.from === "panel" || !(notes || S.left.tab === "files") || typeof opsFolder !== "function") return null;
+    if (!notes && browser) return null;  // (the Files tree's own drop: fileops.js uploadInto)
+    let dir = opsFolder(opsRowAt(el));
+    if (notes && !(dir && (dir === S.vault || dir.startsWith(S.vault + "/")))) dir = S.vault;
+    return dir ? { label: `Copy into ${basename(dir)}`, run: browser ? () => uploadInto(dir, src.files || []) : () => runTransfers(paths, dir, false) } : null;
   }
-  const paths = src.kind === "paths" ? src.paths : [];
   const path = src.kind === "tab" && src.key.startsWith("f:") ? src.key.slice(2) : src.kind === "ftab" ? src.path : "";
   const sid = src.kind === "session" ? src.sid : src.kind === "tab" && src.key.startsWith("s:") ? src.key.slice(2) : "";
   const beside = () => {  // what a side tab gets
-    if (paths.length) return () => paths.forEach(p => openDropped(p, { beside: true }));
+    if (paths.length) return withPaths(ps => ps.forEach(p => openDropped(p, { beside: true })));
     // (a main tab moves beside: out of the row first, so it opens beside the tab in front then; each main tab has its own side)
     if (path && !isWebTab(path)) return () => { if (src.kind === "tab") closeFile(path); openSide({ kind: "file", path }); };
     if (sid) return () => openSide({ kind: "session", sid });
@@ -83,7 +91,7 @@ function dropPlace(cx, cy, src) {
   // the tab row (the lead aside)
   if (el.closest("#titlebar") && !el.closest("#titlebar > .lead") && src.kind !== "tab") {
     const slot = dropTabSlot(cx, cy);
-    const run = paths.length ? () => paths.forEach((p, i) => openDropped(p, { index: slot.index + i }))
+    const run = paths.length ? withPaths(ps => ps.forEach((p, i) => openDropped(p, { index: slot.index + i })))
       : sid ? async () => {
         const s = S.sessions.get(sid);
         if (s && s.group !== S.group) { try { await api("POST", `/api/sessions/${sid}/update`, { group: S.group }); } catch (e) { toast(e.message); return; } }
@@ -96,7 +104,7 @@ function dropPlace(cx, cy, src) {
   if (S.side && !side.hidden && el.closest("#side")) {
     const fr = sideFrameNow();
     if (paths.length && S.side.kind === "session" && !el.closest(".shead") && fr) {
-      return { label: "Add to its input", side: true, run: () => { try { fr.contentWindow.insertPaths(paths); } catch {} } };
+      return { label: "Add to its input", side: true, run: () => { try { if (browser) fr.contentWindow.attachFiles(src.files || []); else fr.contentWindow.insertPaths(paths); } catch {} } };
     }
     const run = beside();
     return run ? { label: "Open beside", side: true, run } : null;
@@ -114,17 +122,27 @@ function dropPlace(cx, cy, src) {
   DROP.zoneAt = 0;
   if (!el.closest("#maincol")) return null;
   if (paths.length) {
-    if (src.from === "finder" && el.closest("#fbody .cm-editor") && S.file && EDITORS.get(S.file) && EDITORS.get(S.file).ed) {
+    if (src.from !== "panel" && el.closest("#fbody .cm-editor") && S.file && EDITORS.get(S.file) && EDITORS.get(S.file).ed) {
       const ed = EDITORS.get(S.file), file = S.file;
       return { label: ed.ed.markdown ? "Insert link" : "Insert path", editor: true,
-               run: () => dropIntoEditor(file, ed.ed.posAt(cx, cy), paths.map(s => ({ src: s }))) };
+               run: () => dropIntoEditor(file, ed.ed.posAt(cx, cy), browser ? (src.files || []).map(f => ({ file: f })) : paths.map(s => ({ src: s }))) };
     }
-    if (el.closest("#sessview") && S.current && !S.file) return { label: "Add to input", input: true, run: () => insertPaths(paths) };
-    return { label: "Open as tab", run: () => paths.forEach(p => openDropped(p)) };
+    if (el.closest("#sessview") && S.current && !S.file) return { label: "Add to input", input: true, run: () => browser ? attachFiles(src.files || []) : insertPaths(paths) };
+    return { label: browser ? "Open a copy as tab" : "Open as tab", run: withPaths(ps => ps.forEach(p => openDropped(p))) };
   }
   if (src.kind === "session") return { label: "Open", run: () => switchTo(sid) };
   if (src.kind === "tab") return null;
   return path ? { label: "Open as tab", run: () => openFile(path, { pinned: true }) } : null;
+}
+/* A browser's files, uploaded (the session's machine's ~/.orbit/uploads/): their paths there. */
+async function dropUpload(files) {
+  const out = [];
+  for (const f of files) {
+    try { out.push(uploaded(await api("POST", uploadPath(), { name: f.name || "dropped", data: await fileB64(f) }))); }
+    catch (e) { toast(`${f.name || "File"}: ${e.message}`); }
+  }
+  if (out.length) toast(out.length === 1 ? `A copy of ${files[0].name}: a browser does not give the file's own path` : `Copies of ${out.length} files: a browser does not give their own paths`);
+  return out;
 }
 /* Show what letting go there would do (null: nothing). */
 function dropShow(place, cx, cy) {

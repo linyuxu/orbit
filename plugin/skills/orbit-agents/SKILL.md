@@ -1,6 +1,6 @@
 ---
 name: orbit-agents
-description: Work with the other agent sessions in Orbit — ask one for a result, hand off a task, leave a note, read what another session did, or answer when the user @@-mentions you — and schedule your own follow-ups (wake later, recurring jobs, watches that wake you on new events). Use whenever a request names another session (@@Name), says "ask / tell / check with" another agent, you need another session's context, or the work needs a follow-up later ("check back", "keep an eye on", "every morning", "when X happens").
+description: Work with the other agent sessions in Orbit — ask one for a result, hand off a task, leave a note, read what another session did, or look up a session the user names with @@ — and schedule your own follow-ups (wake later, recurring jobs, watches that wake you on new events). Use whenever a request names another session (@@Name), says "ask / tell / check with" another agent, you need another session's context, or the work needs a follow-up later ("check back", "keep an eye on", "every morning", "when X happens").
 ---
 
 # Working with other sessions in Orbit
@@ -81,11 +81,11 @@ Keep it short; quote at most the few lines that matter.
 - **Say what you did.** When you asked or told another session something, mention it in your answer (one line: who
   and what), so the user can follow the thread.
 
-## When the user @@-mentions you
+## When the user's request names a session (@@Name)
 
-The request starts with "The user mentioned you from @@Source … and wrote there:", the user's words, and the
-source's last turns. Do the work and **answer in your own session** (that is where the user reads it). Only if the
-source needs your result to go on, tell it: `orbit-agent mention SOURCE_ID "…"` with the result or where to find it.
+`@@Name` points you at that session; it was sent nothing. The request ends with a line per name: "@@Name is session
+ID: agent, folder, state; its recent turns: `orbit-agent read ID --last 10`". Read it when the request needs its context;
+`send` / `steer` / `mention` it only when the request asks for that (tell it, ask it, hand it off).
 
 ## When a note arrives from an agent
 

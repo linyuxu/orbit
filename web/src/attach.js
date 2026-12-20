@@ -125,9 +125,34 @@ window.orbitDrop = ev => {
   if (ev.type === "drop") { NATIVE_DROP.paths = []; dropLet(cx, cy, src); return; }
   dropOver(cx, cy, src);
 };
-// A browser drop outside the session view and the editors must not navigate the page away to the file.
+/* A browser's drop of files (and the app's of files with no path): File objects. Where they are let go decides, as
+   the app's (dropto.js), shown as they are dragged; the Files tree's own (fileops.js) and a side page's (its own
+   page) as before. A folder has no path to give: said. */
+const FILES_DROP = { kind: "paths", paths: [""], from: "browser", files: null };
+const filesDrag = e => !ODRAG && e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !(plist.contains(e.target) && S.left.tab === "files");
+document.addEventListener("dragover", e => {
+  if (!filesDrag(e)) return;
+  if (dropOver(e.clientX, e.clientY, FILES_DROP)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; }
+}, true);
+document.addEventListener("dragleave", e => { if (!e.relatedTarget && !ODRAG) dropShow(null, 0, 0); }, true);
+document.addEventListener("drop", e => {
+  if (!filesDrag(e)) return;
+  const got = [...(e.dataTransfer.items || [])].filter(i => i.kind === "file").map(i => {
+    const en = i.webkitGetAsEntry ? i.webkitGetAsEntry() : null;
+    return { f: i.getAsFile(), dir: !!(en && en.isDirectory) };
+  });
+  const files = got.filter(g => g.f && !g.dir).map(g => g.f);
+  if (got.some(g => g.dir)) toast("A folder: a browser does not give its path (Files → Add a folder…, or drop it in the Orbit app)");
+  FILES_DROP.files = files;
+  const p = files.length ? dropPlace(e.clientX, e.clientY, FILES_DROP) : null, place = p && p.run ? p : files.length ? DROP.place : null;
+  dropEnd();
+  if (!place || !place.run) return;  // (the session view's and an editor's own, below)
+  e.preventDefault(); e.stopPropagation();
+  place.run();
+}, true);
+// A drop nowhere must not navigate the page away to the file.
 document.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
-document.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); toast("Drop it on the input or into a file (in the Orbit app, anywhere: it opens there)"); } });
+document.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); toast("Not here: drop it on the tab row, the conversation, a file or beside"); } });
 $("#sessview").addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("#composer").classList.add("drop"); } });
 $("#sessview").addEventListener("dragleave", e => { if (!e.relatedTarget || !$("#sessview").contains(e.relatedTarget)) $("#composer").classList.remove("drop"); });
 $("#sessview").addEventListener("drop", e => {

@@ -222,7 +222,10 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   it opens beside (files over a session beside go into its input); with no side panel, hold it over the right quarter
   of the main pane and a zone opens one. A label by the pointer says what letting go will do. A tab dragged beside
   leaves the row (each tab has its own side panel: it opens beside the one in front then); a folder from Finder shows
-  in the Files panel, or dropped on a folder of the Files tree is copied into it. Esc ends a drag of a tab or a row.
+  in the Files panel, or dropped on a folder of the Files tree is copied into it; files dropped on Notes are copied
+  into the vault (the folder under the pointer). In a browser (no paths given) the same places take them: the input and
+  a file get them as before, a tab or beside opens an uploaded copy, a folder of Files or Notes gets them put in it; a
+  folder needs the app. Esc ends a drag of a tab or a row.
 - **The Files panel is a file manager**, on this Mac and across machines. ⌘-click and ⇧-click (⇧↑ ⇧↓) select several;
   ⌥W copies, ⌃W cuts, ⌃Y pastes into the cursor's folder (⌘C ⌘X ⌘V too; the menus have Copy, Cut, Paste here); ⌘⌫
   sends the selection to the Trash. Drag a file or folder onto any folder: on its
@@ -289,8 +292,9 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
 - Inline code in an answer that names a file (`src/app.py:42`, `app.py`) is a link: it opens the file at that line
   in the side pane (⌘-click or right-click → Open in new tab: a tab of its own), found in the session's folder, its
   repo, or the git repos next to it.
-- **@@ mentions**: `@@` in the input lists the other sessions; on send each mentioned session gets the request with
-  this session's last 3 turns and how to answer back (`orbit-agent mention`), and this one hears who else got it.
+- **@@ mentions**: `@@` in the input lists the other sessions; it names one to this session (its id, agent, folder,
+  state and how to read it go with the request). Nothing is sent to it: the agent reads it, asks it or tells it if the
+  request needs that.
 - On a card: **✎** puts the request back into the input (sending replaces it; a queued one changes in place), **↺**
   resends it, and a queued request can be **withdrawn**.
 - A card whose agent went away mid-request (or ran out of turns) is **paused**: Continue resumes it.

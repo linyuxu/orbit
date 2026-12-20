@@ -3117,6 +3117,100 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertTrue((d / f"in-{name}" / "four.txt").exists(), name)
             self.assertTrue((d / "four.txt").exists(), name)  # (a copy: Finder's stays)
 
+    def test_a_browsers_file_drop_opens_where_it_is_let_go(self):
+        """A browser's drop of files (File objects, no paths): where it is let go decides, as the app's. The tab row:
+        a tab of an uploaded copy, at the line shown; the right quarter, held: beside; the session view: the input; a
+        Python file open: its path into it."""
+        sid = self.new_session("browser drops")["id"]
+        lbl = "(() => { const l = document.getElementById('droplbl'); return l && !l.hidden ? l.textContent : ''; })()"
+        drag = """([type, x, y, name]) => { const dt = new DataTransfer(); dt.items.add(new File([name + '\\n'], name, { type: 'text/plain' }));
+          const el = document.elementFromPoint(x, y);
+          const ev = new DragEvent(type, { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true }); el.dispatchEvent(ev);
+          return ev.defaultPrevented; }"""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); closeAllSides(); 0"); page.wait_for_timeout(200)
+            d = lambda typ, xy, f: page.evaluate(drag, [typ, xy[0], xy[1], f])
+            # the tab row: a tab of a copy, first
+            r = page.evaluate("(() => { const t = document.querySelector('#tabs .tab').getBoundingClientRect(); return [t.left + 4, t.top + t.height / 2]; })()")
+            self.assertTrue(d("dragover", r, "b1.py"), name)
+            self.assertEqual(page.evaluate(lbl), "Open as tab", name)
+            self.assertTrue(d("drop", r, "b1.py"), name)
+            page.wait_for_function("() => S.file && S.file.endsWith('b1.py') && S.file.includes('uploads')", timeout=5000)
+            self.assertTrue(page.evaluate("allTabKeys()[0]").endswith("b1.py"), name)
+            self.assertEqual(page.evaluate(lbl), "", name)
+            up = page.evaluate("S.file")
+            # an editor (that Python file): its path into it
+            page.wait_for_selector("#fbody .cm-content", timeout=5000)
+            ec = page.evaluate("(() => { const r = document.querySelector('#fbody .cm-content').getBoundingClientRect(); return [r.left + 40, r.top + 8]; })()")
+            d("dragover", ec, "b2.txt"); self.assertEqual(page.evaluate(lbl), "Insert path", name)
+            d("drop", ec, "b2.txt")
+            page.wait_for_function(f"() => EDITORS.get({json.dumps(up)}).ed.getDoc().includes('b2.txt')", timeout=5000)
+            # the right quarter, held: beside
+            page.evaluate(f"switchTo({json.dumps(sid)}); closeAllSides(); 0")
+            page.wait_for_function("() => !S.side && !S.file", timeout=5000); page.wait_for_timeout(150)
+            mc = page.evaluate("(() => { const r = document.querySelector('#maincol').getBoundingClientRect(); return [r.right - 40, r.top + r.height / 2]; })()")
+            d("dragover", mc, "b3.txt"); page.wait_for_timeout(350); d("dragover", mc, "b3.txt")
+            self.assertEqual(page.evaluate(lbl), "Open beside", name)
+            d("drop", mc, "b3.txt")
+            page.wait_for_function("() => S.side && (S.side.path || '').endsWith('b3.txt')", timeout=5000)
+            # the session view: the input
+            page.evaluate("closeAllSides(); 0"); page.wait_for_timeout(150)
+            cv = page.evaluate("(() => { const r = document.querySelector('#conv').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+            d("dragover", cv, "b4.txt"); self.assertEqual(page.evaluate(lbl), "Add to input", name)
+            d("drop", cv, "b4.txt")
+            page.wait_for_function("() => (input.value || '').includes('b4.txt')", timeout=5000)
+            page.evaluate("input.value = ''; saveDraft(); 0")
+
+    def test_files_from_outside_dropped_on_notes_go_into_the_vault(self):
+        """Finder's files (the app's drop) or a browser's over the Notes panel: copied into the vault (the folder under
+        the pointer, if one of the vault's)."""
+        d = Path(self.work) / "outside-notes" / "fromfinder.md"; d.parent.mkdir(exist_ok=True)
+        d.write_text("# from finder\n")
+        drag = """([type, x, y, name]) => { const dt = new DataTransfer(); dt.items.add(new File(['x\\n'], name, { type: 'text/plain' }));
+          const ev = new DragEvent(type, { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true });
+          document.elementFromPoint(x, y).dispatchEvent(ev); return ev.defaultPrevented; }"""
+        lbl = "(() => { const l = document.getElementById('droplbl'); return l && !l.hidden ? l.textContent : ''; })()"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('notes'); 0")
+            page.wait_for_function("() => S.vault && document.querySelector('#plist .prow')", timeout=5000)
+            vault = page.evaluate("S.vault")
+            xy = page.evaluate("(() => { const r = document.querySelector('#plist').getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 20]; })()")
+            page.evaluate(f"orbitDrop({json.dumps({'type': 'enter', 'x': xy[0], 'y': xy[1], 'paths': [str(d)]})}); 0")
+            self.assertTrue(page.evaluate(lbl).startswith("Copy into"), name)
+            page.evaluate(f"orbitDrop({json.dumps({'type': 'drop', 'x': xy[0], 'y': xy[1], 'paths': [str(d)]})}); 0")
+            for _ in range(50):
+                if list(Path(vault).rglob("fromfinder*.md")): break
+                page.wait_for_timeout(100)
+            self.assertTrue(list(Path(vault).rglob("fromfinder*.md")), name)
+            self.assertTrue(page.evaluate(drag, ["dragover", xy[0], xy[1], f"browser-{name}.txt"]), name)
+            self.assertTrue(page.evaluate(lbl).startswith("Copy into"), name)
+            page.evaluate(drag, ["drop", xy[0], xy[1], f"browser-{name}.txt"])
+            for _ in range(50):
+                if list(Path(vault).rglob(f"browser-{name}.txt")): break
+                page.wait_for_timeout(100)
+            self.assertTrue(list(Path(vault).rglob(f"browser-{name}.txt")), name)
+            for f in list(Path(vault).rglob("fromfinder*.md")) + list(Path(vault).rglob("browser-*.txt")): f.unlink()
+
+    def test_an_at_at_mention_names_the_session_and_sends_it_nothing(self):
+        """@@Name in a request: this session is told which session it is (id, agent, folder, how to read it); the
+        named session gets nothing."""
+        a = self.new_session("mention from")["id"]
+        b = self.new_session("mention target")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(a)}); 0"); page.wait_for_timeout(200)
+            posted = []
+            page.on("request", lambda r: "/mention" in r.url and posted.append(r.url))
+            n_b = len(self.req("GET", f"/api/sessions/{b}/cards")[1]["cards"])
+            page.evaluate("input.value = 'look at @@mention-target ' + " + json.dumps(name) + "; 0")
+            page.evaluate("send(); 0")
+            page.wait_for_function(f"() => [...document.querySelectorAll('#conv .card')].some(c => c.textContent.includes('is session {b}'))", timeout=5000)
+            page.wait_for_timeout(300)
+            self.assertEqual(posted, [], name)
+            self.assertEqual(len(self.req("GET", f"/api/sessions/{b}/cards")[1]["cards"]), n_b, name)
+
     def test_a_card_over_a_pdf_form_is_over_its_fields(self):
         """A PDF with a form: PDF.js gives each field a z-index one step over the last (0, 2, 4 …); in the PDF's own
         stacking they went over the card under the text (z 5 and up), which then could not be read or typed in. Each

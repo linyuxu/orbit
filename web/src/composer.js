@@ -227,7 +227,8 @@ function renderEditing() {
   if (e) box.innerHTML = `${I("pencil", 12)}<span>Editing #${e.cid}: sending replaces it</span><button data-canceledit>cancel</button>`;
 }
 $("#editing").addEventListener("mousedown", e => { if (e.target.closest("[data-canceledit]")) { e.preventDefault(); stopEdit(); } });
-/* @@Title-with-dashes names another open session (interaction.md §11). */
+/* @@Title-with-dashes names another open session (interaction.md §9): this session is told which one it is; nothing
+   is sent there. */
 const mentionTag = name => "@@" + String(name).trim().replace(/\s+/g, "-");
 function mentionTargets(text, self) {
   const out = [];
@@ -237,6 +238,16 @@ function mentionTargets(text, self) {
     if (s && !out.includes(s)) out.push(s);
   }
   return out;
+}
+/* What this session's agent is told of a session named in its request: who it is and how to reach it, as orbit-agent
+   names it from here (on the same server its id; one on another machine, NAME/id from this Mac's server). */
+function mentionNote(t, here) {
+  const id = t.remote ? t.id.split("~").slice(1).join("~") : t.id;
+  const same = (t.remote || "") === (here.remote || "");
+  const ref = same ? id : t.remote && !here.remote ? `${t.remote}/${id}` : "";
+  const where = (t.cwd || "").replace(/^\/@[^/]+/, "").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") + (t.remote ? ` on ${t.remote}` : "");
+  return `${mentionTag(t.name)} is session ${ref || `${id} (another machine's: ${t.remote || "this page's own server"})`}: ${harnessLabel(t.harness)}, ${where || "no folder"}, ${t.state || "idle"}` +
+    (ref ? `; its recent turns: \`orbit-agent read ${ref} --last 10\`` : "") + ". It was not sent this.";
 }
 /* `/mode NAME` in the input switches the permission mode (the agent restarts on the same conversation). */
 const MODE_ALIAS = { bypass: "bypassPermissions", bypasspermissions: "bypassPermissions", accept: "acceptEdits", "accept-edits": "acceptEdits",
@@ -336,12 +347,10 @@ async function send({ steer = false } = {}) {
     let c;
     if (editing) { c = await api("POST", `/api/sessions/${s.id}/edit`, { cid: editing.cid, text }); stopEdit(); }
     else {
-      // @@ mentions: every mentioned session gets the request with this session's context; this one hears who else did.
+      // @@ mentions: this session is told which sessions they are (mentionNote); nothing goes to them.
       const to = mentionTargets(text, s.id);
-      for (const t of to) api("POST", `/api/sessions/${t.id}/mention`, { from: s.id, text }).catch(e => toast(`${mentionTag(t.name)}: ${e.message}`));
-      c = await sendText(s.id, to.length ? `${text}\n\n(also sent to ${to.map(t => mentionTag(t.name)).join(", ")})` : text);
+      c = await sendText(s.id, to.length ? `${text}\n\n(${to.map(t => mentionNote(t, s)).join("\n")})` : text);
       if (typeof dictLearn === "function") dictLearn(text);
-      if (to.length) toast(`Also sent to ${to.map(t => mentionTag(t.name)).join(", ")}`);
     }
     setAtEnd(true);  // a request sent: follow it
     upsertCard(c);
