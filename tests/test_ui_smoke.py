@@ -1602,6 +1602,52 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_sessions_by_working_folder(self):
+        """The Groups tab by working folder (its header's folder button): a head per folder the sessions work in (its
+        name, where it is, working/all; folds), its sessions under it, whatever their groups; a click opens one as
+        always; the folder's menu starts a session there; the choice is kept; the button again: by group."""
+        root = Path(self.work) / "byfolder"
+        (root / "alpha").mkdir(parents=True, exist_ok=True); (root / "beta").mkdir(exist_ok=True)
+        ga, gb = self.group("BF one"), self.group("BF two")
+        a1 = self.req("POST", "/api/sessions", {"cwd": str(root / "alpha"), "name": "bf alpha 1", "group": ga})[1]["id"]
+        a2 = self.req("POST", "/api/sessions", {"cwd": str(root / "alpha"), "name": "bf alpha 2", "group": gb})[1]["id"]
+        b1 = self.req("POST", "/api/sessions", {"cwd": str(root / "beta"), "name": "bf beta 1", "group": ga})[1]["id"]
+        heads = "[...document.querySelectorAll('#plist .prow.dirgrp .nm')].map(x => x.textContent)"
+        under = lambda folder: page.evaluate(f"""(() => {{ const out = []; let on = false;
+          for (const r of document.querySelectorAll('#plist .prow')) {{ if (r.matches('.dirgrp')) on = r.querySelector('.nm').textContent === {json.dumps(folder)}; else if (on && r.matches('.ss')) out.push(r.dataset.tip); }}
+          return out; }})()""")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; S.left.byFolder = false; applyLeft(); setPanelTab('sessions'); 0"); page.wait_for_timeout(200)
+            self.assertTrue(page.is_visible("#pbyfolder"), name)
+            self.assertEqual(page.evaluate(heads), [], name)
+            page.click("#pbyfolder")
+            page.wait_for_function("() => document.querySelector('#pbyfolder').classList.contains('on') && document.querySelectorAll('#plist .prow.dirgrp').length > 0", timeout=5000)
+            hs = page.evaluate(heads)
+            self.assertIn("alpha", hs, name); self.assertIn("beta", hs, name)
+            self.assertEqual(sorted(under("alpha")), ["bf alpha 1", "bf alpha 2"], name)  # (two groups, one folder)
+            self.assertEqual(under("beta"), ["bf beta 1"], name)
+            # its head folds; a session row opens it
+            page.click("#plist .prow.dirgrp:has(.nm:text-is('alpha'))"); page.wait_for_timeout(150)
+            self.assertEqual(under("alpha"), [], name)
+            page.click("#plist .prow.dirgrp:has(.nm:text-is('alpha'))"); page.wait_for_timeout(150)
+            page.click(f"#plist .prow.ss[data-k$={json.dumps(':' + b1)}]"); page.wait_for_timeout(300)
+            self.assertEqual(page.evaluate("S.current"), b1, name)
+            self.assertTrue(page.evaluate(f"document.querySelector('#plist .prow.ss[data-k$={json.dumps(':' + b1)}]').classList.contains('cur')"), name)
+            # the folder's menu
+            page.click("#plist .prow.dirgrp:has(.nm:text-is('beta'))", button="right")
+            labels = page.evaluate("[...document.querySelectorAll('.menu .row')].map(x => x.textContent)")
+            self.assertTrue(any("New session here" in x for x in labels), (name, labels))
+            page.keyboard.press("Escape"); page.wait_for_timeout(250)
+            if name == "chromium":
+                page.screenshot(path="/tmp/byfolder.png", clip={"x": 0, "y": 0, "width": 420, "height": 520})
+            # kept across a reload; the button again: by group
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('sessions'); 0"); page.wait_for_timeout(200)
+            page.wait_for_function(f"() => {heads}.includes('alpha')", timeout=5000)  # (kept)
+            page.click("#pbyfolder")
+            page.wait_for_function(f"() => {heads}.length === 0 && !S.left.byFolder", timeout=5000)
+
     def test_extend_selection_as_pycharm(self):
         """⌃⌥W (⌃⌥; too) extends the selection as PyCharm's Extend Selection: the word, a string's or brackets' inside,
         then the whole, the statement, the line, the document; ⌃⌥⇧W goes back the same way. In a file's editor, and in

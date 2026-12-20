@@ -88,6 +88,11 @@
 .prow.grp .cnt { font-weight:calc(400 + var(--wd)); font-size:calc(11px * var(--ui-k)); color:var(--ink-3); }
 /* a group folds: the chevron right after its name (the key caps keep their column, the sessions their indent) */
 .prow.grp .nm { flex:0 1 auto; }
+/* By working folder (left.js folderRows): the folder's name, then where it is, dim (its start cut first) */
+.prow.dirgrp .ix { display:flex; color:var(--ink-3); }
+.prow.dirgrp .nm { flex:none; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prow.dirgrp .wh { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left;
+  font-size:calc(11px * var(--ui-k)); font-weight:calc(400 + var(--wd)); color:var(--ink-3); }
 .prow.grp .fold { width:18px; height:18px; flex:none; margin:0 auto 0 -4px; display:grid; place-items:center; color:var(--ink-3); border-radius:4px;
   opacity:.5; transition:opacity .12s; }
 .prow.grp .fold svg { transition:transform .12s; transform:rotate(90deg); }

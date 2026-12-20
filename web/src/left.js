@@ -230,7 +230,33 @@ function setFolded(gid, shut) {
   S.pcursor = "g:" + gid;  // (the cursor stays on the group: its sessions may have gone)
   renderLeft();
 }
+/* The Groups tab by working folder (S.left.byFolder, the header's folder button): each folder its sessions work in a
+   head (its name, where it is, working/all, folds), its sessions under it in the tabs' order; this machine's folders
+   first, then each other machine's, by path. The same session rows (open, peek, menus); no reordering here. */
+function folderRows() {
+  const q = S.filter, by = new Map();
+  for (const s of S.sessions.values()) {
+    if (s.fleet || s.closed || !machineOk(s) || groupMuted(s.group)) continue;
+    if (q && Math.max(fuzzy(q, s.name), fuzzy(q, tilde(s.cwd)) - 1) < 0) continue;
+    if (!by.has(s.cwd)) by.set(s.cwd, []);
+    by.get(s.cwd).push(s);
+  }
+  const order = [...by.keys()].sort((a, b) => (a.startsWith("/@") - b.startsWith("/@")) || tilde(a).localeCompare(tilde(b)));
+  const rows = [];
+  for (const cwd of order) {
+    const ss = by.get(cwd), gid = "d:" + cwd, shut = !q && FOLDED.has(gid), t = tilde(cwd);
+    const working = ss.filter(s => s.state === "working" || s.agents > 0).length;
+    rows.push({ kind: "dirgrp", gid, k: "g:" + gid, cwd, name: basename(cwd) || t, where: dirname(t), count: `${working}/${ss.length}`, shut, fold: true });
+    if (!shut) for (const s of ss) rows.push({ kind: "session", gid: s.group, sid: s.id, depth: 0, dkey: gid, k: `s:${s.group}:${s.id}` });
+  }
+  return rows;
+}
+function setByFolder(on) {
+  S.left.byFolder = !!on; S.pcursor = null; saveUi(); renderLeft();
+  toast(on ? "Sessions by working folder (the folder button again: by group)" : "Sessions by group");
+}
 function sessionRows() {
+  if (S.left.byFolder) return folderRows();
   const rows = [];
   const q = S.filter;
   /* A group and what it holds: its sessions and its other tabs, then its subgroups (each with what it holds).
@@ -319,7 +345,7 @@ function treeKey(combo, node) {
 function panelNode(tab, r) {
   const go = k => { S.pcursor = k; renderLeft(); }, down = () => movePanel(1), at = k => { const x = PROWS.find(y => y.k === k); return x && panelNode(tab, x); };
   if (tab === "sessions") {
-    const grp = (r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine") && r.fold;
+    const grp = (r.kind === "group" || r.kind === "fleetgrp" || r.kind === "machine" || r.kind === "dirgrp") && r.fold;
     if (r.kind === "newgroup") return null;
     return { folder: grp, open: !r.shut, setOpen: o => setFolded(r.gid, !o), parent: () => parentRowKey(r), go, down, at };
   }
@@ -346,6 +372,7 @@ function parentRowKey(r) {
   if (!r || r.kind === "machine") return null;
   const shown = k => PROWS.some(x => x.k === k) ? k : null;
   const section = m => shown("g:m:" + (m || "local"));
+  if (r.dkey) return shown("g:" + r.dkey);  // (by folder: its folder's head)
   if (r.kind === "session" || r.kind === "ftab") {
     const s = r.kind === "session" && S.sessions.get(r.sid);
     return shown("g:" + r.gid) || section(s ? s.remote : groupMachine(r.gid));
@@ -386,9 +413,12 @@ function renderLeft() {
   const tab = S.left.tab;
   $("#ptabs").innerHTML = ptabs().map(([id, label]) =>
     `<button class="ptab${tab === id ? " cur" : ""}" data-ptab="${esc(id)}" title="${esc(label)} (⌘⇧[ ⌘⇧] switch)">${esc(label)}</button>`).join("");
-  $("#followbtn").innerHTML = I("crosshair", 14);
+  if (!$("#followbtn").firstChild) $("#followbtn").innerHTML = I("crosshair", 14);
+  $("#pbyfolder").hidden = tab !== "sessions";
+  if (!$("#pbyfolder").firstChild) $("#pbyfolder").innerHTML = I("folder", 14);  // (once: drawn again under a press, WebKit's click is lost)
+  $("#pbyfolder").classList.toggle("on", !!S.left.byFolder);
   $("#followbtn").classList.toggle("on", S.follow);
-  $("#paddbtn").innerHTML = I("plus", 14);
+  if (!$("#paddbtn").firstChild) $("#paddbtn").innerHTML = I("plus", 14);
   const xt = extTab();
   $("#paddbtn").hidden = !!xt && !xt.add;
   $("#paddbtn").title = xt ? xt.addTitle || `New (${xt.label})` : tab === "files" ? "New file" : tab === "notes" ? "New note" : tab === "misc" ? "New schedule" : "New session (⌘N)";
@@ -426,6 +456,8 @@ function renderLeft() {
     if (r.kind === "machine") return `<div class="prow mhead${kc}${r.shut ? " shut" : ""}${r.ok ? "" : " off"}" data-k="${esc(r.k)}" title="${esc(r.m ? `${r.name}: its groups as they are there${r.ok ? "" : " · unreachable: " + r.error}` : "This machine's groups")} (a click folds it)">` +
       `${fold(r)}<span class="mdot"></span><span class="nm">${esc(r.name)}</span><span class="mline"></span><span class="cnt">${r.ok ? esc(r.count) : "offline"}</span>` +
       `<button class="ibtn sm mnew" data-mnew="${esc(r.m)}" title="New group on ${esc(r.name)}">${I("plus", 11)}</button></div>`;
+    if (r.kind === "dirgrp") return `<div class="prow grp dirgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:0" title="${esc(tilde(r.cwd))}: the sessions working in it (a click folds it)">` +
+      `<span class="ix">${I("folder", 12)}</span><span class="nm">${esc(r.name)}</span><span class="wh"><bdi>${esc(r.where)}</bdi></span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "fleetgrp") return `<div class="prow grp fleetgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${r.sec || 0}" title="Fleet helpers: quick asks (⌘K), meeting Prep, --fleet schedules. One opens beside, in the side pane"><span class="ix">${I("zap", 11)}</span><span class="nm">Fleet</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "group") {
       const gc = (groupOf(r.gid) || {}).color;
@@ -439,7 +471,7 @@ function renderLeft() {
         `<span class="wh">${esc(where)}</span></div>`;
     }
     const s = S.sessions.get(r.sid);
-    const isCur = r.sid === S.current && r.gid === S.group && !S.file;
+    const isCur = r.sid === S.current && (r.gid === S.group || !!r.dkey) && !S.file;
     const pv = sessionPreview(s);
     const st = sessionStatus(s), unread = S.unread.has(s.id) && !isCur, model = s.model_seen || s.model;
     const stopped = s.state === "stopped";
@@ -815,7 +847,7 @@ function openRow(r, { focus = true, pinned = false } = {}) {
   if (r.kind === "group" && r.muted) { S.pcursor = r.k; renderLeft(); toast(mutedWord(r.gid)); return; }  // (muted: nothing in it opens)
   if (r.kind === "group") { openHome(r.gid, { focus: false }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
   if (r.kind === "newgroup") { newGroup("", r.m || ""); return; }
-  if (r.kind === "machine") { setFolded(r.gid, !r.shut); return; }  // (a machine's section: it folds)
+  if (r.kind === "machine" || r.kind === "dirgrp") { setFolded(r.gid, !r.shut); return; }  // (a machine's section, a folder: it folds)
   if (r.kind === "fleetgrp") return;  // not a group of tabs
   if (byMouse && S.filter) { FILTER_LATER.pending = true; FILTER_LATER.value = S.filter; }  // a click: the list stays as it is under the pointer (cleared once it leaves)
   else S.filter = "";
@@ -894,6 +926,13 @@ function rowMenu(r, where) {
     { label: "Close the tab", key: "⌘W", run: () => closeGroupTab(r) },
   ].filter(Boolean), where);
   if (r.kind === "newgroup") return newGroup("", r.m || "");
+  if (r.kind === "dirgrp") return menu([
+    { label: "New session here…", run: () => newSessionIn(r.cwd) },
+    { label: "Show in Files", run: () => { const m = /^\/@([^/]+)/.exec(r.cwd); if (m) toast(`On ${machineLabel(m[1])}: Files → its places`); revealFolder(r.cwd, ""); } },
+    { label: "Copy path", run: () => copyText(r.cwd.replace(/^\/@[^/]+/, "")) },
+    { sep: true },
+    { label: "Sessions by group", run: () => setByFolder(false) },
+  ], where);
   if (r.kind === "machine") return menu([
     { label: `New group on ${r.name}…`, run: () => newGroup("", r.m) },
     r.m ? { label: "Machines (rename, turn off)…", run: () => settingsDialog("machines") } : null,
@@ -1059,14 +1098,14 @@ function panelKey(e, combo) {
     if (node) return treeKey(combo, node);
   }
   if (tab === "sessions") {
-    if (combo === "M:KeyR" && r && r.kind !== "newgroup") { renameRow(r); return true; }
+    if (combo === "M:KeyR" && r && r.kind !== "newgroup" && r.kind !== "dirgrp") { renameRow(r); return true; }
     if ((combo === "Tab" || combo === "S:Tab") && r && r.kind === "group") {  // into the group above it / out a level
       if (combo === "Tab") indentGroup(r.gid); else outdentGroup(r.gid);
       return true;
     }
     // ⌃D: close / delete the row (asked first). In the filter it still deletes a character, except at its end (where
     // it has none to delete) or with no filter.
-    if (combo === "C:KeyD" && r && r.kind !== "newgroup" && (!S.filter || filterPos() >= S.filter.length)) { deleteRow(r); return true; }
+    if (combo === "C:KeyD" && r && r.kind !== "newgroup" && r.kind !== "dirgrp" && (!S.filter || filterPos() >= S.filter.length)) { deleteRow(r); return true; }
     if ((combo === "MC:KeyH" || combo === "MC:KeyL") && r) {
       const d = combo === "MC:KeyH" ? -1 : 1;
       if (r.kind === "group") api("POST", `/api/groups/${r.gid}/move`, { delta: d }).catch(err => toast(err.message));
@@ -1098,6 +1137,7 @@ $("#ptabs").addEventListener("mousedown", e => {
   const b = e.target.closest("[data-ptab]"); if (!b) return;
   e.preventDefault(); setPanelTab(b.dataset.ptab); focusPanel();
 });
+$("#pbyfolder").addEventListener("click", () => setByFolder(!S.left.byFolder));
 $("#followbtn").addEventListener("click", () => { S.follow = !S.follow; saveUi(); followPanel(); renderLeft(); });
 $("#paddbtn").addEventListener("click", () => extTab() ? extTry(`panel ${S.left.tab}`, () => extTab().add && extTab().add()) : S.left.tab === "files" && ctxRoot() ? newFileIn(ctxRoot()) : S.left.tab === "notes" ? newNote() : S.left.tab === "misc" ? scheduleDialog()
   : menu([{ label: "New session", key: "⌘N", run: () => newSession() }, { label: "New group…", run: () => newGroup() }, { label: "Resume another session…", run: attachDialog },
@@ -1372,7 +1412,7 @@ const parentOf = gid => (groupOf(gid) || {}).parent || "";
 dragSort({
   box: plist, item: ".prow.ss, .prow.ftab, .prow.grp", axis: "y",
   keyOf: el => el.dataset.k, byKey: k => [...plist.querySelectorAll(".prow[data-k]")].find(x => x.dataset.k === k),
-  canDrag: el => { const r = prowOf(el); return S.left.tab === "sessions" && !S.filter && !!r && ((r.kind === "session" && r.gid !== "fleet") || r.kind === "ftab" || r.kind === "group"); },
+  canDrag: el => { const r = prowOf(el); return S.left.tab === "sessions" && !S.filter && !S.left.byFolder && !!r && ((r.kind === "session" && r.gid !== "fleet") || r.kind === "ftab" || r.kind === "group"); },
   unit: el => prowOf(el).kind === "group" ? groupBlock(el) : [el],
   peers: el => {
     const src = prowOf(el), rows = [...plist.querySelectorAll(".prow[data-k]")].filter(x => x !== el);

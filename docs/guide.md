@@ -257,6 +257,10 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   under **Fleet** at the bottom of the Groups panel, with what each did last; one opens beside, in the side pane.
 - **Groups**: a fresh Orbit has Main, Projects, Personal; "New group…" sits under the groups in the Groups panel
   (also the + button, the group chip, and a group's right-click menu: rename, move, delete).
+- **By working folder**: the folder button at the top of the Groups panel lists the sessions by the folder they work
+  in instead of by group: a head per folder (its name, where it is, working/all; it folds), its sessions under it
+  whatever their groups, another machine's folders after this one's. A folder's right-click menu: New session here…,
+  Show in Files, Copy path. The button again: by group (the choice is kept).
 - **While a request runs** the card streams the text as it is written and the model's thinking, and its steps stay
   open (Claude Code, `--include-partial-messages`); they fold when it ends.
 - **The Files tree** follows what is in front: the session's folder, or for a file outside it the vault (a note) or
