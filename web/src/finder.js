@@ -50,19 +50,26 @@ function finder({ title, tabs, start = 0, opener, lead, hint }) {  // lead(q): i
       const st = live.state === "error" ? `not available: ${live.err}` : live.state === "done" && !extra.length ? (live.items.length ? "nothing more" : "nothing found") : live.state === "done" ? "" : "searching…";
       list.innerHTML = shown.map(row).join("") + `<div class="fdiv"><span>Search in ${esc(tabs[t].name)}</span>${st ? `<span class="fds">${esc(st)}</span>` : ""}</div>`
         + extra.map((it, k) => row(it, shown.length + k)).join("");
-    } else list.innerHTML = view.length ? view.map(row).join("") : empty;
+    } else {
+      const st = status ? `<div class="fdiv fstatus"><span>${esc(status)}</span></div>` : "";
+      list.innerHTML = view.length ? st + view.map(row).join("") : status ? st : empty;
+    }
     const sel = list.querySelector(".frow.sel"); if (sel) sel.scrollIntoView({ block: "nearest" });
     tipFinderRow(list);
   };
-  let searching = false, stimer = 0, failed = "";
+  let searching = false, stimer = 0, failed = "", status = "";
   const load = async (keep = false) => {  // keep: the same tab again (a new query, a change): no blank list meanwhile
     const my = ++seq;
     if (!keep) { drawTabs(); all = []; i = 0; }
     searching = !!tabs[t].search && !!q.value.trim(); failed = "";
+    status = tabs[t].search ? "" : "Reading…";
     if (!keep) draw();
     let got;
     let err = "";
-    try { got = tabs[t].search ? await tabs[t].search(q.value.trim()) : await tabs[t].items(); } catch (e) { got = []; err = e.message || "failed"; }
+    // (a tab whose items come in parts: shown as they come, with what is still on its way: status)
+    const part = (items, line) => { if (my === seq) { all = items; status = line || ""; draw(); } };
+    try { got = tabs[t].search ? await tabs[t].search(q.value.trim()) : await tabs[t].items(part); } catch (e) { got = []; err = e.message || "failed"; }
+    if (got && !Array.isArray(got)) { status = got.line || ""; got = got.items; } else status = "";
     if (my === seq) { all = got; failed = err; searching = false; draw(); }  // (a failure says so in the list: "Nothing found" would be wrong)
   };
   const stopLive = () => { clearTimeout(live.timer); if (live.ctl) live.ctl.abort(); Object.assign(live, { q: "", items: [], state: "", err: "", ctl: null }); live.seq++; };
@@ -165,23 +172,29 @@ function groupItem(gid, { key = "" } = {}) {
    another counted once), the current one's first. Each says its folder ("project/dir"), and the folder's name is
    matched too ("orbit readme"). A folder listed before is used at once (and listed again meanwhile); the others are
    listed together. */
-async function fileItems(side) {
+/* The Files & Folders tab: the folders and files of every session's folder (on every machine the machine filter shows)
+   and of the Places (Files → Add a folder…), the outermost of nested ones. Each folder's list comes as it is read
+   (progress(items, line): what is in so far, and which folders are still being read), the current session's first. */
+async function fileItems(side, progress = () => {}) {
   const cur = typeof filesRoots === "function" ? filesRoots().cur : ctxRoot();
-  const seen = [...new Set([cur, ...[...S.sessions.values()].filter(s => !s.fleet && s.cwd && machineOk(s)).map(s => s.cwd)].filter(Boolean))];
-  const roots = seen.filter(r => !seen.some(o => o !== r && r.startsWith(o + "/")));  // (the outermost of nested ones)
-  await Promise.all(roots.map(r => S.trees.has(r) ? (refreshTree(r), null) : refreshTree(r)));
-  const out = [];
-  for (const root of roots) {
-    const t = S.trees.get(root); if (!t || t.error) continue;
+  const places = typeof FILES !== "undefined" ? FILES.places : [];
+  const seen = [...new Set([cur, ...[...S.sessions.values()].filter(s => !s.fleet && !s.closed && s.cwd && machineOk(s)).map(s => s.cwd), ...places].filter(Boolean))];
+  const roots = seen.filter(r => !seen.some(o => o !== r && r.startsWith(o + "/")))  // (the outermost of nested ones)
+    .sort((a, b) => (b === cur || (cur || "").startsWith(b + "/")) - (a === cur || (cur || "").startsWith(a + "/")));
+  const lists = new Map(), notes = [];
+  const itemsOf = root => {
+    const t = S.trees.get(root); if (!t || t.error) return [];
+    const out = [];
     const name = basename(root.replace(/^\/@[^/]+/, "")) || root, machine = (/^\/@([^/]+)/.exec(root) || [])[1] || "";
     const here = root === cur || (cur && cur.startsWith(root + "/"));
+    const tag = machine || (places.includes(root) ? "place" : "folder");
     // its folders (the session folder itself first): chosen, the Files panel on it
-    out.push({ label: name, detail: tilde(root.replace(/^\/@[^/]+/, "")), match: name, iconHtml: folderIcon(false), tag: machine || "folder",
+    out.push({ label: name, detail: tilde(root.replace(/^\/@[^/]+/, "")), match: name, iconHtml: folderIcon(false), tag,
                boost: here ? 0.5 : 0, run: () => { recordVisit("d:" + root); revealFolder(root, ""); } });
     for (const d of t.index ? t.index.keys() : []) {
       if (!d) continue;
       out.push({ label: basename(d), detail: name + (d.includes("/") ? "/" + dirname(d) : ""), match: name + "/" + d, iconHtml: folderIcon(false),
-                 tag: machine || "folder", boost: here ? 0.5 : 0, run: () => { recordVisit("d:" + root + "/" + d); revealFolder(root, d); } });
+                 tag, boost: here ? 0.5 : 0, run: () => { recordVisit("d:" + root + "/" + d); revealFolder(root, d); } });
     }
     for (const f of t.files || []) {
       const st = here && t.status[f];
@@ -190,8 +203,22 @@ async function fileItems(side) {
         run: () => openFile(root + "/" + f, { side }), alt: () => openFile(root + "/" + f, { pinned: true, side }),
         menu: where => fileMenu(root + "/" + f, where) });
     }
-  }
-  return out;
+    return out;
+  };
+  const all = () => roots.flatMap(r => lists.get(r) || []);
+  const line = () => {
+    const left = roots.filter(r => !lists.has(r));
+    return left.length ? `Reading folders: ${roots.length - left.length} of ${roots.length} · ${left.slice(0, 2).map(tilde).join(", ")}${left.length > 2 ? "…" : ""}` : notes.join(" · ");
+  };
+  const done = root => {
+    const t = S.trees.get(root);
+    if (t && t.error) notes.push(`${tilde(root)}: ${t.error}`);
+    else if (t && t.truncated) notes.push(`${tilde(root)}: its first ${(t.files || []).length.toLocaleString()} files`);
+    lists.set(root, itemsOf(root));
+    progress(all(), line());
+  };
+  await Promise.all(roots.map(r => S.trees.has(r) ? (done(r), refreshTree(r)) : refreshTree(r).catch(() => {}).then(() => done(r))));
+  return { items: all(), line: line() };
 }
 /* The All Files tab: file names in every open session's folder and in the home folders (this machine's, and each
    machine this server reaches: their paths /@NAME/…), matched by the server (GET /api/findfiles). */
@@ -241,7 +268,7 @@ function openFinder(start, { side = false, opener } = {}) {
       const groups = side ? [] : groupsInOrder().filter(g => g.id !== S.group).map(g => groupItem(g.id));
       return [...groups, ...open.map(s => sessionItem(s, { side })), ...closed.map(s => sessionItem(s, { side }))];  // (groups first: switched often)
     } },
-    { name: "Files & Folders", empty: "No session folders: open a session (All Files also looks in the homes).", items: () => fileItems(side) },
+    { name: "Files & Folders", empty: "No session folders and no Places: open a session, or Files → Add a folder…", items: progress => fileItems(side, progress) },
     { name: "All Files", empty: "Type to search file names in every open session's folder and in your Places (Files → Add a folder…), on this Mac and on the machines it reaches.",
       search: t => allFileItems(t, side) },
     { name: "Notes", empty: S.vault ? "No notes yet: ⌘⇧D opens this week's." : "No vault: Settings → Notes.", items: () => noteItems(side), live: (t, signal) => noteSearch(t, signal, side) },

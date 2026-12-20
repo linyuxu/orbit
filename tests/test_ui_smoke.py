@@ -1602,6 +1602,36 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(page.query_selector(row))
             self.assertEqual(page.evaluate("S.pcursor"), "g:" + gid)
 
+    def test_files_and_folders_come_as_each_folder_is_read(self):
+        """⌘P → Files & Folders: each folder's files show as soon as it is read, with a line saying which folders are
+        still being read (it showed nothing till the slowest was: 6 s for a big folder on another machine); the
+        session folders and the Places (Files → Add a folder…)."""
+        import tempfile
+        root = Path(tempfile.mkdtemp(prefix="ffread-"))  # (not under the work folder: a session there would read these with it)
+        self.addCleanup(__import__("shutil").rmtree, root, True)
+        for d, f in (("quick", "quick_one.py"), ("slowroot", "slow_one.py"), ("placeroot", "place_one.md")):
+            (root / d).mkdir(parents=True, exist_ok=True); (root / d / f).write_text("x\n")
+        self.req("POST", "/api/sessions", {"cwd": str(root / "quick"), "name": "ff quick"})
+        self.req("POST", "/api/sessions", {"cwd": str(root / "slowroot"), "name": "ff slow"})
+        labels = "[...document.querySelectorAll('.finder .frow .fl')].map(x => x.textContent)"
+        status = "(e => e ? e.textContent : '')(document.querySelector('.finder .fstatus'))"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"""(() => {{ setPlaces([...FILES.places, {json.dumps(str(root / 'placeroot'))}]); for (const k of [...S.trees.keys()]) S.trees.delete(k);
+              const orig = api; window.__release = null;
+              api = (m, p, b) => p.startsWith('/api/tree?root=') && decodeURIComponent(p).includes('slowroot') && !window.__released
+                ? new Promise(r => {{ window.__release = () => {{ window.__released = true; r(orig(m, p, b)); }}; }}) : orig(m, p, b); }})()""")
+            page.evaluate("openFinder('Files & Folders')")
+            page.wait_for_function(f"() => {labels}.includes('quick_one.py') && {labels}.includes('place_one.md')", timeout=8000)
+            self.assertNotIn("slow_one.py", page.evaluate(labels), name)
+            st = page.evaluate(status)
+            self.assertTrue(st.startswith("Reading folders:") and "slowroot" in st, (name, st))
+            page.evaluate("window.__release()")
+            page.wait_for_function(f"() => {labels}.includes('slow_one.py') && !{status}.startsWith('Reading')", timeout=8000)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.finder .frow')].filter(r => r.querySelector('.fl').textContent === 'placeroot').map(r => r.querySelector('.tag') && r.querySelector('.tag').textContent)"), ["place"], name)  # (a Place: said so)
+            page.keyboard.press("Escape")
+            page.evaluate(f"setPlaces(FILES.places.filter(p => p !== {json.dumps(str(root / 'placeroot'))})); 0")
+
     def test_sessions_by_working_folder(self):
         """The Groups tab by working folder (its header's folder button): a head per folder the sessions work in (its
         name, where it is, working/all; folds), its sessions under it, whatever their groups; a click opens one as

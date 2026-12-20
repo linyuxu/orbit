@@ -85,6 +85,7 @@
 .fempty { color:var(--ink-3); padding:18px 8px; text-align:center; }
 .fdiv { display:flex; gap:8px; align-items:baseline; margin:6px 8px 2px; padding-top:6px; border-top:1px solid var(--line); color:var(--ink-3); font-size:calc(11px * var(--ui-k)); }
 .fdiv .fds { margin-left:auto; }
+.fdiv.fstatus { border-top:none; padding-top:0; margin-top:4px; }  /* (a tab still reading: what is on its way) */
 .sheet { max-height:calc(62vh / var(--zoom, 1)); overflow-y:auto; columns:2; column-gap:28px; font-size:calc(12px * var(--ui-k)); }
 .sheet h4 { font-size:calc(11px * var(--ui-k)); color:var(--ink-3); font-weight:calc(600 + var(--wd)); margin:10px 0 4px; break-after:avoid; }
 .sheet .r.sel { background:var(--sel-focus); border-radius:var(--r-s); }
