@@ -230,3 +230,21 @@ elif sys.argv[1:] == ["serve", "status", "--json"]:
         self.assertEqual(st["error"], "tailscale: The Tailscale GUI failed to start: (Tailscale.CLIError error 3.)")
         self.tailscale("exit 0\n")
         self.assertEqual(https.status(self.state, 8770, fresh=True)["error"], "tailscale: no answer")
+
+    def test_a_renamed_machine_is_served_at_its_new_name(self):
+        """Tailscale keeps what it serves by the machine's name: renamed, only the old name was served and told."""
+        on = Path(self.tmp.name) / "served"
+        both = f'{{"Handlers": {{"/": {{"Proxy": "http://127.0.0.1:8770"}}}}}}'
+        self.tailscale(f"""case "$*" in
+  "status --json") echo '{{"Self": {{"DNSName": "{TS_HOST}."}}, "CertDomains": ["{TS_HOST}"]}}' ;;
+  "serve status --json") if [ -f "{on}" ]; then echo '{{"Web": {{"{TS_HOST}:8443": {both}, "old.tail.ts.net:8443": {both}}}}}'
+    else echo '{{"Web": {{"old.tail.ts.net:8443": {both}}}}}'; fi ;;
+  "serve --bg --https=8443 http://127.0.0.1:8770") touch "{on}" ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+""")
+        for _ in range(2):  # (healed, then found so: the old name still listed beside it)
+            st = https.status(self.state, 8770, fresh=True)
+            self.assertEqual((st["on"], st["url"], st["error"]), (True, f"https://{TS_HOST}:8443", ""))
+            self.assertTrue(on.exists())
+        self.assertEqual(https.saved_url(self.state), f"https://{TS_HOST}:8443")

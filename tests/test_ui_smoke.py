@@ -3163,6 +3163,43 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertRegex(page.evaluate("input.value"), r"(^|\s)@\S*b4\.txt\s", name)
             page.evaluate("input.value = ''; saveDraft(); 0")
 
+    def test_notes_move_by_dragging_in_the_notes_tree(self):
+        """The Notes tree's rows move as the Files tree's do: a note onto a folder of the vault goes into it, a folder
+        too, and one let go under no row goes to the vault itself."""
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; applyLeft(); setPanelTab('notes'); 0")
+            page.wait_for_function("() => S.vault && document.querySelector('#plist .prow')", timeout=5000)
+            v = Path(page.evaluate("S.vault"))
+            box, sub = v / f"box-{name}", v / f"sub-{name}"
+            box.mkdir(exist_ok=True); sub.mkdir(exist_ok=True); (sub / "inside.md").write_text("# in\n"); (box / "keep.md").write_text("# keep\n")
+            (v / f"dragme-{name}.md").write_text("# drag me\n")
+            try:
+                page.evaluate("refreshTree(S.vault, true); 0")
+                k = lambda rel: ("f:" if rel.endswith(".md") else "d:") + rel  # (the Notes tree: one root, keys without it)
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps(k(f'dragme-{name}.md'))}) && PROWS.some(r => r.k === {json.dumps(k(f'sub-{name}'))})", timeout=8000)
+                self.assertTrue(page.evaluate(f"[...plist.querySelectorAll('.prow[data-k]')].find(x => x.dataset.k === {json.dumps(k(f'sub-{name}'))}).draggable"), name)
+                drag = lambda src, dst: page.evaluate(f"""(() => {{
+                  const el = k => [...plist.querySelectorAll('.prow[data-k]')].find(x => x.dataset.k === k);
+                  const dt = new DataTransfer(), t = {json.dumps(dst)} ? el({json.dumps(dst)}) : plist;
+                  el({json.dumps(src)}).dispatchEvent(new DragEvent('dragstart', {{ bubbles: true, dataTransfer: dt }}));
+                  t.dispatchEvent(new DragEvent('dragover', {{ bubbles: true, cancelable: true, dataTransfer: dt }}));
+                  t.dispatchEvent(new DragEvent('drop', {{ bubbles: true, cancelable: true, dataTransfer: dt }}));
+                  dispatchEvent(new DragEvent('dragend', {{ bubbles: true }}));
+                }})(); 0""")
+                drag(k(f"dragme-{name}.md"), k(f"box-{name}"))
+                self.wait_disk(box / f"dragme-{name}.md"); self.wait_gone(v / f"dragme-{name}.md")
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps(k(f'sub-{name}'))}) && !PROWS.some(r => r.k === {json.dumps(k(f'dragme-{name}.md'))})", timeout=8000)
+                drag(k(f"sub-{name}"), k(f"box-{name}"))
+                self.wait_disk(box / f"sub-{name}" / "inside.md"); self.wait_gone(sub)
+                page.evaluate(f"toggleDir({json.dumps(f'box-{name}')}, true, S.vault); 0")
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps(k(f'box-{name}/dragme-{name}.md'))})", timeout=8000)
+                drag(k(f"box-{name}/dragme-{name}.md"), "")
+                self.wait_disk(v / f"dragme-{name}.md"); self.wait_gone(box / f"dragme-{name}.md")
+            finally:
+                import shutil; shutil.rmtree(box, ignore_errors=True); shutil.rmtree(sub, ignore_errors=True)
+                (v / f"dragme-{name}.md").unlink(missing_ok=True)
+
     def test_files_from_outside_dropped_on_notes_go_into_the_vault(self):
         """Finder's files (the app's drop) or a browser's over the Notes panel: copied into the vault (the folder under
         the pointer, if one of the vault's)."""
@@ -3193,6 +3230,29 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_timeout(100)
             self.assertTrue(list(Path(vault).rglob(f"browser-{name}.txt")), name)
             for f in list(Path(vault).rglob("fromfinder*.md")) + list(Path(vault).rglob("browser-*.txt")): f.unlink()
+
+    def test_change_server_in_the_apps(self):
+        """The iPhone, iPad and Android apps keep the servers (OrbitNative.servers): the phone's Settings, its offline
+        bar and the full page's Settings → Machines open their list. In a browser there is none to open."""
+        for name, b in self.browsers.items():
+            for native in (True, False):
+                ctx = b.new_context(viewport={"width": 390, "height": 844})
+                try:
+                    if native:
+                        ctx.add_init_script("""window.OrbitNative = { call: true, servers: true, version: 4, app: 'ios' }; window.__ops = [];
+                          window.webkit = { messageHandlers: { orbit: { postMessage: m => window.__ops.push(m.op) } } };""")
+                    page = ctx.new_page()
+                    page.goto(f"http://127.0.0.1:{self.port}/m/"); page.wait_for_function("() => S.online", timeout=10000)
+                    page.evaluate("settingsSheet(); 0"); page.wait_for_selector("#st-machines")
+                    self.assertEqual(page.locator(".lrow[data-chserver]").count(), int(native), name)
+                    if native:
+                        page.locator(".lrow[data-chserver]").click()
+                        self.assertEqual(page.evaluate("__ops.filter(o => o === 'servers').length"), 1, name)
+                        page.evaluate("closeSheets(); setOnline(false); 0"); page.wait_for_timeout(500)
+                        page.locator(".offline-bar:visible").first.click()
+                        self.assertEqual(page.evaluate("__ops.filter(o => o === 'servers').length"), 2, name)
+                finally:
+                    ctx.close()
 
     def test_an_at_at_mention_names_the_session_and_sends_it_nothing(self):
         """@@Name in a request: this session is told which session it is (id, agent, folder, how to read it); the

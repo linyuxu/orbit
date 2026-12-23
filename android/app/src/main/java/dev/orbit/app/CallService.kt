@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 
@@ -32,8 +33,13 @@ class CallService : Service() {
             MUTE -> NativeCall.muteHere(!NativeCall.muted)
             SPEAKER -> NativeCall.setSpeaker(!NativeCall.speaker)
         }
-        if (!NativeCall.live) { stopSelf(); return START_NOT_STICKY }
+        if (i != null && i.action == null && asked > 0) asked--
+        else if (!NativeCall.live && asked == 0) { stopSelf(); return START_NOT_STICKY }
+        // Asked to start in front, it must, even when the call has ended meanwhile: Android kills an app whose service
+        // was asked and stopped before it did.
         startForeground(ID, notification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (asked > 0) return START_NOT_STICKY  // (another start is on its way: that one decides)
+        if (!on || !NativeCall.live) { on = false; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "orbit:call").apply { acquire(4 * 3600_000L) }
             wifi = getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "orbit:call").apply { acquire() }
@@ -56,11 +62,13 @@ class CallService : Service() {
         const val END = "dev.orbit.app.END"
         const val MUTE = "dev.orbit.app.MUTE"
         const val SPEAKER = "dev.orbit.app.SPEAKER"
-        private var on = false
+        var on = false; private set
+        private var asked = 0  // (startForegroundService called, its onStartCommand not come yet)
 
         fun start(ctx: Context) {
             channel(ctx)
             on = true
+            asked++
             ctx.startForegroundService(Intent(ctx, CallService::class.java))
         }
 
@@ -72,6 +80,7 @@ class CallService : Service() {
         fun stop(ctx: Context) {
             if (!on) return
             on = false
+            if (asked > 0) return  // (not in front yet: it goes there, sees the call over and stops itself)
             ctx.stopService(Intent(ctx, CallService::class.java))
         }
 
@@ -103,9 +112,9 @@ class CallService : Service() {
                 .setCategory(Notification.CATEGORY_CALL)
                 .setUsesChronometer(true)
                 .setWhen(NativeCall.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis())
-                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(action(ctx, END, "End", 1))
                 .addAction(action(ctx, MUTE, if (NativeCall.muted) "Unmute" else "Mute", 2))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             if (NativeCall.hasEarpiece()) b.addAction(action(ctx, SPEAKER, if (NativeCall.speaker) "Receiver" else "Speaker", 3))
             return b.build()
         }

@@ -48,7 +48,7 @@ function connect() {
   if (EMBED && liveFromTop()) return;
   const es = new EventSource("/api/events?delta=1");  // (a streaming card's changes as patches: cardpatch.js)
   es.onmessage = ev => { liveOut(ev.data); liveIn(JSON.parse(ev.data)); };
-  es.onerror = () => { if (!EMBED) $("#sb-state").innerHTML = `<span class="dot notready"></span><span>server unreachable — retrying</span>`; };
+  es.onerror = () => { if (!EMBED) $("#sb-state").innerHTML = `<span class="dot notready"></span><span>server unreachable — retrying</span>${canChangeServer() ? ` <button type="button" class="btn sm" data-chserver>Change server…</button>` : ""}`; };
 }
 function liveIn(m) {
     extLive(m);  // (a build's handlers: ext.js)

@@ -102,6 +102,7 @@ async function runTransfers(srcs, dir, move) {
   }
   clearTimeout(slow);
   refreshAround([...srcs, dir]);
+  if ([...srcs, dir].some(inVault) && typeof loadNoteNames === "function") loadNoteNames();  // (a note moved: [[ ]] finds it there)
   if (done.length) {
     const d = done[0], where = tilde(dir);
     toast(done.length === 1 ? `${d.moved ? "Moved" : "Copied"} ${basename(d.src)} to ${where}${basename(d.to) !== basename(d.src) ? ` as ${basename(d.to)}` : ""}`
@@ -126,11 +127,11 @@ function refreshAround(paths) {
 }
 /* The tree's rows, after each draw: which can be dragged, which are cut. */
 function opsDecorate() {
-  if (S.left.tab === "notes" || (S.left.tab === "files" && S.filter)) {  // (a note, a file found: dragged out only, dropto.js)
+  if (S.filter && (S.left.tab === "notes" || S.left.tab === "files")) {  // (a note, a file found: dragged out only, dropto.js)
     for (const el of plist.querySelectorAll(".prow[data-k]")) { const r = PROWS.find(x => x.k === el.dataset.k); if (r && r.kind === "file") el.draggable = true; }
     return;
   }
-  if (S.left.tab !== "files") return;
+  if (!treeTab()) return;
   const cut = FCLIP.cut ? new Set(FCLIP.paths) : null;
   for (const el of plist.querySelectorAll(".prow.ft[data-k]")) {
     const r = PROWS.find(x => x.k === el.dataset.k); if (!r) continue;
@@ -146,8 +147,12 @@ const opsCopying = (e, dir) => e.altKey || !FDRAG.path || machineOfPath(FDRAG.pa
 /* A row dragged out of the panel opens where it is let go (dropto.js): ODRAG is what it carries meanwhile, and the
    side panel's pages let the drag pass over them (body.odrag). */
 let ODRAG = null;
+/* The trees whose rows move (left.js treeTab): Files, and Notes (inside the vault: a note, a folder of notes; ⌥: a copy). */
+const inVault = p => !!S.vault && (p === S.vault || p.startsWith(S.vault + "/"));
+/* The folder a row of the tree takes a drop into: in Notes, the vault itself under no row. */
+const dropDir = el => { const d = opsFolder(opsRowAt(el)); return S.left.tab === "notes" ? (d && inVault(d) ? d : S.vault || "") : d; };
 plist.addEventListener("dragstart", e => {
-  if (S.left.tab === "notes" || (S.left.tab === "files" && S.filter)) {
+  if (S.filter && treeTab()) {
     const r = opsRowAt(e.target);
     if (!r || r.kind !== "file") { e.preventDefault(); return; }
     ODRAG = { kind: "paths", paths: [rowPath(r)], from: "panel" };
@@ -157,7 +162,7 @@ plist.addEventListener("dragstart", e => {
     e.dataTransfer.setData("text/plain", ODRAG.paths[0]);
     return;
   }
-  if (S.left.tab !== "files") return;
+  if (!treeTab()) return;
   const r = opsRowAt(e.target), p = opsPath(r);
   if (!p) { e.preventDefault(); return; }
   ODRAG = { kind: "paths", paths: FSEL.keys.has(r.k) ? selectedPaths(r) : [p], from: "panel" };
@@ -177,23 +182,23 @@ plist.addEventListener("dragstart", e => {
 });
 plist.addEventListener("dragover", e => {
   edgeScroll(scrollerOf(plist) || plist, e.clientY);  // (near the top or bottom: the tree scrolls, drag.js)
-  if (S.left.tab !== "files") return;
+  if (!treeTab()) return;
   const types = [...(e.dataTransfer.types || [])];
   if (!types.includes("application/x-orbit-path")) FDRAG.path = "";  // (not a row of this tree: Finder's files, or nothing)
-  const files = !FDRAG.path && types.includes("Files");
+  const files = !FDRAG.path && types.includes("Files") && S.left.tab === "files";  // (Notes: dropto.js copies them in)
   if (!FDRAG.path && !files) return;
   // near the top or bottom: scroll
   const box = plist.getBoundingClientRect(), edge = 28;
   if (e.clientY < box.top + edge) plist.scrollTop -= 14; else if (e.clientY > box.bottom - edge) plist.scrollTop += 14;
-  const r = opsRowAt(e.target), dir = opsFolder(r);
+  const r = opsRowAt(e.target), dir = dropDir(e.target);
   if (!dir || (FDRAG.path && FDRAG.paths.some(p => dir === p || dir.startsWith(p + "/")))) { opsClearOver(); e.dataTransfer.dropEffect = "none"; return; }
   e.preventDefault();
   e.dataTransfer.dropEffect = opsCopying(e, dir) ? "copy" : "move";
-  if (FDRAG.over !== r.k) {
+  if (FDRAG.over !== (r ? r.k : "vault")) {
     opsClearOver();
-    FDRAG.over = r.k;
-    const el = [...plist.querySelectorAll(".prow[data-k]")].find(x => x.dataset.k === r.k); if (el) el.classList.add("droptgt");
-    const closed = (r.kind === "dir" || r.kind === "ldir" || r.kind === "root") && !r.open && !r.off;
+    FDRAG.over = r ? r.k : "vault";
+    const el = r && [...plist.querySelectorAll(".prow[data-k]")].find(x => x.dataset.k === r.k); if (el) el.classList.add("droptgt");
+    const closed = r && (r.kind === "dir" || r.kind === "ldir" || r.kind === "root") && !r.open && !r.off;
     if (closed) FDRAG.timer = setTimeout(() => {  // a closed folder held over: it opens
       if (FDRAG.over !== r.k) return;
       if (r.kind === "dir") toggleDir(r.rel, true, rowRoot(r)); else toggleRoot(r, true);
@@ -204,8 +209,8 @@ plist.addEventListener("dragover", e => {
 plist.addEventListener("dragleave", e => { if (!plist.contains(e.relatedTarget)) opsClearOver(); });
 for (const ev of ["drop", "dragend", "dragleave"]) plist.addEventListener(ev, e => { if (ev !== "dragleave" || !plist.contains(e.relatedTarget)) edgeStop(); });
 plist.addEventListener("drop", async e => {
-  if (S.left.tab !== "files") return;
-  const r = opsRowAt(e.target), dir = opsFolder(r);
+  if (!treeTab()) return;
+  const dir = dropDir(e.target);
   const src = FDRAG.path, srcs = [...FDRAG.paths], copying = opsCopying(e, dir);
   opsClearOver(); FDRAG.path = ""; FDRAG.paths = [];
   if (!dir) return;
@@ -215,7 +220,7 @@ plist.addEventListener("drop", async e => {
     if (go.length) { selClear(); runTransfers(go, dir, !copying); }
     return;
   }
-  const list = [...(e.dataTransfer.files || [])];
+  const list = S.left.tab === "files" ? [...(e.dataTransfer.files || [])] : [];
   if (list.length) uploadInto(dir, list);
 });
 // Out of the panel: where it would open, shown; let go there, it opens (before the editors and the input take it as text).

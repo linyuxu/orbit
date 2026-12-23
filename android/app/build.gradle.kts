@@ -13,7 +13,9 @@ android {
         // each build newer than the last (minutes since 2026), so the installer takes it as an update
         versionCode = ((System.currentTimeMillis() / 60_000L) - 29_455_200L).toInt()
         versionName = "0.2.0"
-        ndk { abiFilters += listOf("arm64-v8a") }  // (a Galaxy Tab, any phone of these years, the Mac's emulator: WebRTC's other ABIs are 40 MB)
+        // arm64: a Galaxy Tab, any phone of these years, the Mac's emulator (WebRTC's other ABIs are 40 MB). A 32-bit
+        // device (an Echo Show 5): ./gradlew assembleDebug -Pabi=armeabi-v7a
+        ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a").split(",") }
     }
     buildTypes {
         // The debug build is the one installed (signed with this Mac's debug key, ~/.android/debug.keystore: the same

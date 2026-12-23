@@ -48,7 +48,8 @@ function machinesPane(pane, keys) {
   // This server's own sharing (HTTPS, plain HTTP, its token and codes) is set on its machine; the machines it reaches
   // (Other machines, below) from any screen of it: a tablet or the phone adds one as the Mac does.
   if (!servedHere())
-    setRow(pane, "This server", `${esc(location.host)}: its HTTPS and sharing are set on that machine. The machines it reaches are below.`);
+    setRow(pane, "This server", `${esc(location.host)}: its HTTPS and sharing are set on that machine. The machines it reaches are below.`)
+      .insertAdjacentHTML("beforeend", canChangeServer() ? `<button type="button" class="btn sm" data-chserver>Change server…</button>` : "");
   else thisServerSection(pane);
   otherMachinesSection(pane, keys);
 }

@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         fullScreen()
         NativeCall.log("app open", mapOf("build" to Updater.installed(this)))  // (which build a device runs: the server's page.log)
         askPermissions()
+        intent?.getStringExtra("audio")?.let { NativeCall.setAudioPath(it) }
         val given = intent?.takeIf { it.action == ACTION_LINK }?.getStringExtra("link")
         val link = prefs.getString("link", null)
         when {
@@ -124,6 +125,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        i.getStringExtra("audio")?.let { NativeCall.setAudioPath(it) }
         if (i.action != ACTION_LINK) return
         val given = i.getStringExtra("link")
         if (given != null && given.startsWith("http")) pair(given) else askLink()

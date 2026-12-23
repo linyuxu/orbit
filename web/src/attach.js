@@ -124,7 +124,18 @@ async function dropIntoEditor(path, pos, items) {  // items: [{src}] (paths) or 
 /* The app's native drop (Finder's files, with their paths: app/src/main.rs): where they are let go decides (dropto.js),
    a label by the pointer says what will happen. Its paths come with "enter" and "drop" (not with "over"). */
 const NATIVE_DROP = { paths: [] };
+/* page.log (kind "drop"): each drag's enter and drop, where it was and what it did (a drop that does nothing says why). */
+function dropLog(how, ev, cx, cy, src) {
+  try {
+    const el = document.elementFromPoint(cx, cy), p = src ? dropPlace(cx, cy, src) : null;
+    api("POST", "/api/log", { kind: "drop", how, type: ev.type, x: ev.x, y: ev.y, cx: Math.round(cx), cy: Math.round(cy), zoom: S.zoom, rs: rectScale(),
+      dpr: devicePixelRatio, w: innerWidth, h: innerHeight, n: (src && src.paths || []).length, modal: !!modal,
+      el: el ? el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (el.className && typeof el.className === "string" ? "." + el.className.split(/\s+/).slice(0, 2).join(".") : "") : null,
+      place: p ? p.label || (p.wait ? "(wait)" : "") : null }).catch(() => {});
+  } catch {}
+}
 window.orbitDrop = ev => {
+  if (ev.type === "enter" || ev.type === "drop") { const a = dropAt(ev.x, ev.y); dropLog("app", ev, a.cx, a.cy, { kind: "paths", paths: ev.paths || NATIVE_DROP.paths, from: "finder" }); }
   if (modal || ev.type === "leave") { NATIVE_DROP.paths = []; dropEnd(); return; }
   if (ev.paths && ev.paths.length) NATIVE_DROP.paths = ev.paths;
   const { cx, cy } = dropAt(ev.x, ev.y), src = { kind: "paths", paths: NATIVE_DROP.paths, from: "finder" };
@@ -142,7 +153,9 @@ document.addEventListener("dragover", e => {
   if (dropOver(e.clientX, e.clientY, FILES_DROP)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; }
 }, true);
 document.addEventListener("dragleave", e => { if (!e.relatedTarget && !ODRAG) dropShow(null, 0, 0); }, true);
+document.addEventListener("dragenter", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !e.relatedTarget) dropLog("page", { type: "enter", x: e.clientX, y: e.clientY }, e.clientX, e.clientY, FILES_DROP); }, true);
 document.addEventListener("drop", e => {
+  if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) dropLog("page", { type: "drop", x: e.clientX, y: e.clientY }, e.clientX, e.clientY, FILES_DROP);
   if (!filesDrag(e)) return;
   const got = [...(e.dataTransfer.items || [])].filter(i => i.kind === "file").map(i => {
     const en = i.webkitGetAsEntry ? i.webkitGetAsEntry() : null;

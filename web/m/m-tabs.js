@@ -31,7 +31,7 @@ function makePage({ title = "", sub = "", root = false, large = root, cover = fa
   el.className = "view page" + (root ? " root" : "") + (large ? " large" : "") + (cover ? " cover" : "") + (cls ? " " + cls : "");
   el.innerHTML = `<header class="nav pnav"><div class="nside l">${left != null ? left : root ? "" : `<button class="nbtn back" data-nav="back" aria-label="Back">${BACK_SVG}</button>`}</div>` +
     `<div class="ntitle"><span class="pt"></span><span class="ps"></span></div><div class="nside r">${right}</div></header>` +
-    `<div class="offline-bar">Reconnecting to Orbit…</div>` +
+    `<div class="offline-bar" data-chserver>Reconnecting to Orbit…</div>` +
     `<div class="scroll"><div class="inner">${large ? `<h1 class="bigtitle"></h1>` : ""}<div class="pbody2"></div></div></div>`;
   const page = { el, root, cover, nav: $(".nav", el), scroll: $(".scroll", el), body: $(".pbody2", el), acts: {} };
   page.setTitle = (t, s = "") => {

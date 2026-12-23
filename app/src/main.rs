@@ -38,6 +38,8 @@ use std::io::Write;
 
 mod browser;
 mod fnkey;
+#[cfg(target_os = "macos")]
+mod pagedrags;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -960,8 +962,69 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &file, &edit, &view, &go, &window, &help])
 }
 
+/// The files on the drag pasteboard as file URLs (public.file-url), each item's: wry reads only NSFilenamesPboardType,
+/// which Finder may no longer put there, so a drag from it came with no paths and the page did nothing.
+#[cfg(target_os = "macos")]
+fn drag_pasteboard_paths() -> Vec<String> {
+    use objc2::runtime::AnyObject;
+    let cstr = |p: *mut AnyObject| -> Option<String> {
+        if p.is_null() { return None; }
+        let c: *const std::os::raw::c_char = unsafe { objc2::msg_send![p, UTF8String] };
+        if c.is_null() { None } else { Some(unsafe { std::ffi::CStr::from_ptr(c) }.to_string_lossy().into_owned()) }
+    };
+    let ns = |s: &str| -> *mut AnyObject {
+        let c = std::ffi::CString::new(s).unwrap_or_default();
+        unsafe { objc2::msg_send![objc2::class!(NSString), stringWithUTF8String: c.as_ptr()] }
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let pb: *mut AnyObject = objc2::msg_send![objc2::class!(NSPasteboard), pasteboardWithName: ns("Apple CFPasteboard drag")];
+        if pb.is_null() { return out; }
+        let items: *mut AnyObject = objc2::msg_send![pb, pasteboardItems];
+        if items.is_null() { return out; }
+        let n: usize = objc2::msg_send![items, count];
+        for i in 0..n {
+            let item: *mut AnyObject = objc2::msg_send![items, objectAtIndex: i];
+            let s: *mut AnyObject = objc2::msg_send![item, stringForType: ns("public.file-url")];
+            if s.is_null() { continue; }
+            let url: *mut AnyObject = objc2::msg_send![objc2::class!(NSURL), URLWithString: s];
+            if url.is_null() { continue; }
+            let url: *mut AnyObject = objc2::msg_send![url, filePathURL];  // (a file reference URL: its path)
+            if url.is_null() { continue; }
+            if let Some(p) = cstr(objc2::msg_send![url, path]) { out.push(p); }
+        }
+    }
+    out
+}
+#[cfg(not(target_os = "macos"))]
+fn drag_pasteboard_paths() -> Vec<String> { Vec::new() }
+
+/// A line in the page log (<state>/page.log, kind "drop"): what the shell got from a drag, so a drop that does
+/// nothing says where it stopped.
+fn drop_log(what: &str, n: usize, fallback: usize, x: f64, y: f64, found: bool) {
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    unsafe { libc::localtime_r(&now, &mut t) };
+    let line = serde_json::json!({
+        "t": format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec),
+        "kind": "drop", "how": "shell", "type": what, "paths": n, "pasteboard": fallback, "x": x, "y": y, "page": found,
+    });
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(state_dir().join("page.log")) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
 fn drag_drop(window: &tauri::Window, e: &tauri::DragDropEvent) {
-    let Some(w) = page(window.app_handle(), window.label()) else { return };  // (the window dropped on)
+    let found = page(window.app_handle(), window.label());
+    match e {
+        tauri::DragDropEvent::Enter { paths: ps, position } | tauri::DragDropEvent::Drop { paths: ps, position } => {
+            let what = if matches!(e, tauri::DragDropEvent::Enter { .. }) { "enter" } else { "drop" };
+            let fb = if ps.is_empty() { drag_pasteboard_paths().len() } else { 0 };
+            drop_log(what, ps.len(), fb, position.x, position.y, found.is_some());
+        }
+        _ => {}
+    }
+    let Some(w) = found else { return };  // (the window dropped on)
     // Where the pointer is, in the window's points: on a Mac wry gives draggingLocation (points already; Tauri calls it
     // a PhysicalPosition but does not scale it), so dividing by the scale put a drop on a Retina screen at half its
     // place (the upper left: the left panel, the tab row), where nothing opened.
@@ -970,7 +1033,9 @@ fn drag_drop(window: &tauri::Window, e: &tauri::DragDropEvent) {
     #[cfg(not(target_os = "macos"))]
     let k = window.scale_factor().unwrap_or(1.0);
     let paths = |ps: &Vec<std::path::PathBuf>| {
-        ps.iter().map(|p| js_string(&p.to_string_lossy())).collect::<Vec<_>>().join(",")
+        let mut v: Vec<String> = ps.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        if v.is_empty() { v = drag_pasteboard_paths(); }  // (wry found none: the file URLs on the drag pasteboard)
+        v.iter().map(|p| js_string(p)).collect::<Vec<_>>().join(",")
     };
     let js = match e {
         tauri::DragDropEvent::Enter { paths: ps, position } => format!(
@@ -991,6 +1056,8 @@ fn main() {
             let handle = app.handle().clone();
             app.set_menu(build_menu(&handle)?)?;
             make_window(&handle, "main", WebviewUrl::App("index.html".into()), saved_frame(&handle))?;
+            #[cfg(target_os = "macos")]
+            pagedrags::install();  // (the page's own drags to WebKit: wry's class is there once a webview is)
             for (label, frame) in saved_windows(&handle) {  // (the other windows open at the last quit)
                 let _ = make_window(&handle, &label, WebviewUrl::App("index.html".into()), frame);
             }

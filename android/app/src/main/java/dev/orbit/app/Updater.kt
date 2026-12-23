@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
@@ -35,6 +36,7 @@ object Updater {
     /** Look for a newer build; `force`: now (the server said so), else at most once a minute (a tiny GET). */
     fun look(act: Activity, base: String, token: String, force: Boolean = false) {
         if (busy || base.isEmpty()) return
+        if ("arm64-v8a" !in Build.SUPPORTED_ABIS) return  // (the server's build is arm64: a 32-bit device gets its own by adb)
         val now = System.currentTimeMillis()
         if (!force && now - lastLook < 60_000L) return  // (a push missed while it was away, the screen off: caught when it is back)
         lastLook = now
@@ -129,7 +131,7 @@ object Updater {
             val pi = act.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(act.packageName)
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             val id = pi.createSession(params)
             pi.openSession(id).use { s ->

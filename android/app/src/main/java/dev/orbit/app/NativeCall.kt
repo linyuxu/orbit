@@ -7,6 +7,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -70,6 +72,9 @@ object NativeCall {
     private var audioGen = 0
     private var focus: AudioFocusRequest? = null
     private var player: MediaPlayer? = null
+    private lateinit var adm: JavaAudioDeviceModule
+    private var loud = false  // (the media path: wantsLoud; fixed for a call, read again at the next)
+    private var sco = false  // (Android 11: the Bluetooth link this call opened)
 
     val live get() = pc != null || audioUp
 
@@ -79,13 +84,46 @@ object NativeCall {
         prefs = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
         audio = app.getSystemService(AudioManager::class.java)
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
-        val adm = JavaAudioDeviceModule.builder(app)
-            .setUseHardwareAcousticEchoCanceler(true)
-            .setUseHardwareNoiseSuppressor(true)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        loud = wantsLoud()
+        makeFactory()
+    }
+
+    /** Which way a call's sound goes. A phone's or a tablet's: the voice path (its own volume, the device's echo
+     *  canceller). An Echo's: the media path, as music: its voice path is faint at full volume, and it is a loudspeaker
+     *  and nothing else; the echo is then taken out by WebRTC. `adb shell am start -n dev.orbit.app/.MainActivity --es
+     *  audio loud` (or voice, auto) sets it for a device, from the next call on. */
+    private fun wantsLoud() = when (prefs.getString("audio", "auto")) {
+        "loud" -> true
+        "voice" -> false
+        else -> Build.MODEL.startsWith("Echo")
+    }
+
+    fun setAudioPath(v: String) {
+        if (v !in setOf("loud", "voice", "auto")) return
+        prefs.edit().putString("audio", v).apply()
+        log("audio path", mapOf("set" to v))
+    }
+
+    private fun attrs(content: Int) = AudioAttributes.Builder()
+        .setUsage(if (loud) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(content).build()
+
+    private fun makeFactory() {
+        adm = JavaAudioDeviceModule.builder(app)
+            .setUseHardwareAcousticEchoCanceler(!loud)  // (off: WebRTC's own takes over)
+            .setUseHardwareNoiseSuppressor(!loud)
+            .setAudioSource(if (loud) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            .setAudioAttributes(attrs(AudioAttributes.CONTENT_TYPE_SPEECH))
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory()
+    }
+
+    /** The path changed since the last call: WebRTC's audio is made anew (no peer open). */
+    private fun freshPath() {
+        if (audioUp || wantsLoud() == loud) return
+        loud = !loud
+        factory.dispose(); adm.release()
+        makeFactory()
     }
 
     fun log(what: String, more: Map<String, Any?> = emptyMap()) {
@@ -105,7 +143,8 @@ object NativeCall {
             putBoolean("speaker", speaker)
         }.apply()
         closePeer()
-        if (!audioUp) { startedAt = System.currentTimeMillis(); CallService.start(app) }
+        freshPath()
+        if (!CallService.on) { startedAt = System.currentTimeMillis(); CallService.start(app) }
         audioOn()
         val cfg = PeerConnection.RTCConfiguration(emptyList()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -121,13 +160,18 @@ object NativeCall {
         offerDone = done
         p.createOffer(object : Sdp() {
             override fun onCreateSuccess(sdp: SessionDescription) {
-                p.setLocalDescription(object : Sdp() {
-                    override fun onSetSuccess() {
-                        if (p.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) finishOffer(p)
-                        main.postDelayed({ if (pc === p) finishOffer(p) }, 3000)  // (whatever it has by then)
-                    }
-                    override fun onSetFailure(e: String?) = failOffer(e ?: "setLocalDescription")
-                }, sdp)
+                // (each step on the main thread and only while p is the call's: hung up meanwhile, it is disposed, and
+                // touching it then takes the whole app down)
+                main.post {
+                    if (pc !== p) return@post
+                    p.setLocalDescription(object : Sdp() {
+                        override fun onSetSuccess() {
+                            main.post { if (pc === p && p.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) finishOffer(p) }
+                            main.postDelayed({ finishOffer(p) }, 3000)  // (whatever it has by then)
+                        }
+                        override fun onSetFailure(e: String?) = failOffer(e ?: "setLocalDescription")
+                    }, sdp)
+                }
             }
             override fun onCreateFailure(e: String?) = failOffer(e ?: "createOffer")
         }, MediaConstraints())
@@ -135,6 +179,7 @@ object NativeCall {
 
     private fun finishOffer(p: PeerConnection) {
         main.post {
+            if (pc !== p) return@post
             val f = offerDone ?: return@post
             val sdp = p.localDescription?.description ?: return@post
             offerDone = null
@@ -168,7 +213,7 @@ object NativeCall {
     fun closePeer() {
         dc?.unregisterObserver(); dc?.close(); dc?.dispose()
         pc?.close(); pc?.dispose()
-        dc = null; pc = null; track = null
+        dc = null; pc = null; track = null; offerDone = null
     }
 
     /** The page hung up (it has told the server). */
@@ -201,12 +246,18 @@ object NativeCall {
         val chimed = chimedStart
         callId = ""; muted = false; phase = "Connecting…"; chimedStart = false
         CallService.stop(app)
-        main.postDelayed({ if (!live) onEnded() }, 1500)
-        if (chimed && audioUp) {  // (the end sound, then the audio goes: unless a new call has it by then)
-            chime(false)
-            val gen = audioGen
-            main.postDelayed({ if (audioGen == gen && pc == null) audioOff() }, 900)
-        } else audioOff()
+        // the end sound to its last note, then the audio goes (unless a new call has it by then): let go while it
+        // sounded (after 0.9 s of its 1.6), the rest of it came out by the media path, a burst
+        val gen = audioGen
+        var once = false
+        val over = {
+            if (!once) {
+                once = true
+                if (audioGen == gen && pc == null) audioOff()
+                main.postDelayed({ if (!live) onEnded() }, 600)
+            }
+        }
+        if (chimed && audioUp && chime(false, over)) main.postDelayed(over, 2500) else over()
     }
 
     /** POST /api/live/stop with the call; `then` when it answered (or failed). False: nothing to tell. */
@@ -230,32 +281,41 @@ object NativeCall {
     // ------------------------------------------------------------------ audio: the route, the focus
     private fun audioOn() {
         if (audioUp) return
-        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs)
+        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs(AudioAttributes.CONTENT_TYPE_SPEECH))
             .setOnAudioFocusChangeListener { log("audio focus", mapOf("change" to it)) }.build()
         audio.requestAudioFocus(focus!!)
-        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (!loud) audio.mode = AudioManager.MODE_IN_COMMUNICATION
         audioUp = true
         audioGen++
         applyRoute()
-        log("audio on", mapOf("earpiece" to hasEarpiece()))
+        val stream = if (loud) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL
+        log("audio on", mapOf("earpiece" to hasEarpiece(), "path" to if (loud) "media" else "voice",
+            "volume" to "${audio.getStreamVolume(stream)}/${audio.getStreamMaxVolume(stream)}",
+            "deviceAec" to JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported(), "device" to Build.MODEL))
     }
 
     private fun audioOff() {
         if (!audioUp) return
         audioUp = false
-        audio.clearCommunicationDevice()
-        audio.mode = AudioManager.MODE_NORMAL
+        if (!loud) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice() else clearRouteBefore12()
+            audio.mode = AudioManager.MODE_NORMAL
+        }
         focus?.let { audio.abandonAudioFocusRequest(it) }
         focus = null
     }
 
-    fun hasEarpiece() = audio.availableCommunicationDevices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+    /** Where a call can be heard: Android 12's communication devices; before it, every output there is. */
+    private fun outputs(): List<AudioDeviceInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.availableCommunicationDevices
+        else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+
+    fun hasEarpiece() = outputs().any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
 
     /** The speaker or the receiver (a tablet has none: the speaker); headphones and Bluetooth stay as they are. */
     private fun applyRoute() {
-        val devs = audio.availableCommunicationDevices
+        if (loud) { sayRoute(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER); return }  // (media: Android's own routing)
+        val devs = outputs()
         val external = devs.firstOrNull {
             it.type in setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADSET,
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET)
@@ -263,12 +323,33 @@ object NativeCall {
         val want = external ?: devs.firstOrNull {
             it.type == if (speaker || !hasEarpiece()) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         }
-        if (want != null) audio.setCommunicationDevice(want)
-        sayRoute()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (want != null) audio.setCommunicationDevice(want)
+            sayRoute(audio.communicationDevice?.type)
+        } else {
+            routeBefore12(want?.type)
+            sayRoute(want?.type)
+        }
     }
 
-    private fun sayRoute() {
-        val out = when (audio.communicationDevice?.type) {
+    /** Android 11 has no communication device to set: the speaker is a switch, Bluetooth a link opened and closed; with
+     *  both off, sound goes to the headphones when they are in, else to the receiver. */
+    @Suppress("DEPRECATION")
+    private fun routeBefore12(type: Int?) {
+        val bt = type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        if (bt && !sco) { audio.startBluetoothSco(); audio.isBluetoothScoOn = true; sco = true }
+        else if (!bt) closeSco()
+        audio.isSpeakerphoneOn = type == null || type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clearRouteBefore12() { closeSco(); audio.isSpeakerphoneOn = false }
+
+    @Suppress("DEPRECATION")
+    private fun closeSco() { if (sco) { audio.isBluetoothScoOn = false; audio.stopBluetoothSco(); sco = false } }
+
+    private fun sayRoute(type: Int?) {
+        val out = when (type) {
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
             AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Receiver"
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth"
@@ -295,19 +376,23 @@ object NativeCall {
         }
     }
 
-    private fun chime(start: Boolean) {
-        if (prefs.getBoolean("chimeOff", false)) return
+    /** `over` when it has sounded (or failed to). False: no sound, `over` never comes. */
+    private fun chime(start: Boolean, over: () -> Unit = {}): Boolean {
+        if (prefs.getBoolean("chimeOff", false)) return false
         val f = File(app.filesDir, if (start) "chime-start.wav" else "chime-end.wav")
         if (!f.exists()) f.writeBytes(tones(if (start) doubleArrayOf(392.0, 493.88, 587.33) else doubleArrayOf(587.33, 493.88, 392.0)))
         try {
             player?.release()
             player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                setAudioAttributes(attrs(AudioAttributes.CONTENT_TYPE_SONIFICATION))
+                if (loud) setVolume(0.4f, 0.4f)  // (made for the voice path's faint volume)
+                setOnCompletionListener { main.postDelayed({ over() }, 150) }  // (the last of it still in the speaker's buffer)
+                setOnErrorListener { _, _, _ -> over(); true }
                 setDataSource(f.absolutePath); prepare(); start()
             }
             log(if (start) "start sound" else "end sound")
-        } catch (e: Exception) { log("sound failed", mapOf("error" to e.message)) }
+            return true
+        } catch (e: Exception) { log("sound failed", mapOf("error" to e.message)); return false }
     }
 
     /** Orbit's three notes (as the iPhone app makes them), when the page has sent none yet. */

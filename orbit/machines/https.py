@@ -91,11 +91,23 @@ def status(state_dir: Path, server_port: int, fresh: bool = False) -> dict[str, 
                 st["error"] = "HTTPS certificates are off for this tailnet (Tailscale admin console → DNS → HTTPS Certificates)"
             serve = _json(ts, "serve", "status")
             target = f"127.0.0.1:{server_port}"
+            ours = {}  # name → port, of every address that comes to this server
             for hostport, web in (serve.get("Web") or {}).items():
                 for _path, h in ((web or {}).get("Handlers") or {}).items():
                     if target in str((h or {}).get("Proxy") or ""):
                         name, _, port = hostport.rpartition(":")
-                        st.update(on=True, port=int(port or 443), url=f"https://{name}" + ("" if port in ("", "443") else f":{port}"))
+                        ours[name] = int(port or 443)
+            # Tailscale keeps what it serves by the machine's name: renamed, it serves only the old one, which no longer
+            # leads here. It was on: it is served at the new name.
+            if ours and host and host not in ours:
+                port = next(iter(ours.values()))
+                code, out = _run(ts + ["serve", "--bg", f"--https={port}", f"http://{target}"], timeout=60)
+                if code != 0:
+                    raise RuntimeError(f"this machine is now {host}, and serving it there failed: {out.strip() or 'tailscale serve'}")
+                ours[host] = port
+            if ours:
+                name = host if host in ours else next(iter(ours))
+                st.update(on=True, port=ours[name], url=f"https://{name}" + ("" if ours[name] == 443 else f":{ours[name]}"))
         except RuntimeError as e:
             st["error"] = str(e)
     with _lock:

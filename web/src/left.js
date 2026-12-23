@@ -782,6 +782,7 @@ function renderFilesPanel() {
     if (notesTab) name = name.replace(/\.md$/i, "");
     return `<div class="prow ft${kc}${r.rel === curRel ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(root + "/" + r.rel))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span><span class="nm">${hitName(r, name)}</span>${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
   }).join("");
+  if (typeof opsDecorate === "function") opsDecorate();  // (fileops.js: the rows that move; Notes' too)
   createFocus();
   revealCursor();
 }

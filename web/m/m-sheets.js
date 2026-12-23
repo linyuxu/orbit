@@ -163,7 +163,9 @@ async function settingsSheet() {
     title: "Settings",
     body: `<div class="sec">This server</div><div class="list">` +
       `<div class="lrow"><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">${esc(serverName())}</span><span class="t2">${esc(location.origin)}</span></span>` +
-      `<span class="state ${S.online ? "ok" : "off"}">${S.online ? "connected" : "reconnecting"}</span></div></div>` +
+      `<span class="state ${S.online ? "ok" : "off"}">${S.online ? "connected" : "reconnecting"}</span></div>` +
+      (canChangeServer() ? `<button class="lrow tap" data-chserver><span class="ic">${I("server", 18)}</span><span class="tx"><span class="t1">Change server…</span>` +
+        `<span class="t2">Another one, or this one at a new address</span></span><span class="go">${I("chev", 14)}</span></button>` : "") + `</div>` +
       `<div class="sec">Other machines</div><div class="list" id="st-machines"><div class="lrow"><span class="tx"><span class="t2">Loading…</span></span></div></div>` +
       `<div class="note">Their sessions and groups come through this server, a section each in Groups. Tap one to turn it off or remove it.</div>` +
       `<div class="sec">Voice calls</div><div class="list" id="st-voice"></div>` +
@@ -389,5 +391,6 @@ function showUnpaired() {
   document.body.classList.add("unpaired");
   closeSheets();
   closeEvents();
+  if (canChangeServer()) nativeSay("servers");
 }
 $("#retry").addEventListener("click", () => location.reload());

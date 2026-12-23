@@ -434,6 +434,9 @@ window.__orbitNative = ev => {  // (the app → this page)
 };
 /* A new build of the Android app (android/install.sh, the server's android_build): the app downloads and installs it
    (after the call, if one is on). */
+/* The iPhone, iPad and Android apps' own list of servers (it works with none answering): [data-chserver] opens it. */
+const canChangeServer = () => !!(window.OrbitNative && window.OrbitNative.servers);
+document.addEventListener("click", e => { if (canChangeServer() && e.target.closest && e.target.closest("[data-chserver]")) nativeSay("servers"); });
 function appUpdate() { if (window.OrbitNative && window.OrbitNative.app === "android" && nativeCall()) nativeSay("update"); }
 /* A call the app started without this page (the Action button, Siri): this page takes it over as its own. */
 function nativeAdopt(ev) {
