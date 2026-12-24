@@ -665,6 +665,14 @@ body.kb.callbar .tabarea > .page:not(.cover) { bottom:var(--tabh); }
 #callbar .vchang:active .disc { opacity:.65; }
 #callbar .vchang:disabled { opacity:.35; }
 body.vcall #toast { bottom:calc(268px + var(--sab)); }  /* (over the call view, not on its controls) */
+/* In a call the call view floats over the conversation, which goes on under it: the orb on nothing (the text goes by
+   behind it, and a touch there scrolls it), the state and the buttons on the page's colour, fading in above them. The
+   conversation's end stops at the orb's foot (--callfoot: the view's height, m-voice.js). */
+#foot.vcall { position:absolute; left:0; right:0; bottom:0; pointer-events:none;
+  background:linear-gradient(to bottom, transparent 0, transparent calc(100% - var(--callsolid, 170px) - 36px),
+    color-mix(in srgb, var(--bg) 92%, transparent) calc(100% - var(--callsolid, 170px)), var(--bg) calc(100% - var(--callsolid, 170px) + 18px)); }
+#foot.vcall :is(.vcctl, .vcst, #jump, #callbar) { pointer-events:auto; }
+body.vcall #conv { padding-bottom:calc(var(--callfoot, 290px) - var(--callorb, 120px)); }
 /* Landscape (a phone on its side): the call view in one row, so the conversation keeps some height. */
 @media (orientation: landscape) and (max-height: 500px) {
   #callview { flex-direction:row; justify-content:center; gap:16px; padding:0; }
@@ -673,6 +681,8 @@ body.vcall #toast { bottom:calc(268px + var(--sab)); }  /* (over the call view, 
   .vcctl { margin:0; gap:24px; }
   .vcb .disc { width:50px; height:50px; }
   body.vcall #toast { bottom:calc(110px + var(--sab)); }
+  #foot.vcall { position:relative; background:var(--bg); pointer-events:auto; }  /* (in one row: the input's place, as before) */
+  body.vcall #conv { padding-bottom:0; }
 }
 /* Captions while the call is on (the call's session only), after the cards. */
 #livecaps { padding:0 var(--pr) 16px var(--pl); }

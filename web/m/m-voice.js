@@ -17,6 +17,15 @@ $("#vctype .disc").innerHTML = I("keyboard", 24);
 $("#vcend .disc").innerHTML = I("hangup", 28);
 VOICE_UI.bars = [...$$("#callbtn .wb"), ...$$("#callbar .wb")];
 const GYRO = makeGyro($("#callview .vorb"));
+/* The call view's height, the orb's and the solid part's (the state and the buttons), for the conversation under it. */
+function callFootSize() {
+  const f = $("#foot"), v = $("#vconv"), orb = $("#callview .vorb"), st = $("#callview .vcst");
+  if (!f.classList.contains("vcall")) return;
+  v.style.setProperty("--callfoot", f.offsetHeight + "px");
+  v.style.setProperty("--callorb", Math.round(orb.getBoundingClientRect().bottom - f.getBoundingClientRect().top) + "px");
+  v.style.setProperty("--callsolid", Math.round(f.getBoundingClientRect().bottom - st.getBoundingClientRect().top) + "px");
+}
+new ResizeObserver(callFootSize).observe($("#foot"));
 VOICE_UI.render = renderVoice;
 VOICE_UI.toast = msg => toast(msg, 3200);
 VOICE_UI.ended = why => { if (why) toast(`Call ended: ${why}`, 4000); };
@@ -58,8 +67,10 @@ function renderVoice() {
   if (view && cv.hidden && document.activeElement === ta) ta.blur();  // (the keyboard goes down for the call)
   cv.hidden = !view;
   cv.className = on ? "call-" + VOICE.phase : "";
+  const was = $("#foot").classList.contains("vcall");
   $("#foot").classList.toggle("vcall", view);
   document.body.classList.toggle("vcall", view);
+  if (view !== was) { callFootSize(); if (typeof stick === "function") requestAnimationFrame(stick); }  // (the conversation's end moved: still at it)
   GYRO.run(view && !document.hidden);
   const word = on ? VOICE_WORD[VOICE.phase] : "";
   $("#callview .vcst").innerHTML = !view ? "" : !live ? esc(word)

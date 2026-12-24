@@ -5936,6 +5936,41 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_call_view_floats_over_the_conversation(self):
+        """In a call the phone's call view floats over the conversation: it scrolls on under the orb (a touch there is
+        the conversation's), its end stops at the orb's foot, the state and the buttons stay on the page's colour and
+        answer. Without the call: the input in its place, the conversation above it."""
+        sid = self.new_session("floating call")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.sessions && S.sessions.size > 0", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0"); page.wait_for_timeout(400)
+                page.evaluate("""document.querySelector('#cards').insertAdjacentHTML('beforeend',
+                  Array.from({length: 40}, (_, i) => `<p class="filler">Line ${i}: the agent's answer goes on, long enough to fill the screen.</p>`).join('')); 0""")
+                box = lambda sel: page.evaluate(f"(() => {{ const r = document.querySelector({json.dumps(sel)}).getBoundingClientRect(); return [r.top, r.bottom]; }})()")
+                conv0 = box("#conv")
+                page.evaluate("VOICE.phase = 'listening'; VOICE.sid = S.current; renderVoice(); 0"); page.wait_for_timeout(400)
+                conv, foot, orb, end = box("#conv"), box("#foot"), box("#callview .vorb"), box("#vcend")
+                self.assertGreater(conv[1], orb[1] + 100, name)  # (it goes on under the call view)
+                self.assertAlmostEqual(conv[1], foot[1], delta=2, msg=name)
+                mid = page.evaluate(f"(() => {{ const el = document.elementFromPoint(30, {(orb[0] + orb[1]) / 2}); return !!el.closest('#conv'); }})()")
+                self.assertTrue(mid, name)  # (beside the orb: the conversation's)
+                page.evaluate("conv.scrollTop = conv.scrollHeight; 0"); page.wait_for_timeout(200)
+                last = box("#cards .filler:last-child")
+                self.assertLessEqual(last[1], orb[1] + 4, name)
+                self.assertGreater(last[1], orb[0], name)  # (the end beside the orb, not above all of it)
+                hit = page.evaluate(f"(() => {{ const r = document.querySelector('#vcend').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#vcend') !== null; }})()")
+                self.assertTrue(hit, name)
+                if name == "webkit":
+                    page.screenshot(path="/tmp/orbit-call-float.png")
+                page.evaluate("VOICE.phase = 'idle'; renderVoice(); 0"); page.wait_for_timeout(300)
+                self.assertAlmostEqual(box("#conv")[1], conv0[1], delta=2, msg=name)
+            finally:
+                ctx.close()
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")
