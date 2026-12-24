@@ -50,16 +50,25 @@ function listSections() {
   if (!ms.length) return [{ m: null, views: viewsOn(null) }];
   return [{ m: "", ok: true, error: "" }, ...ms.map(x => ({ m: x.name, ok: x.ok, error: x.error || "" }))].map(sec => ({ ...sec, views: viewsOn(sec.m) }));
 }
-/* A subgroup: one row (a folder, its name, working/all of its whole subtree, a chevron); a tap opens it as a page. */
-function subRow(g) {
+/* A subgroup: one row (a folder, its name, working/all of its whole subtree, a chevron). In the list, as its parent's
+   head: a tap on its name opens its page, elsewhere it opens in place (its sessions, tabs, subgroups, a step in; shut
+   at first, kept on this phone). On a group's page: a tap opens its page. */
+const SUB_OPEN = new Set(LS.get("subOpen", []));
+function subRow(g, inSec = null) {
+  const inList = inSec !== null;
   if (groupMuted(g.id)) return `<button class="frow grow muted" data-muted="${esc(g.id)}"><span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm">${esc(g.name)}</span></button>`;
   const ids = new Set(groupSubtree(g.id)), ss = [...S.sessions.values()].filter(s => !s.fleet && ids.has(s.group));
   const working = ss.filter(isMoving).length;
-  return `<button class="frow grow" data-sub="${esc(g.id)}" style="${g.color ? `--gc:${esc(g.color)}` : ""}"><span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm">${esc(g.name)}</span>` +
+  const open = inList && SUB_OPEN.has(g.id);
+  const row = `<button class="frow grow${inList ? " fold" : ""}${open ? " open" : ""}" data-sub="${esc(g.id)}"${inList ? ` aria-expanded="${open}"` : ""} style="${g.color ? `--gc:${esc(g.color)}` : ""}">` +
+    `<span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm"${inList ? ` data-home="${esc(g.id)}"` : ""}>${esc(g.name)}</span>` +
     `<span class="wh">${working ? `${working}/` : ""}${ss.length}</span><span class="chv">${I("chev", 12)}</span></button>`;
+  if (!inList) return row;
+  const own = [...S.sessions.values()].filter(s => s.group === g.id && !s.fleet);
+  return row + (open ? `<div class="subrows">${groupRowsHtml(own, g.id, inSec)}</div>` : "");
 }
 /* What a group holds, as rows: its sessions, its other tabs, then its subgroups. */
-const groupRowsHtml = (ss, gid, inSec) => ss.map(s => rowHtml(s, inSec)).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(subRow).join("");
+const groupRowsHtml = (ss, gid, inSec) => ss.map(s => rowHtml(s, inSec)).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(g => subRow(g, !!inSec)).join("");
 /* A group's home (pushed over the list; Back, or a swipe from the left edge, comes back), as the Mac's (home.js): its
    head (cover, colour, icon, path, what it holds), then its widgets in their order, one column: its sessions, its
    subgroups, its tabs, what was pinned, its notes (their checkboxes tick here), its schedules, what happened lately. */
@@ -88,7 +97,7 @@ function mWidgetHtml(gid, w, page) {
   const head = title => `<div class="hst">${groupIcon(w.icon ? { icon: w.icon } : null, 14)}${esc(w.title || title)}</div>`;
   const sec = (title, body) => body ? `<section class="hsec${look}" data-w="${esc(w.id)}">${head(title)}<div class="rows glist">${body}</div></section>` : "";
   if (w.kind === "sessions") return sec("Sessions", ss.map(rowHtml).join(""));
-  if (w.kind === "groups") return sec("Subgroups", groupKids(gid).map(subRow).join(""));
+  if (w.kind === "groups") return sec("Subgroups", groupKids(gid).map(g => subRow(g)).join(""));
   if (w.kind === "tabs") return sec("Files and views", groupTabs(gid).map(ftabRow).join(""));
   if (w.kind === "schedules") {
     const ids = new Set(groupSubtree(gid)), sids = new Set([...S.sessions.values()].filter(s => ids.has(s.group)).map(s => s.id));
@@ -286,8 +295,8 @@ $("#slist").addEventListener("click", e => {
   if (o) { openSession(o.dataset.open); return; }
   const ft = e.target.closest("[data-ftab]");
   if (ft) { openFtab(ft.dataset.ftab); return; }
-  const sb = e.target.closest("[data-sub]");
-  if (sb) openGroupPage(sb.dataset.sub);
+  const sb = e.target.closest("[data-sub]");  // a subgroup's row: open or shut in place (its name: its page, above)
+  if (sb) { const g = sb.dataset.sub; SUB_OPEN.has(g) ? SUB_OPEN.delete(g) : SUB_OPEN.add(g); LS.set("subOpen", [...SUB_OPEN]); renderList(); }
 });
 
 /* ===================================================================== pull to refresh

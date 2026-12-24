@@ -5909,6 +5909,33 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_subgroup_opens_in_place(self):
+        """A subgroup in the phone's list opens in place, as a group's head folds: a tap on its row shows its sessions
+        and its own subgroups a step in (again: shut); a tap on its name opens its page."""
+        top = self.group("Research")
+        code, sub = self.req("POST", "/api/groups", {"name": "Paper", "parent": top}); self.assertEqual(code, 200, sub)
+        code, deep = self.req("POST", "/api/groups", {"name": "Drafts", "parent": sub["id"]}); self.assertEqual(code, 200, deep)
+        self.session_in(top, "survey"); inner = self.session_in(sub["id"], "the paper"); self.session_in(deep["id"], "draft one")
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function(f"() => document.querySelector('#slist [data-sub={json.dumps(sub['id'])}]')", timeout=15000)
+                row = page.locator(f"#slist [data-sub='{sub['id']}']")
+                self.assertEqual(row.get_attribute("aria-expanded"), "false", name)
+                self.assertEqual(page.locator(f"#slist [data-open='{inner}']").count(), 0, name)
+                row.locator(".chv").click()
+                page.wait_for_selector(f"#slist .subrows [data-open='{inner}']", timeout=3000)
+                self.assertEqual(page.locator(f"#slist [data-sub='{sub['id']}']").get_attribute("aria-expanded"), "true", name)
+                self.assertEqual(page.locator(f"#slist .subrows [data-sub='{deep['id']}']").count(), 1, name)  # (its own subgroup, shut)
+                page.locator(f"#slist [data-sub='{sub['id']}'] .chv").click()
+                page.wait_for_function(f"() => !document.querySelector('#slist [data-open={json.dumps(inner)}]')", timeout=3000)
+                page.locator(f"#slist [data-sub='{sub['id']}'] .nm").click()
+                page.wait_for_function("() => GROUP_PAGES.size > 0", timeout=3000)
+            finally:
+                ctx.close()
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")
