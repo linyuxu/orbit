@@ -217,6 +217,8 @@ class Forward:
                     pass
                 return
             body = up.read()
+            if "json" in ctype:  # (that machine's answer, gzipped on to a client that takes it)
+                body = self._gzipped(body)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

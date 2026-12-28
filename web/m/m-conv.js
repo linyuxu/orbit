@@ -36,10 +36,14 @@ function closeSession() {  // back to the list
 }
 /* A session's cards while they load: the card events that come meanwhile, kept to go over what the load brings. */
 const CARDS_LOADING = new Map();
+/* A long session comes a part at a time: its latest CARDS_PAGE cards as it opens (one of 1 000 cards was 17 MB, seconds
+   over the tailnet each time the app opened), earlier ones as Show earlier reaches them (CARDS_MORE: some are left). */
+const CARDS_PAGE = 60, CARDS_MORE = new Map();
 async function loadCards(sid) {
   if (!CARDS_LOADING.has(sid)) CARDS_LOADING.set(sid, []);
   try {
-    const d = await api("GET", `/api/sessions/${encodeURIComponent(sid)}/cards`);
+    const d = await api("GET", `/api/sessions/${encodeURIComponent(sid)}/cards?last=${CARDS_PAGE}`);
+    CARDS_MORE.set(sid, !!d.more);
     const have = new Map((S.cards.get(sid) || []).map(c => [c.id, c]));
     const came = new Map();
     for (const c of CARDS_LOADING.get(sid) || []) { const h = came.get(c.id); if (!h || (c.rev || 0) >= (h.rev || 0)) came.set(c.id, c); }
@@ -84,20 +88,34 @@ function renderConv() {
   const held = !SCROLLS.atEnd && SCROLLS.held[S.current];
   if (held) { const k = list.findIndex(c => c.id === held.card); if (k >= 0) from = Math.min(from, Math.max(0, k - 2)); }
   CONV.from = from;
-  $("#cards").innerHTML = (from ? `<div class="earlier"><button class="pill quiet" data-earlier>Show ${from} earlier request${from === 1 ? "" : "s"}</button></div>` : "") +
-    list.slice(from).map(cardDiv).join("");
+  $("#cards").innerHTML = earlierHtml(from) + list.slice(from).map(cardDiv).join("");
   if (typeof decorateAll === "function") decorateAll();  // (questions asked in place: their marks and cards, asides.js)
   if (held && restoreAnchor()) { updateJump(); return; }
   SCROLLS.atEnd = true;
   stick();
 }
-function showEarlier() {
-  const list = (S.cards.get(S.current) || []).filter(c => !c.hidden);
+/* Show earlier: those loaded and not drawn, or (none left here) some of the server's. */
+const earlierHtml = from => from || CARDS_MORE.get(S.current)
+  ? `<div class="earlier"><button class="pill quiet" data-earlier>${from ? `Show ${from} earlier request${from === 1 ? "" : "s"}` : "Show earlier requests"}</button></div>` : "";
+async function showEarlier() {
+  const sid = S.current;
+  if (!CONV.from && CARDS_MORE.get(sid)) {  // (all drawn: the server's earlier ones, then drawn as the rest)
+    const all = S.cards.get(sid) || [], first = all[0], btn = $("#cards .earlier button");
+    if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+    try {
+      const d = await api("GET", `/api/sessions/${encodeURIComponent(sid)}/cards?last=${CARDS_PAGE}${first ? `&before=${encodeURIComponent(first.id)}` : ""}`);
+      if (S.current !== sid) return;
+      const have = new Set(all.map(c => c.id));
+      S.cards.set(sid, [...d.cards.filter(c => !have.has(c.id)), ...all]);
+      CARDS_MORE.set(sid, !!d.more);
+      CONV.from = d.cards.filter(c => !c.hidden && !have.has(c.id)).length;
+    } catch (e) { if (btn) { btn.disabled = false; btn.textContent = "Show earlier requests"; } if (!(e instanceof NotPaired)) toast(e.message); return; }
+  }
+  const list = (S.cards.get(sid) || []).filter(c => !c.hidden);
   const to = CONV.from, from = Math.max(0, to - CONV_WINDOW);
   const anchor = $("#cards .card"), y = anchor ? anchor.getBoundingClientRect().top : 0;
   const btn = $("#cards .earlier"); if (btn) btn.remove();
-  $("#cards").insertAdjacentHTML("afterbegin", (from ? `<div class="earlier"><button class="pill quiet" data-earlier>Show ${from} earlier request${from === 1 ? "" : "s"}</button></div>` : "") +
-    list.slice(from, to).map(cardDiv).join(""));
+  $("#cards").insertAdjacentHTML("afterbegin", earlierHtml(from) + list.slice(from, to).map(cardDiv).join(""));
   CONV.from = from;
   if (typeof decorateAll === "function") decorateAll();
   if (anchor) progScroll(conv.scrollTop + anchor.getBoundingClientRect().top - y);
@@ -173,7 +191,11 @@ conv.addEventListener("scroll", () => {
   SCROLLS.prog = -1;
   const end = atBottom();
   if (end !== SCROLLS.atEnd) setAtEnd(end); else if (!end) saveAnchor();
-  if (CONV.from > 0 && conv.scrollTop < 300 && !showEarlier.busy) { showEarlier.busy = true; requestAnimationFrame(() => { showEarlier.busy = false; if (conv.scrollTop < 300 && CONV.from > 0) showEarlier(); }); }
+  const earlier = () => CONV.from > 0 || CARDS_MORE.get(S.current);  // (drawn later, or still on the server)
+  if (earlier() && conv.scrollTop < 300 && !showEarlier.busy) {
+    showEarlier.busy = true;
+    requestAnimationFrame(async () => { try { if (conv.scrollTop < 300 && earlier()) await showEarlier(); } finally { showEarlier.busy = false; } });
+  }
 }, { passive: true });
 const keepPlace = () => { if (!S.current) return; if (SCROLLS.atEnd) stick(); else restoreAnchor(); };
 new ResizeObserver(keepPlace).observe($("#cards"));

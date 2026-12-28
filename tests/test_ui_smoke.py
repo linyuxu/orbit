@@ -6206,6 +6206,34 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_phone_loads_a_long_session_a_part_at_a_time(self):
+        """A long session on the phone: its latest 60 cards as it opens, earlier ones from the server as Show earlier
+        reaches them, until none are left."""
+        sid = self.new_session("long one")["id"]
+        last = None
+        for k in range(65):
+            code, c = self.req("POST", f"/api/sessions/{sid}/send", {"text": f"request number {k}"}); self.assertEqual(code, 200, c)
+            last = c["id"]
+        end = time.time() + 60
+        while time.time() < end and any(c["state"] not in ("completed", "error") for c in self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]):
+            time.sleep(0.2)
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function(f"() => S.sessions && S.sessions.has({json.dumps(sid)})", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0")
+                page.wait_for_function(f"() => (S.cards.get({json.dumps(sid)}) || []).length > 0", timeout=10000)
+                self.assertEqual(page.evaluate(f"[S.cards.get({json.dumps(sid)}).length, CARDS_MORE.get({json.dumps(sid)})]"), [60, True], name)
+                page.evaluate("(async () => { for (let k = 0; k < 10 && (CONV.from > 0 || CARDS_MORE.get(S.current)); k++) await showEarlier(); })()")
+                page.wait_for_timeout(200)
+                self.assertEqual(page.locator("#cards .earlier").count(), 0, name)
+                self.assertEqual(page.evaluate(f"[S.cards.get({json.dumps(sid)}).length, CARDS_MORE.get({json.dumps(sid)})]"), [65, False], name)
+                self.assertIn("request number 0", page.locator("#cards").inner_text(), name)
+            finally:
+                ctx.close()
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

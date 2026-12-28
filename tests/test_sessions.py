@@ -4,6 +4,7 @@ Run: uv run python -m unittest discover -s tests -v
 """
 
 import json
+import urllib.request
 import time
 import unittest
 from pathlib import Path
@@ -392,6 +393,36 @@ class SessionsTest(test_skeleton.SkeletonTest):
         hist = ClaudeDriver(session_id=sid, cwd=self.work, model="", mode="default", emit=lambda e: None,
                             resume=True).history()
         self.assertEqual([st["text"] for st in hist[-1].steps if st["kind"] == "note"], said)
+
+    def test_cards_a_part_at_a_time_and_gzipped(self):
+        """?last=N (&before=ID): a session's latest N cards (before that one) and whether earlier ones are left; without
+        it, all of them. A big answer goes gzipped to a client that takes gzip, as it is to one that does not."""
+        import gzip
+        s = self.new_session("paged")
+        ids = []
+        for k in range(5):
+            code, c = self.req("POST", f"/api/sessions/{s['id']}/send", {"text": f"request {k}"}); self.assertEqual(code, 200, c)
+            ids.append(c["id"]); self.wait_card(s["id"], c["id"], {"completed", "error"})
+        _, all_ = self.req("GET", f"/api/sessions/{s['id']}/cards")
+        self.assertNotIn("more", all_)
+        _, last = self.req("GET", f"/api/sessions/{s['id']}/cards?last=2")
+        self.assertEqual(([c["id"] for c in last["cards"]], last["more"]), (ids[-2:], True))
+        _, before = self.req("GET", f"/api/sessions/{s['id']}/cards?last=2&before={ids[-2]}")
+        self.assertEqual(([c["id"] for c in before["cards"]], before["more"]), (ids[1:3], True))
+        _, first = self.req("GET", f"/api/sessions/{s['id']}/cards?last=5&before={ids[1]}")
+        self.assertEqual(([c["id"] for c in first["cards"]], first["more"]), (ids[:1], False))
+        # gzip: a big answer to a client that asks for it
+        from orbit.server.handler import Handler
+        old, Handler.GZIP_MIN = Handler.GZIP_MIN, 10
+        try:
+            r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/sessions/{s['id']}/cards", headers={"Accept-Encoding": "gzip"})
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                self.assertEqual(resp.headers.get("Content-Encoding"), "gzip")
+                self.assertEqual(json.loads(gzip.decompress(resp.read()))["cards"], all_["cards"])
+            self.assertEqual(self.req("GET", f"/api/sessions/{s['id']}/cards")[1]["cards"], all_["cards"])  # (no gzip asked: none)
+        finally:
+            Handler.GZIP_MIN = old
+        self.req("POST", f"/api/sessions/{s['id']}/close")
 
     def test_default_group_and_create_in_group(self):
         d = self._all()

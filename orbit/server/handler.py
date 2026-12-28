@@ -228,10 +228,23 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    GZIP_MIN = 32 * 1024  # a JSON answer this big goes gzipped to a client that takes it (a long session's cards: 17 MB → ~2)
+
+    def _gzipped(self, body: bytes) -> bytes:
+        """body gzipped, its header sent, when it is big and the client takes gzip (a browser does; another server's
+        urllib asks for none); else as it is."""
+        if len(body) < self.GZIP_MIN or "gzip" not in (self.headers.get("Accept-Encoding") or ""):
+            return body
+        import gzip
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        return gzip.compress(body, compresslevel=5)
+
     def _json(self, obj, code: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        body = self._gzipped(body)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -874,11 +887,19 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/sessions/([\w-]+)/cards", p)
-        if m:
+        if m:  # ?last=N (&before=ID): its latest N cards (before that one), and whether earlier ones are left (a phone opening a long session)
             try:
-                return self._json({"cards": self.desk.cards(m.group(1))})
+                cards = self.desk.cards(m.group(1))
             except KeyError:
                 return self._json({"error": "no such session"}, 404)
+            qc = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if not qc.get("last"):
+                return self._json({"cards": cards})
+            end = len(cards)
+            if qc.get("before"):
+                end = next((i for i, c in enumerate(cards) if str(c.get("id")) == qc["before"]), end)
+            start = max(0, end - max(1, int(qc["last"])))
+            return self._json({"cards": cards[start:end], "more": start > 0})
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         m = re.fullmatch(r"/api/sessions/([\w-]+)/stats", p)
         if m:  # its requests as compact records (desk/stats.py): the group's stats on another machine's home page
