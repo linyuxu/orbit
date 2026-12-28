@@ -92,7 +92,7 @@
 .prow.dirgrp .ix { display:flex; color:var(--ink-3); }
 .prow.lfolder .ix { display:flex; color:var(--ink-3); margin-right:6px; }  /* (a linked group's folder) */
 .prow.lfolder .nm { font-weight:500; }
-.prow.grp .lnk { display:flex; color:var(--ink-3); margin-left:5px; }  /* (a group linked to a folder) */
+.prow.grp .lnk, .prow.froot .lnk { display:flex; color:var(--ink-3); margin-left:5px; flex:none; }  /* (a group linked to a folder; its folder in Files) */
 .prow.dirgrp .nm { flex:none; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .prow.dirgrp .wh { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left;
   font-size:calc(11px * var(--ui-k)); font-weight:calc(400 + var(--wd)); color:var(--ink-3); }

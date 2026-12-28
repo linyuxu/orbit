@@ -6013,6 +6013,15 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.locator(".dialog .field.check input").check(); page.locator(".dialog .field").nth(2).locator("input").fill(root)
                 page.evaluate("document.querySelector('.dialog [data-ok]').click(); 0")  # (the folder's completions open over it)
                 page.wait_for_function(f"() => (groupOf({json.dumps(gid)}).link || {{}}).root === {json.dumps(root)}", timeout=5000)
+            # Files: the linked folder a root in "This group" (its sessions' folders in it, not roots of their own)
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate(f"switchGroup({json.dumps(gid)}, {{ quiet: true }}); S.left.shown = true; applyLeft(); setPanelTab('files'); 0")
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps('r:' + root)})", timeout=8000)
+                roots = page.evaluate("PROWS.filter(r => r.kind === 'root' && !r.place).map(r => r.root)")
+                self.assertIn(root, roots, name)
+                self.assertFalse([r for r in roots if r.startswith(root + "/")], name)
+                self.assertTrue(page.locator(f".prow[data-k='r:{root}'] .lnk").count(), name)
             # New group → Link to a folder: the folder field shows once ticked; the group is made linked
             for name, page in self.each():
                 self.open(page)

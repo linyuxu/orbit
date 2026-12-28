@@ -677,6 +677,17 @@ function filesRoots() {
     const t = (s.last && s.last.time) || s.created || 0, f = by.get(s.cwd) || { path: s.cwd, t: 0, remote: s.remote || "", here: false, n: 0 };
     f.t = Math.max(f.t, t); f.n++; if (inView(s, S.group)) f.here = true; by.set(s.cwd, f);
   }
+  // A group linked to a folder: that folder a root of its own (its sessions' folders inside it go into it), in "This
+  // group" when it is the group in front.
+  for (const g of S.groups) {
+    const root = g.link && g.link.root;
+    if (!root || (g.remote && !machineOk({ remote: g.remote }))) continue;
+    const f = by.get(root) || { path: root, t: 0, remote: g.remote || "", here: false, n: 0 };
+    for (const [p, x] of [...by]) if (p !== root && p.startsWith(root + "/")) { f.t = Math.max(f.t, x.t); f.n += x.n; f.here = f.here || x.here; by.delete(p); }
+    if (g.id === S.group || groupDescendants(g.id).includes(S.group)) f.here = true;
+    f.link = g.name;
+    by.set(root, f);
+  }
   // The current root: the session folder that holds the context (a file of another session's folder: that folder),
   // else the context itself (a file outside every session's folder: its repo or folder).
   const holder = ctx && [...by.keys()].filter(p => ctx === p || ctx.startsWith(p + "/")).sort((a, b) => b.length - a.length)[0];  // (the nearest)
@@ -712,7 +723,7 @@ function filesTabRows() {
     const t = S.trees.get(f.path);
     return { kind: "root", root: f.path, k: "r:" + f.path, open, depth, cur: f.path === R.cur, remote: f.remote, off: f.off, place: f.place, added: f.added,
              name: f.name || basename(f.path.replace(/^\/@[^/]+/, "")) || f.path, sub: f.sub || tilde(dirname(f.path.replace(/^\/@[^/]+/, ""))),
-             branch: !f.place && t && t.git ? t.branch || "git" : "" };
+             branch: !f.place && t && t.git ? t.branch || "git" : "", link: f.link || "" };
   };
   if (S.filter) {  // the open session folders, each a filtered tree (those with a match)
     for (const f of [...R.here, ...R.other]) {
@@ -790,7 +801,7 @@ function renderFilesRoots() {
       const t = r.place ? null : S.trees.get(r.root);
       return `<div class="prow ft froot${kc}${r.cur ? " curroot" : ""}${r.off ? " off" : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(r.root))}">${guides}` +
         `<span class="tw${r.open ? " open" : ""}">${I("chev", 10)}</span><span class="ic">${r.place && !r.added ? I(r.remote ? "server" : "home", 13) : folderIcon(r.open)}</span>` +
-        `<span class="nm">${esc(r.name)}</span><span class="fd">\u200e${esc(r.sub)}\u200e</span>` +  // (left-to-right marks: cut at the start, its order kept)
+        `<span class="nm">${esc(r.name)}</span>${r.link ? `<span class="lnk" title="“${esc(r.link)}” is linked to it">${I("link", 10)}</span>` : ""}<span class="fd">\u200e${esc(r.sub)}\u200e</span>` +  // (left-to-right marks: cut at the start, its order kept)
         (r.remote ? `<span class="mtag${machineUp(r.remote) ? "" : " off"}">${esc(r.remote)}</span>` : "") +
         (r.branch ? `<span class="fd br">${esc(r.branch)}</span>` : "") + (t && Object.keys(t.status || {}).length ? '<span class="dd2"></span>' : "") + `</div>`;
     }

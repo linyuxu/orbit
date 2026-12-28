@@ -283,7 +283,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   subgroups of its own (two linked folders, one inside the other: the deeper one's group has its sessions). Linking
   needs all its own sessions in the folder and no subgroups; unticked in Settings… it is an ordinary group again, its
   sessions staying in it. New group → Link to a folder makes one linked (its folder made when not there). Groups are
-  unlinked unless linked.
+  unlinked unless linked. In Files its folder is a root of its own (a link mark; its sessions' folders inside it go
+  into it), under This group when the group is in front.
 - **While a request runs** the card streams the text as it is written and the model's thinking, and its steps stay
   open (Claude Code, `--include-partial-messages`); they fold when it ends.
 - **The Files tree** follows what is in front: the session's folder, or for a file outside it the vault (a note) or
