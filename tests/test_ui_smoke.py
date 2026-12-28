@@ -6186,6 +6186,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.locator("#cseg button[data-v='shell']").click()
                 page.wait_for_function("() => MSH.term && MSH.id && document.querySelector('#vconv').classList.contains('shellmode')", timeout=10000)
                 self.assertFalse(page.locator("#conv").is_visible(), name)
+                self.assertIn("monospace", page.evaluate("MSH.term.options.fontFamily"), name)  # (the Mac's terminal font when it has one, else the system's)
                 buf = "(() => { const b = MSH.term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; })()"
                 page.evaluate("mShellSend('printf \"orbit-%s\\\\n\" 42\\r'); 0")  # (fish or bash: the output alone says 42)
                 page.wait_for_function(f"() => {buf}.includes('orbit-42')", timeout=8000)

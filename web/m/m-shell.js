@@ -18,6 +18,30 @@ const mTermTheme = () => {
            selectionBackground: "rgba(120,120,128,.3)" };
 };
 const mBytes = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+/* The terminal's font: the Mac's terminal's (iTerm's default profile: GET /api/term-font, its file from the server, as
+   the Mac's ⌘J has it), at its size and spacing; without one, the system's monospace (SF Mono). */
+const M_MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+async function mTermFont() {
+  if (MSH.font) return MSH.font;
+  let o = { fontFamily: M_MONO, fontSize: 12, lineHeight: 1.15, letterSpacing: 0, fontWeight: "normal", fontWeightBold: "bold" };
+  try {
+    const f = await api("GET", "/api/term-font");
+    if (f && f.font && f.file) {
+      const faces = [[`url(${withToken(`/api/term-font/file/regular?v=${f.file}`)})`, f.variable ? "100 900" : "400"]]
+        .concat(f.bold ? [[`url(${withToken(`/api/term-font/file/bold?v=${f.file}`)})`, "700"]] : []);
+      let ok = false;
+      for (const [src, weight] of faces) {
+        try { const ff = await new FontFace("Orbit Term", src, { weight }).load(); document.fonts.add(ff); ok = ok || weight !== "700"; } catch {}
+      }
+      if (ok) {
+        const w = f.weight || 400;
+        o = { fontFamily: `"Orbit Term", ${M_MONO}`, fontSize: Math.max(10, Math.min(15, f.size || 12)), lineHeight: Math.max(1.05, f.line || 1),
+              letterSpacing: Math.round(((f.letter || 1) - 1) * (f.size || 12)), fontWeight: w, fontWeightBold: f.variable ? Math.min(900, w + 300) : "bold" };
+      }
+    }
+  } catch {}
+  return (MSH.font = o);
+}
 function mShellFit() {
   if (!MSH.term || !MSH.fit || $("#shellview").offsetParent === null) return;
   try { MSH.fit.fit(); } catch {}
@@ -36,7 +60,9 @@ async function mShellOpen(sid = S.current) {
   if (!sid) return;
   try { await mLoadXterm(); } catch (e) { toast(e.message); return; }
   if (!MSH.term) {
-    const t = new Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.15, cursorBlink: true, scrollback: 3000, theme: mTermTheme() });
+    const fo = await mTermFont();
+    if (MSH.term) return mShellOpen(sid);  // (made meanwhile)
+    const t = new Terminal({ ...fo, cursorBlink: true, scrollback: 3000, theme: mTermTheme() });
     MSH.fit = new FitAddon.FitAddon(); t.loadAddon(MSH.fit);
     t.open($("#mterm"));
     t.onData(mShellKey);
