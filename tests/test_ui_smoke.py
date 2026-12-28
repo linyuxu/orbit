@@ -6172,6 +6172,36 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.evaluate("hideShell(); 0"); page.wait_for_timeout(100)
             self.assertTrue(page.locator("#shellpeek").is_visible(), name)
 
+    def test_phone_shell_view(self):
+        """The phone's third toggle: the session's shell in its folder (the Mac's ⌘J one), typed into and answering; the
+        keys under it (Esc, Tab, Ctrl held for the next key, the arrows); back to the conversation."""
+        sid = self.new_session("phone shell")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function(f"() => S.sessions && S.sessions.has({json.dumps(sid)})", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0"); page.wait_for_timeout(500)
+                page.locator("#cseg button[data-v='shell']").click()
+                page.wait_for_function("() => MSH.term && MSH.id && document.querySelector('#vconv').classList.contains('shellmode')", timeout=10000)
+                self.assertFalse(page.locator("#conv").is_visible(), name)
+                buf = "(() => { const b = MSH.term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; })()"
+                page.evaluate("mShellSend('printf \"orbit-%s\\\\n\" 42\\r'); 0")  # (fish or bash: the output alone says 42)
+                page.wait_for_function(f"() => {buf}.includes('orbit-42')", timeout=8000)
+                self.assertEqual(page.locator("#mkeys button").count(), 12, name)
+                if name == "webkit":
+                    page.screenshot(path="/tmp/orbit-phone-shell.png")
+                page.locator("#mkeys [data-k='ctrl']").click()
+                self.assertTrue(page.evaluate("MSH.ctrl"), name)
+                sent = page.evaluate("(() => { const o = []; const f = mShellSend; mShellSend = d => o.push(d); mShellKey('c'); mShellSend = f; return o; })()")
+                self.assertEqual(sent, ["\x03"], name)  # (Ctrl C)
+                self.assertFalse(page.evaluate("MSH.ctrl"), name)
+                page.locator("#cseg button[data-v='chat']").click()
+                self.assertTrue(page.locator("#conv").is_visible(), name)
+            finally:
+                ctx.close()
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

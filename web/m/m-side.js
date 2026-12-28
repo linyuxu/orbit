@@ -28,15 +28,18 @@ function sideOp(body) {
 }
 function renderSideToggle() {
   const st = SIDE.st.get(S.current), n = st ? st.items.length : 0, side = sideMode() === "side";
-  for (const b of $$("#cseg button")) { const on = (b.dataset.v === "side") === side; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  const mode = sideMode();
+  for (const b of $$("#cseg button")) { const on = b.dataset.v === mode; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
   $("#cseg .n").textContent = n ? String(n) : "";
   $("#vconv").classList.toggle("sidemode", side);
+  $("#vconv").classList.toggle("shellmode", mode === "shell");
 }
 function setSideMode(v) {
   if (!S.current) return;
   SIDE.mode.set(S.current, v);
   renderSideToggle();
   if (v === "side") { renderSide(); loadSide(); }
+  else if (v === "shell") { if (typeof mShellOpen === "function") mShellOpen(); }
   else if (typeof stick === "function") stick();
 }
 /* Opened a session: the view it was left in, its panel fetched again. */
@@ -44,6 +47,7 @@ function sideOpened(sid) {
   SIDE.shown = "";
   renderSideToggle();
   if (sideMode(sid) === "side") renderSide();
+  if (sideMode(sid) === "shell" && typeof mShellOpen === "function") mShellOpen(sid);
   loadSide(sid);
 }
 

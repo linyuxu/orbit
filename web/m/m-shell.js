@@ -1,0 +1,82 @@
+"use strict";
+/* ===================================================================== the Shell view (a session's shell)
+   The title bar's third toggle: the session's shell, in its folder, the same one the Mac's ⌘J shows (a pty the server
+   owns: POST /api/shell, its output streamed, what is typed sent; another machine's session: through this server).
+   Under it the keys a phone's keyboard lacks: Esc, Tab, Ctrl (held for the next key), the arrows, | ~ / -. */
+const MSH = { term: null, fit: null, id: "", sid: "", es: null, out: Promise.resolve(), ctrl: false, dead: false, loading: null };
+function mLoadXterm() {
+  if (window.Terminal && window.FitAddon) return Promise.resolve();
+  if (MSH.loading) return MSH.loading;
+  const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "/vendor/xterm.css"; document.head.appendChild(css);
+  const js = src => new Promise((ok, bad) => { const e = document.createElement("script"); e.src = src; e.onload = ok; e.onerror = () => bad(new Error("cannot load " + src)); document.head.appendChild(e); });
+  MSH.loading = js("/vendor/xterm.js").then(() => js("/vendor/xterm-fit.js"));
+  return MSH.loading;
+}
+const mTermTheme = () => {
+  const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  return { background: v("--bg") || "#f9f9f8", foreground: v("--ink") || "#1d1d1f", cursor: v("--ink") || "#1d1d1f",
+           selectionBackground: "rgba(120,120,128,.3)" };
+};
+const mBytes = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+function mShellFit() {
+  if (!MSH.term || !MSH.fit || $("#shellview").offsetParent === null) return;
+  try { MSH.fit.fit(); } catch {}
+}
+function mShellSend(d) {  // in order, one request at a time
+  const id = MSH.id; if (!id) return;
+  if (MSH.dead) { if (d === "\r") api("POST", `/api/shell/${encodeURIComponent(id)}/restart`).then(() => { MSH.dead = false; }).catch(e => toast(e.message)); return; }
+  MSH.out = MSH.out.then(() => api("POST", `/api/shell/${encodeURIComponent(id)}/input`, { data: d })).catch(e => { if (!(e instanceof NotPaired)) toast("Shell: " + e.message); });
+}
+function mShellKey(d) {  // the keyboard's keys: Ctrl held makes a letter its control character
+  if (MSH.ctrl && d.length === 1 && /[a-z@\[\]\\^_ ]/i.test(d)) { d = String.fromCharCode(d.toUpperCase().charCodeAt(0) & 0x1f); mCtrl(false); }
+  mShellSend(d);
+}
+function mCtrl(on) { MSH.ctrl = on; const b = $("#mkeys [data-k='ctrl']"); if (b) b.classList.toggle("on", on); }
+async function mShellOpen(sid = S.current) {
+  if (!sid) return;
+  try { await mLoadXterm(); } catch (e) { toast(e.message); return; }
+  if (!MSH.term) {
+    const t = new Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, lineHeight: 1.15, cursorBlink: true, scrollback: 3000, theme: mTermTheme() });
+    MSH.fit = new FitAddon.FitAddon(); t.loadAddon(MSH.fit);
+    t.open($("#mterm"));
+    t.onData(mShellKey);
+    t.onResize(({ cols, rows }) => { if (MSH.id) api("POST", `/api/shell/${encodeURIComponent(MSH.id)}/resize`, { cols, rows }).catch(() => {}); });
+    new ResizeObserver(mShellFit).observe($("#mterm"));
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { t.options.theme = mTermTheme(); });
+    MSH.term = t;
+  }
+  requestAnimationFrame(mShellFit);
+  if (MSH.sid === sid && MSH.es) return;
+  mShellClose();
+  let info;
+  try { info = await api("POST", "/api/shell", { key: sid }); }
+  catch (e) { if (!(e instanceof NotPaired)) MSH.term.write(`\r\n\x1b[2m[no shell: ${e.message}]\x1b[0m\r\n`); return; }
+  if (S.current !== sid) return;
+  MSH.id = info.id; MSH.sid = sid; MSH.dead = !info.alive;
+  MSH.term.reset();
+  const es = MSH.es = new EventSource(withToken(`/api/shell/${encodeURIComponent(info.id)}/stream`), { withCredentials: true });
+  es.onmessage = ev => {
+    if (es !== MSH.es) return;
+    const m = JSON.parse(ev.data);
+    if (m.t === "screen") { MSH.term.reset(); MSH.term.write(mBytes(m.d)); MSH.dead = !m.alive; mShellFit();
+                            api("POST", `/api/shell/${encodeURIComponent(info.id)}/resize`, { cols: MSH.term.cols, rows: MSH.term.rows }).catch(() => {}); }
+    else if (m.t === "data") MSH.term.write(mBytes(m.d));
+    else if (m.t === "reset") MSH.term.reset();
+    else if (m.t === "exit") { MSH.dead = true; MSH.term.write(`\r\n\x1b[2m[the shell exited${m.code != null ? " with code " + m.code : ""}: ⏎ starts a new one]\x1b[0m\r\n`); }
+    else if (m.t === "gone") { mShellClose(); if (S.current === sid) mShellOpen(sid); }  // (the server restarted: a new one)
+  };
+}
+function mShellClose() { if (MSH.es) { MSH.es.close(); MSH.es = null; } MSH.sid = ""; }
+const MKEYS = [["esc", "Esc", "\x1b"], ["tab", "Tab", "\t"], ["ctrl", "Ctrl", null], ["up", "↑", "\x1b[A"], ["down", "↓", "\x1b[B"],
+               ["left", "←", "\x1b[D"], ["right", "→", "\x1b[C"], ["pipe", "|", "|"], ["tilde", "~", "~"], ["slash", "/", "/"], ["dash", "-", "-"]];
+$("#mkeys").innerHTML = MKEYS.map(([k, l]) => `<button data-k="${k}" aria-label="${k}">${esc(l)}</button>`).join("") +
+  `<button data-k="kbd" class="kbd" aria-label="Keyboard">⌨</button>`;
+$("#mkeys").addEventListener("pointerdown", e => e.preventDefault());  // (the keyboard stays up)
+$("#mkeys").addEventListener("click", e => {
+  const b = e.target.closest("button[data-k]"); if (!b) return;
+  if (b.dataset.k === "ctrl") { mCtrl(!MSH.ctrl); return; }
+  if (b.dataset.k === "kbd") { if (MSH.term) MSH.term.focus(); return; }
+  const k = MKEYS.find(x => x[0] === b.dataset.k); if (k) mShellSend(k[2]);
+});
+addEventListener("pagehide", mShellClose);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && sideMode && sideMode() === "shell" && MSH.sid) { mShellClose(); mShellOpen(); } });  // (back from the background: the stream again)

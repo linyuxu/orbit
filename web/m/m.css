@@ -739,6 +739,21 @@ body.vcall #conv { padding-bottom:calc(var(--callfoot, 290px) - var(--callorb, 1
 #sideview { display:none; }
 #vconv.sidemode #conv, #vconv.sidemode #foot { display:none; }
 #vconv.sidemode #sideview { display:flex; flex-direction:column; flex:1; min-height:0; }
+/* The Shell view (m-shell.js): the terminal, the keys under it (above the keyboard: the page follows its height) */
+#shellview { display:none; }
+#vconv.shellmode #conv, #vconv.shellmode #foot, #vconv.shellmode #sideview { display:none; }
+#vconv.shellmode #shellview { display:flex; flex-direction:column; flex:1; min-height:0; background:var(--bg); }
+#mterm { flex:1; min-height:0; padding:4px 0 0 var(--pl, 14px); overflow:hidden; }
+#mterm .xterm { height:100%; }
+#mkeys { flex:none; display:flex; gap:5px; padding:6px var(--pr, 12px) calc(6px + var(--sab, 0px)) var(--pl, 12px); overflow-x:auto; border-top:var(--hair, 1px) solid var(--line);
+  background:var(--surface, var(--bg)); scrollbar-width:none; }
+body.kb #mkeys { padding-bottom:6px; }
+#mkeys::-webkit-scrollbar { display:none; }
+#mkeys button { flex:none; min-width:40px; height:34px; padding:0 10px; border:0; border-radius:8px; background:var(--fill, rgba(120,120,128,.12));
+  color:var(--ink); font:500 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+#mkeys button.on { background:var(--ink); color:var(--bg); }
+#mkeys button:active { opacity:.6; }
+#mkeys .kbd { margin-left:auto; font-family:inherit; }
 #sideview .schips { flex:none; display:flex; gap:6px; overflow-x:auto; padding:8px 12px; scrollbar-width:none; border-bottom:1px solid var(--line, rgba(0,0,0,.08)); }
 #sideview .schips:empty { display:none; }
 #sideview .schips::-webkit-scrollbar { display:none; }
