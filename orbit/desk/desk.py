@@ -243,7 +243,11 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
 
     def create(self, cwd: str, model: str = "", mode: str = "default", name: str = "",
                harness: str = "claude", group: str = "", effort: str = "") -> dict:
+        if not cwd and group and self.group_root(group):  # (a group linked to a folder: there)
+            cwd = self.group_root(group)
         cwd = os.path.realpath(os.path.expanduser(cwd or "~"))
+        if group:
+            self.check_in_group(group, cwd)
         if os.path.exists(cwd) and not os.path.isdir(cwd):
             raise ValueError(f"not a folder: {cwd}")
         if harness not in DRIVERS:
@@ -335,6 +339,10 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         if group is not None:
             if group not in {g["id"] for g in self.groups}:
                 raise ValueError(f"no such group: {group}")
+            if group != s.group:  # (a group linked to a folder: a session stays where it was made)
+                for g in (s.group, group):
+                    if self.group_root(g):
+                        raise ValueError(f"“{self._group(g)['name']}” is linked to a folder: a session is in it where it was made, never moved in or out")
             s.group, s.fleet = group, False  # a Fleet helper moved to a group becomes an ordinary session
         self.save()
         self._session_changed(s)

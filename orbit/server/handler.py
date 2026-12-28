@@ -1603,12 +1603,14 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                     code, r = fed.call(machine, "POST", "/api/groups", body)
                     return self._json((fed.shape_group(machine, r) or r) if isinstance(r, dict) and r.get("id") else r, code)
                 return self._json(self.desk.group_create(b.get("name", ""), parent))
-            m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest)", p)
+            m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest|link)", p)
             if m and self.desk.federation:  # one of another machine's groups: changed there
                 return self._remote_group(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/groups/([\w-]+)/(style|home|pin|unpin)", p)
-            if m:  # a group's look, its home page's widgets, what is pinned to it
+            m = re.fullmatch(r"/api/groups/([\w-]+)/(style|home|pin|unpin|link)", p)
+            if m:  # a group's look, its home page's widgets, what is pinned to it, the folder it is linked to
                 gid, action = m.groups()
+                if action == "link":  # {root} ("": unlinked)
+                    return self._json(self.desk.group_link(gid, str(b.get("root") or "")))
                 if action == "style":
                     return self._json(self.desk.group_style(gid, b))
                 if action == "home":

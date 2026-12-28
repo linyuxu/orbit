@@ -400,6 +400,8 @@ class Federation:
         out = {**g, "id": join(name, gid), "remote": name}
         if out.get("parent"):
             out["parent"] = join(name, str(out["parent"]))
+        if isinstance(out.get("link"), dict) and out["link"].get("root"):  # (its folder, as its sessions' are written)
+            out["link"] = {**out["link"], "root": ours(name, str(out["link"]["root"]))}
         return out
 
     def _set_groups(self, name: str, groups: Any) -> None:

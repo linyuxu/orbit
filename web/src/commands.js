@@ -29,6 +29,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   // Fork to…: the dialog starts from the session forked (its machine, folder, harness, model, group); another machine
   // or folder makes a hand-over there (orbit/desk/forkto.py), the same ones the session's own fork
   const src = preset.fork ? S.sessions.get(preset.fork) : null;
+  if (!src && !preset.cwd && typeof gidArg === "string" && typeof linkRoot === "function" && linkRoot(gidArg)) preset = { ...preset, ...dirPreset(linkRoot(gidArg)) };  // (a group linked to a folder: there)
   if (src) { preset = { ...preset, machine: src.remote || "", cwd: folderOf(src) }; gidArg = gidArg || src.group; }
   const harness = src && S.harnesses.some(h => h.id === src.harness) ? src.harness : S.harnesses.some(h => h.id === last.harness) ? last.harness : S.harnesses[0].id;
   let ctls = null;

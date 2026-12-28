@@ -24,6 +24,7 @@ async function refreshTree(root, force = false, now = false) {  // now: the serv
   }
   // (drawn outside the try: a drawing error is no failure of this folder's listing)
   if (S.left.shown && S.left.tab !== "sessions" && (panelRoot() === root || S.left.tab === "files")) renderLeft();
+  else if (S.left.shown && S.left.tab === "sessions" && LINK_ASKED.has(root)) renderLeft();  // (a linked group's folders)
 }
 function buildIndex(files, emptyDirs = []) {
   const kids = new Map([["", { dirs: new Set(), files: [] }]]);
@@ -258,6 +259,59 @@ function setByFolder(on) {
   S.left.byFolder = !!on; S.pcursor = null; saveUi(); renderLeft();
   toast(on ? "Sessions by working folder (the folder button again: by group)" : "Sessions by group");
 }
+/* A group linked to a folder (groups.py: link): its folder as this page writes paths (another machine's: /@NAME/…). */
+const linkRoot = gid => { const g = groupOf(gid); return (g && g.link && g.link.root) || ""; };
+const LINK_ASKED = new Set();  // (the linked folders whose tree was asked for: its top folders show too)
+/* A linked group's rows under its head: its sessions where their folders are, as a tree of the folder's folders: those
+   its sessions work in (and the folders above them), and the folder's own top ones. A folder folds; its count is its
+   sessions'. scored: [{s}], the group's sessions the filter keeps. */
+function linkedRows(gid, root, scored, depth, q) {
+  const rel = cwd => cwd === root ? "" : cwd.startsWith(root + "/") ? cwd.slice(root.length + 1) : null;
+  const up = d => d.includes("/") ? d.slice(0, d.lastIndexOf("/")) : "";
+  const dirs = new Set();
+  for (const { s } of scored) { let r = rel(s.cwd); while (r) { dirs.add(r); r = up(r); } }
+  const t = S.trees.get(root);
+  if (!t && !LINK_ASKED.has(root)) { LINK_ASKED.add(root); refreshTree(root); }
+  if (t && t.index && !q) for (const d of (t.index.get("") || { dirs: [] }).dirs) dirs.add(d);
+  const out = [];
+  const emit = (dir, d) => {
+    for (const { s } of scored) if (rel(s.cwd) === dir) out.push({ kind: "session", gid, sid: s.id, depth: d, k: `s:${gid}:${s.id}` });
+    for (const f of [...dirs].filter(x => up(x) === dir).sort((a, b) => a.localeCompare(b))) {
+      const inside = scored.filter(({ s }) => { const r = rel(s.cwd); return r === f || (r || "").startsWith(f + "/"); }).map(x => x.s);
+      const fgid = `lf:${gid}:${f}`, shut = !q && FOLDED.has(fgid);
+      const working = inside.filter(s => s.state === "working" || s.agents > 0).length;
+      out.push({ kind: "lfolder", gid, fgid, k: "g:" + fgid, rel: f, path: root + "/" + f, name: basename(f), depth: d + 1,
+                 count: inside.length ? `${working}/${inside.length}` : "", shut, fold: inside.length > 0 });
+      if (!shut) emit(f, d + 1);
+    }
+  };
+  emit("", depth);
+  return out;
+}
+/* A new session in a folder (a folder's menu): that machine's, written as it writes it; in a group, if given. */
+function dirPreset(dir) {
+  const m = /^\/@([^/]+)(\/.*)?$/.exec(dir);
+  return m ? { machine: m[1], cwd: (m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") } : { cwd: tilde(dir) };
+}
+/* Link a group to a folder, or unlink it (groups.py group_link: all its sessions in it, no subgroups of its own). */
+async function linkGroup(gid) {
+  const g = groupOf(gid); if (!g) return;
+  const ss = [...S.sessions.values()].filter(s => s.group === gid && !s.closed);
+  const strip = p => p.replace(/^\/@[^/]+/, "");
+  const common = ss.length ? ss.map(s => strip(s.cwd)).reduce((a, b) => { while (a && b !== a && !b.startsWith(a.replace(/\/$/, "") + "/")) a = a.slice(0, Math.max(0, a.lastIndexOf("/"))); return a; }) : "";
+  const v = await dialog({ title: `Link “${g.name}” to a folder`, ok: "Link",
+    body: `Its subgroups become that folder's folders, and its sessions show where they work. A session is made in the folder or under it, and stays in this group: none is moved in or out.${g.remote ? ` The folder is on ${esc(machineLabel(g.remote))}.` : ""}`,
+    fields: [{ key: "root", label: "Folder", value: common ? (g.remote ? common.replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") : tilde(common)) : "~/" }],
+    validate: v => v.root.trim() ? null : "Which folder?" });
+  if (!v) return;
+  try { await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: v.root.trim() }); toast(`“${g.name}” follows ${v.root.trim()}`); }
+  catch (e) { toast(e.message, 8000); }
+}
+async function unlinkGroup(gid) {
+  const g = groupOf(gid); if (!g) return;
+  try { await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: "" }); toast(`“${g.name}” is an ordinary group again`); }
+  catch (e) { toast(e.message); }
+}
 function sessionRows() {
   if (S.left.byFolder) return folderRows();
   const rows = [];
@@ -275,14 +329,19 @@ function sessionRows() {
     const scored = ss.map(s => ({ s, sc: q ? Math.max(fuzzy(q, s.name), fuzzy(q, tilde(s.cwd)) - 1, fuzzy(q, v.path) - 2) : 0 })).filter(x => x.sc >= 0);
     // its other tabs (files, notes, views; the server's layout, every screen's), smaller, after its sessions, in the tab row's order
     const tabs = groupFileTabs(v.gid).filter(t => !q || fuzzy(q, ftabTitle(t.path)) >= 0 || fuzzy(q, tilde(t.path)) - 1 >= 0);
-    const kids = groupKids(v.gid).map(g => block({ gid: g.id, name: g.name, path: groupPath(g.id), ix: "", key: "" }, depth + 1));
+    const root = linkRoot(v.gid);
+    const kids = (root ? [] : groupKids(v.gid)).map(g => block({ gid: g.id, name: g.name, path: groupPath(g.id), ix: "", key: "" }, depth + 1));
     const working = ss.filter(s => s.state === "working" || s.agents > 0).length + kids.reduce((n, k) => n + k.working, 0);  // (subagents at work count)
     const total = ss.length + kids.reduce((n, k) => n + k.total, 0);
     const hit = !q || scored.length > 0 || tabs.length > 0 || kids.some(k => k.hit);
     const shut = !q && FOLDED.has(v.gid);
     const out = [{ kind: "group", gid: v.gid, name: v.name, ix: v.ix, key: v.key, depth, count: `${working}/${total}`, k: "g:" + v.gid, shut,
-                   fold: ss.length + tabs.length + kids.length > 0 }];
-    if (!shut) {
+                   fold: ss.length + tabs.length + kids.length > 0, root }];
+    if (!shut && root) {  // (linked to a folder: its sessions in their folders)
+      if (q) scored.sort((a, b) => b.sc - a.sc);
+      out.push(...linkedRows(v.gid, root, scored, depth, q));
+      for (const t of tabs) out.push({ kind: "ftab", gid: v.gid, path: t.path, depth, k: `f:${v.gid}:${t.path}` });
+    } else if (!shut) {
       if (q) scored.sort((a, b) => b.sc - a.sc);
       for (const { s } of scored) out.push({ kind: "session", gid: v.gid, sid: s.id, depth, k: `s:${v.gid}:${s.id}` });
       for (const t of tabs) out.push({ kind: "ftab", gid: v.gid, path: t.path, depth, k: `f:${v.gid}:${t.path}` });
@@ -459,12 +518,14 @@ function renderLeft() {
     if (r.kind === "machine") return `<div class="prow mhead${kc}${r.shut ? " shut" : ""}${r.ok ? "" : " off"}" data-k="${esc(r.k)}" title="${esc(r.m ? `${r.name}: its groups as they are there${r.ok ? "" : " · unreachable: " + r.error}` : "This machine's groups")} (a click folds it)">` +
       `${fold(r)}<span class="mdot"></span><span class="nm">${esc(r.name)}</span><span class="mline"></span><span class="cnt">${r.ok ? esc(r.count) : "offline"}</span>` +
       `<button class="ibtn sm mnew" data-mnew="${esc(r.m)}" title="New group on ${esc(r.name)}">${I("plus", 11)}</button></div>`;
+    if (r.kind === "lfolder") return `<div class="prow grp sub lfolder${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}" title="${esc(tilde(r.path))}${r.fold ? " (a click folds it)" : ""}">` +
+      `<span class="ix">${I("folder", 12)}</span><span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "dirgrp") return `<div class="prow grp dirgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:0" title="${esc(tilde(r.cwd))}: the sessions working in it (a click folds it)">` +
       `<span class="ix">${I("folder", 12)}</span><span class="nm">${esc(r.name)}</span><span class="wh"><bdi>${esc(r.where)}</bdi></span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "fleetgrp") return `<div class="prow grp fleetgrp${kc}${r.shut ? " shut" : ""}" data-k="${esc(r.k)}" style="--d:${r.sec || 0}" title="Fleet helpers: quick asks (⌘K), meeting Prep, --fleet schedules. One opens beside, in the side pane"><span class="ix">${I("zap", 11)}</span><span class="nm">Fleet</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     if (r.kind === "group") {
       const gc = (groupOf(r.gid) || {}).color;
-      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}${r.muted ? " muted" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}${gc ? `;--gc:${gc}` : ""}" title="${esc((r.depth ? groupPath(r.gid) : r.name) + (r.muted ? " · muted (right-click → Unmute)" : ""))}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
+      return `<div class="prow grp${r.depth ? " sub" : ""}${gc ? " hued" : ""}${kc}${r.gid === S.group ? " curgrp" : ""}${r.shut ? " shut" : ""}${r.muted ? " muted" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}${gc ? `;--gc:${gc}` : ""}" title="${esc((r.depth ? groupPath(r.gid) : r.name) + (r.root ? ` · linked to ${tilde(r.root.replace(/^\/@[^/]+/, ""))}` : "") + (r.muted ? " · muted (right-click → Unmute)" : ""))}">${groupMark(r.gid, 14)}<span class="nm">${esc(r.name)}</span>${r.root ? `<span class="lnk">${I("link", 10)}</span>` : ""}${fold(r)}<span class="cnt">${esc(r.count)}</span></div>`;
     }
     if (r.kind === "ftab") {
       const isCur = S.file === r.path && r.gid === S.group, m = /^\/@([\w-]+)(\/.*)$/.exec(r.path);
@@ -852,6 +913,7 @@ function openRow(r, { focus = true, pinned = false } = {}) {
   if (r.kind === "group") { openHome(r.gid, { focus: false }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
   if (r.kind === "newgroup") { newGroup("", r.m || ""); return; }
   if (r.kind === "machine" || r.kind === "dirgrp") { setFolded(r.gid, !r.shut); return; }  // (a machine's section, a folder: it folds)
+  if (r.kind === "lfolder") { if (r.fold) setFolded(r.fgid, !r.shut); else { S.pcursor = r.k; renderLeft(); } return; }  // (a linked group's folder)
   if (r.kind === "fleetgrp") return;  // not a group of tabs
   if (byMouse && S.filter) { FILTER_LATER.pending = true; FILTER_LATER.value = S.filter; }  // a click: the list stays as it is under the pointer (cleared once it leaves)
   else S.filter = "";
@@ -930,6 +992,12 @@ function rowMenu(r, where) {
     { label: "Close the tab", key: "⌘W", run: () => closeGroupTab(r) },
   ].filter(Boolean), where);
   if (r.kind === "newgroup") return newGroup("", r.m || "");
+  if (r.kind === "lfolder") return menu([
+    { label: "New session here…", run: () => newSession(r.gid, dirPreset(r.path)) },
+    { label: "New folder…", run: () => newFolderIn(r.path) },
+    { label: "Show in Files", run: () => revealFolder(r.path, "") },
+    { label: "Copy path", run: () => copyText(r.path.replace(/^\/@[^/]+/, "")) },
+  ], where);
   if (r.kind === "dirgrp") return menu([
     { label: "New session here…", run: () => newSessionIn(r.cwd) },
     { label: "Show in Files", run: () => { const m = /^\/@([^/]+)/.exec(r.cwd); if (m) toast(`On ${machineLabel(m[1])}: Files → its places`); revealFolder(r.cwd, ""); } },
@@ -975,7 +1043,12 @@ function groupMenu(gid, where) {
   const bad = new Set([gid, ...groupDescendants(gid)]);
   menu([
     { label: "New session here", key: "⌘N", run: () => newSession(gid) },
-    { label: "New subgroup…", disabled: deep >= GROUP_DEPTH, run: () => newGroup(gid) },
+    linkRoot(gid) ? { label: "New folder…", run: () => newFolderIn(linkRoot(gid)) }
+                  : { label: "New subgroup…", disabled: deep >= GROUP_DEPTH, run: () => newGroup(gid) },
+    linkRoot(gid) ? { label: `Linked to ${tilde(linkRoot(gid).replace(/^\/@[^/]+/, ""))}`, sub: () => [
+        { label: "Show in Files", run: () => revealFolder(linkRoot(gid), "") },
+        { label: "Unlink (an ordinary group again)", run: () => unlinkGroup(gid) }] }
+      : { label: "Link to a folder…", run: () => linkGroup(gid) },
     { label: "Rename group", key: "⌘R", run: () => renameGroup(gid) },
     { label: "Its look: icon, colour, cover…", run: () => groupLookDialog(gid) },
     { label: "Open its home", disabled: groupMuted(gid), run: () => openHome(gid) },

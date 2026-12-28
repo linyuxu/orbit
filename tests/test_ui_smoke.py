@@ -5971,6 +5971,53 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_group_linked_to_a_folder_shows_its_folders(self):
+        """A group linked to a folder: its sessions in their folders, a tree of the folder's folders (those they work
+        in, the folder's top ones), each folding; its menu says what it follows and makes a folder, not a subgroup.
+        The phone draws the same tree."""
+        import tempfile
+        root = os.path.realpath(tempfile.mkdtemp())
+        for d in ("api/v2", "web", "docs"):
+            os.makedirs(f"{root}/{d}")
+        gid = self.group("Linked project")
+        code, r = self.req("POST", f"/api/groups/{gid}/link", {"root": root}); self.assertEqual(code, 200, r)
+        made = {}
+        for name, cwd in (("at the top", root), ("in api", f"{root}/api"), ("in v2", f"{root}/api/v2")):
+            code, x = self.req("POST", "/api/sessions", {"cwd": cwd, "group": gid, "name": name}); self.assertEqual(code, 200, x)
+            made[name] = x["id"]
+        try:
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate("S.left.shown = true; S.left.byFolder = false; applyLeft(); setPanelTab('sessions'); 0")
+                page.wait_for_function(f"() => PROWS.some(r => r.k === 'g:lf:{gid}:docs')", timeout=8000)  # (a top folder, no session in it)
+                rows = page.evaluate(f"""PROWS.filter(r => r.gid === {json.dumps(gid)} && (r.kind === 'session' || r.kind === 'lfolder'))
+                  .map(r => r.kind === 'lfolder' ? 'dir ' + r.rel + ' ' + r.depth : 'ses ' + S.sessions.get(r.sid).name + ' ' + r.depth)""")
+                self.assertEqual(rows, ["ses at the top 0", "dir api 1", "ses in api 1", "dir api/v2 2", "ses in v2 2", "dir docs 1", "dir web 1"], name)
+                self.assertTrue(page.locator(f".prow[data-k='g:{gid}'] .lnk").count(), name)
+                page.locator(f".prow[data-k='g:lf:{gid}:api']").click()  # (folds it)
+                page.wait_for_function(f"() => !PROWS.some(r => r.k === 'g:lf:{gid}:api/v2')", timeout=3000)
+                page.locator(f".prow[data-k='g:lf:{gid}:api']").click()
+                page.locator(f".prow[data-k='g:{gid}']").click(button="right")
+                page.wait_for_selector(".menu .row"); labels = page.locator(".menu .row").all_inner_texts()
+                self.assertTrue(any("Linked to" in x for x in labels) and any("New folder" in x for x in labels), (name, labels))
+                self.assertFalse(any("New subgroup" in x for x in labels), name)
+                page.keyboard.press("Escape")
+            for name, b in self.browsers.items():
+                ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+                page = ctx.new_page()
+                try:
+                    page.goto(f"http://127.0.0.1:{self.port}/m/")
+                    page.wait_for_function(f"() => document.querySelector('#slist [data-lf={json.dumps(gid + ':api/v2')}]')", timeout=15000)
+                    self.assertEqual(page.locator(f"#slist [data-lf='{gid}:api'] + .subrows [data-open='{made['in v2']}']").count(), 1, name)
+                    page.locator(f"#slist [data-lf='{gid}:api']").click()
+                    page.wait_for_function(f"() => !document.querySelector('#slist [data-open={json.dumps(made['in v2'])}]')", timeout=3000)
+                    self.assertEqual(page.locator(f"#slist [data-open='{made['at the top']}']").count(), 1, name)
+                finally:
+                    page.evaluate("localStorage.clear()"); ctx.close()
+        finally:
+            for sid in made.values():
+                self.req("POST", f"/api/sessions/{sid}/close")
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

@@ -72,6 +72,8 @@ class Forward:
                     b = {**b, k: fed.their_group(name, str(b[k]))}
         except ValueError as e:
             return self._json({"error": str(e)}, 400)
+        if action == "link" and b.get("root"):  # (its folder there: /@NAME/x is its /x)
+            b = {**b, "root": federation.local_paths(name, str(b["root"]))}
         code, r = fed.call(name, "POST", f"/api/groups/{rgid}/{action}", b)
         self._json((fed.shape_group(name, r) or r) if isinstance(r, dict) and r.get("id") else r, code)
 

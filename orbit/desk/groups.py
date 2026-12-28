@@ -4,11 +4,17 @@ Kept as one ordered list of {"id", "name", "parent"?}: a group's children are th
 list order (the top: no parent). GROUP_DEPTH levels at most ("Work / Orbit / Release"). A name is unique among its
 siblings (case and every space ignored), and Fleet is Orbit's own at the top. Deleting a group moves
 what it held (its sessions, its subgroups) up to its parent, so nothing is lost.
+
+A group may be linked to a folder ({"link": {"root": path}}, on its machine): its subgroups are then that folder's
+folders (the page draws them from its sessions' folders and the folder's own), not groups of their own, and a session
+is in it where it was made: made in the folder or under it, never moved in or out. Unlinked (the default) a group is
+as before.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import uuid
@@ -17,7 +23,7 @@ from pathlib import Path
 from orbit.desk.session import FLEET_GROUP
 
 GROUP_DEPTH = 3
-KEPT = ("id", "name", "parent", "icon", "color", "cover", "home", "pins")
+KEPT = ("id", "name", "parent", "icon", "color", "cover", "home", "pins", "link")
 # A group's home page (its first tab): widgets on a grid, in order. A widget is {"id", "kind", "span", "hidden"?, "path"?}:
 # kind one of WIDGETS; span its width in sixths (2, 3, 4, 6: a third, a half, two thirds, the row); "path" a Markdown
 # note's (kind "md"). Without a layout of its own a group's home shows DEFAULT_HOME.
@@ -174,11 +180,55 @@ class Groups:
             raise ValueError(f"there is a group named “{same['name']}” there already")
         return name
 
+    # ---------- a group linked to a folder
+    def group_root(self, gid: str) -> str:
+        """The folder a group is linked to ("": none)."""
+        g = next((g for g in self.groups if g["id"] == gid), None)
+        return str(((g or {}).get("link") or {}).get("root") or "")
+
+    @staticmethod
+    def in_folder(cwd: str, root: str) -> bool:
+        return cwd == root or cwd.startswith(root.rstrip("/") + "/")
+
+    def check_in_group(self, gid: str, cwd: str) -> None:
+        """ValueError when a session in cwd may not be in group gid (linked to a folder it is not in)."""
+        root = self.group_root(gid)
+        if root and not self.in_folder(cwd, root):
+            g = self._group(gid)
+            raise ValueError(f"“{g['name']}” is linked to {root}: its sessions are made in that folder or under it")
+
+    def _no_folder_subgroup(self, parent: str) -> None:
+        if parent and self.group_root(parent):
+            raise ValueError(f"“{self._group(parent)['name']}” is linked to a folder: its subgroups are its folders (New folder…)")
+
+    def group_link(self, gid: str, root: str) -> dict:
+        """Link a group to a folder (root "": unlink it). Its sessions must all be in that folder or under it, and it
+        has no subgroups of its own (they would be its folders)."""
+        with self.lock:
+            g = self._group(gid)
+            root = (root or "").strip()
+            if not root:
+                g.pop("link", None)
+            else:
+                path = os.path.realpath(os.path.expanduser(root))
+                if not os.path.isdir(path):
+                    raise ValueError(f"not a folder: {path}")
+                if self._children(gid):
+                    raise ValueError(f"“{g['name']}” has subgroups: move them out first (a linked group's subgroups are its folders)")
+                out = [s for s in self.sessions.values() if s.group == gid and not self.in_folder(s.cwd, path)]
+                if out:
+                    names = ", ".join(f"“{s.name or s.id[:8]}” ({s.cwd})" for s in out[:3]) + (f" and {len(out) - 3} more" if len(out) > 3 else "")
+                    raise ValueError(f"not all its sessions are in {path}: {names}. Move them to another group first")
+                g["link"] = {"root": path}
+        self._groups_changed()
+        return g
+
     def group_create(self, name: str, parent: str = "") -> dict:
         with self.lock:
             parent = parent or ""
             if parent:
                 self._group(parent)
+                self._no_folder_subgroup(parent)
                 if self._depth(parent) >= GROUP_DEPTH:
                     raise ValueError(f"groups nest {GROUP_DEPTH} levels deep at most")
             g = {"id": "g-" + uuid.uuid4().hex[:8], "name": self._check_name(name, parent=parent or None)}
@@ -227,6 +277,7 @@ class Groups:
             parent = parent or ""
             if parent:
                 self._group(parent)
+                self._no_folder_subgroup(parent)
                 if parent == gid or parent in self._descendants(gid):
                     raise ValueError("a group cannot go into itself or one of its subgroups")
                 if self._depth(parent) + self._height(gid) > GROUP_DEPTH:
@@ -267,7 +318,7 @@ class Groups:
                 self.groups.remove(c)
             for k, c in enumerate(kids):
                 self.groups.insert(min(at + k, len(self.groups)), c)
-            to = parent or self.groups[0]["id"]
+            to = parent or next((x for x in self.groups if not x.get("link")), self.groups[0])["id"]  # (not into a linked one)
             moved = [s for s in self.sessions.values() if s.group == gid]
             for s in moved:
                 s.group = to

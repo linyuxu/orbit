@@ -272,6 +272,12 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   in instead of by group: a head per folder (its name, where it is, working/all; it folds), its sessions under it
   whatever their groups, another machine's folders after this one's. A folder's right-click menu: New session here…,
   Show in Files, Copy path. The button again: by group (the choice is kept).
+- **A group linked to a folder** (its right-click menu → Link to a folder…): its subgroups are that folder's folders
+  and its sessions show where they work, a tree of the folders they work in and the folder's top ones (each folds;
+  the phone draws the same, its folders with sessions). A session is made in the folder or under it (a folder's
+  right-click: New session here…, New folder…) and stays in the group: none is moved in or out, and the group has no
+  subgroups of its own. Linking needs all its sessions in the folder and no subgroups; Linked to … → Unlink makes it an
+  ordinary group again. Groups are unlinked unless linked.
 - **While a request runs** the card streams the text as it is written and the model's thinking, and its steps stay
   open (Claude Code, `--include-partial-messages`); they fold when it ends.
 - **The Files tree** follows what is in front: the session's folder, or for a file outside it the vault (a note) or

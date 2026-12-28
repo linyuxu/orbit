@@ -67,8 +67,29 @@ function subRow(g, inSec = null) {
   const own = [...S.sessions.values()].filter(s => s.group === g.id && !s.fleet);
   return row + (open ? `<div class="subrows">${groupRowsHtml(own, g.id, inSec)}</div>` : "");
 }
-/* What a group holds, as rows: its sessions, its other tabs, then its subgroups. */
-const groupRowsHtml = (ss, gid, inSec) => ss.map(s => rowHtml(s, inSec)).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(g => subRow(g, !!inSec)).join("");
+/* What a group holds, as rows: its sessions, its other tabs, then its subgroups. A group linked to a folder (link): its
+   sessions in their folders instead, a folder a row that folds (open at first), its sessions and folders a step in. */
+const LF_SHUT = new Set(LS.get("lfShut", []));
+const groupRowsHtml = (ss, gid, inSec) => {
+  const g = S.groups.find(x => x.id === gid), root = g && g.link && g.link.root;
+  if (root) return linkedRowsHtml(ss, gid, root, inSec) + groupTabs(gid).map(ftabRow).join("");
+  return ss.map(s => rowHtml(s, inSec)).join("") + groupTabs(gid).map(ftabRow).join("") + groupKids(gid).map(g => subRow(g, !!inSec)).join("");
+};
+function linkedRowsHtml(ss, gid, root, inSec) {
+  const rel = cwd => cwd === root ? "" : cwd.startsWith(root + "/") ? cwd.slice(root.length + 1) : null;
+  const up = d => d.includes("/") ? d.slice(0, d.lastIndexOf("/")) : "";
+  const dirs = new Set();
+  for (const s of ss) { let r = rel(s.cwd); while (r) { dirs.add(r); r = up(r); } }
+  const emit = dir => ss.filter(s => rel(s.cwd) === dir).map(s => rowHtml(s, inSec)).join("") +
+    [...dirs].filter(x => up(x) === dir).sort((a, b) => a.localeCompare(b)).map(f => {
+      const inside = ss.filter(s => { const r = rel(s.cwd); return r === f || (r || "").startsWith(f + "/"); });
+      const key = `${gid}:${f}`, open = !LF_SHUT.has(key), working = inside.filter(isMoving).length;
+      return `<button class="frow grow fold lfold${open ? " open" : ""}" data-lf="${esc(key)}" aria-expanded="${open}"><span class="fi">${I("folder", 15)}</span>` +
+        `<span class="nm">${esc(f.split("/").pop())}</span><span class="wh">${working ? `${working}/` : ""}${inside.length}</span><span class="chv">${I("chev", 12)}</span></button>` +
+        (open ? `<div class="subrows">${emit(f)}</div>` : "");
+    }).join("");
+  return emit("");
+}
 /* A group's home (pushed over the list; Back, or a swipe from the left edge, comes back), as the Mac's (home.js): its
    head (cover, colour, icon, path, what it holds), then its widgets in their order, one column: its sessions, its
    subgroups, its tabs, what was pinned, its notes (their checkboxes tick here), its schedules, what happened lately. */
@@ -295,6 +316,8 @@ $("#slist").addEventListener("click", e => {
   if (o) { openSession(o.dataset.open); return; }
   const ft = e.target.closest("[data-ftab]");
   if (ft) { openFtab(ft.dataset.ftab); return; }
+  const lf = e.target.closest("[data-lf]");  // a linked group's folder: folds
+  if (lf) { const k = lf.dataset.lf; LF_SHUT.has(k) ? LF_SHUT.delete(k) : LF_SHUT.add(k); LS.set("lfShut", [...LF_SHUT]); renderList(); return; }
   const sb = e.target.closest("[data-sub]");  // a subgroup's row: open or shut in place (its name: its page, above)
   if (sb) { const g = sb.dataset.sub; SUB_OPEN.has(g) ? SUB_OPEN.delete(g) : SUB_OPEN.add(g); LS.set("subOpen", [...SUB_OPEN]); renderList(); }
 });
