@@ -45,6 +45,19 @@ label.field.check input { width:auto; flex:none; margin:2px 0 0; padding:0; }  /
 .field.pick input { padding-right:32px; }
 .field.pick.combo input { padding-right:58px; }
 .field.pick.combo .pickbtn { right:30px; }
+/* Orbit's folder browser (modal.js folderBrowser): under a folder field, a folder at a time */
+.fbrowse { margin:-4px 0 10px; border:1px solid var(--line); border-radius:var(--r-s); background:var(--bg); overflow:hidden; }
+.fbrowse .fbhead { display:flex; align-items:center; gap:6px; padding:4px 6px; border-bottom:1px solid var(--line); background:var(--surface); }
+.fbrowse .fbup svg { transform:rotate(-90deg); }
+.fbrowse .fbpath { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; font:calc(11.5px * var(--ui-k)) var(--mono, ui-monospace, monospace); color:var(--ink-2); }
+.fbrowse .fbdots { display:flex; align-items:center; gap:4px; font-size:calc(11px * var(--ui-k)); color:var(--ink-3); white-space:nowrap; }
+.fbrowse .fbdots input { width:auto; margin:0; }
+.fbrowse .fblist { max-height:190px; overflow:auto; padding:3px 0; }
+.fbrowse .fbrow { display:flex; align-items:center; gap:7px; padding:4px 10px; font-size:calc(12px * var(--ui-k)); color:var(--ink); cursor:default; }
+.fbrowse .fbrow svg { color:var(--ink-3); flex:none; }
+.fbrowse .fbrow:hover { background:var(--btn-hover); }
+.fbrowse .fbmsg { padding:6px 10px; font-size:calc(11.5px * var(--ui-k)); color:var(--ink-3); }
+.fbrowse .fbmsg.err { color:var(--err); }
 .dd:focus-visible { border-color:var(--accent); outline:none; }
 /* Menus, after Chrome's on macOS: a translucent, blurred sheet (10px corners, a fine edge, a soft shadow), 24px rows
    of 13px text set 16px in, separators inset to the text; the row under the pointer or the keys a quiet grey. */

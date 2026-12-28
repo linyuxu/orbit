@@ -75,7 +75,7 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
         wrap.appendChild(inp);
         ctl[f.key] = { get: () => inp.value, focusEl: inp, isOpen: () => false };
         if (f.complete) ctl[f.key] = completer(wrap, inp, f.complete, f.recent);
-        if (f.pick && canPickFolder()) pickButton(wrap, inp, f);
+        if (f.pick) pickButton(wrap, inp, f);  // (this Mac: the system's picker; another machine, a page elsewhere: Orbit's browser)
       }
       fbox.appendChild(wrap);
     }
@@ -256,20 +256,58 @@ async function pickFolder(start, prompt) {
   try { const d = await api("POST", "/api/choose-folder", { start, prompt }); return d.path ? tilde(d.path) : null; }
   catch (e) { toast(e.message); return null; }
 }
+/* A folder field's button: a folder chosen by pointing, on any machine. This Mac's folder in the app (or a page of this
+   Mac's): the system's picker; another machine's (f.machine, or a value written /@NAME/…), or a page elsewhere (a
+   phone, a tablet, another computer's browser): Orbit's own browser under the field, listed by that machine's server. */
 function pickButton(wrap, inp, f) {
   wrap.classList.add("pick");
   const b = document.createElement("button"); b.type = "button"; b.className = "ddbtn pickbtn"; b.tabIndex = -1;
-  b.title = "Choose a folder… (the system's picker)"; b.innerHTML = I("folder", 13);
+  b.innerHTML = I("folder", 13);
+  const machineNow = () => (typeof f.machine === "function" ? f.machine() : f.machine) || (/^\/@([^/]+)/.exec(inp.value.trim()) || [])[1] || "";
+  const own = () => !machineNow() && canPickFolder();
+  b.addEventListener("mouseenter", () => { b.title = own() ? "Choose a folder… (the system's picker)" : `Choose a folder on ${machineNow() ? machineLabel(machineNow()) : "the server's machine"}…`; });
   b.addEventListener("mousedown", e => e.preventDefault());
   b.addEventListener("click", async e => {
     e.preventDefault();
-    const why = typeof f.pick === "function" ? f.pick() : null;
-    if (why) { toast(why); return; }
+    if (!own()) { folderBrowser(wrap, inp, machineNow()); return; }
     const p = await pickFolder(inp.value.trim(), f.pickPrompt || "Choose a folder");
     if (p) { inp.value = p; inp.setSelectionRange(p.length, p.length); }
     inp.focus();
   });
   wrap.appendChild(b);
+}
+/* Orbit's folder browser, under a field (open again: closed): a folder at a time, as that machine lists it (/api/dirlist,
+   through its server for another machine): its path, Up, its folders (a click goes in, a double-click chooses it; those
+   whose name starts with a dot hidden unless asked), Choose. The value is written as that machine writes paths (~/…). */
+function folderBrowser(wrap, inp, machine) {
+  const open = wrap.nextElementSibling;
+  if (open && open.classList.contains("fbrowse")) { open.remove(); return; }
+  const box = document.createElement("div"); box.className = "fbrowse"; wrap.after(box);  // (after the field: its buttons keep their place)
+  box.addEventListener("mousedown", e => { if (!e.target.closest("input")) e.preventDefault(); });  // (the field keeps the keyboard)
+  const home = p => p.replace(/^\/@[^/]+/, "").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~");
+  let dots = false;
+  const choose = p => { inp.value = home(p); box.remove(); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); };
+  const go = async (path, fallback = true) => {
+    box.innerHTML = `<div class="fbhead"><span class="fbpath">${esc(home(path))}</span><span class="fbmsg">Loading…</span></div>`;
+    let d;
+    try { d = await api("GET", (machine ? `/api/remote/${encodeURIComponent(machine)}` : "") + "/api/dirlist?path=" + encodeURIComponent(path.replace(/^\/@[^/]+/, "") || "~")); }
+    catch (e) { if (fallback && path !== "~") return go(path.includes("/") && path.replace(/\/+$/, "").lastIndexOf("/") > 0 ? path.replace(/\/+$/, "").slice(0, path.replace(/\/+$/, "").lastIndexOf("/")) : "~", path !== "~"); box.innerHTML = `<div class="fbhead"><span class="fbmsg err">${esc(e.message)}</span></div>`; return; }
+    if (!box.isConnected) return;
+    const here = d.path, dirs = (d.entries || []).filter(x => x.dir && (dots || !x.name.startsWith(".")));
+    const hidden = (d.entries || []).some(x => x.dir && x.name.startsWith("."));
+    box.innerHTML = `<div class="fbhead"><button type="button" class="ibtn sm fbup" title="Up a folder"${d.parent ? "" : " disabled"}>${I("chev", 11)}</button>` +
+      `<span class="fbpath" title="${esc(home(here))}">\u200e${esc(home(here))}\u200e</span>` +
+      (hidden ? `<label class="fbdots"><input type="checkbox"${dots ? " checked" : ""}> .hidden</label>` : "") +
+      `<button type="button" class="btn sm primary fbok">Choose</button></div>` +
+      `<div class="fblist">${dirs.map(x => `<div class="fbrow" data-n="${esc(x.name)}">${I("folder", 12)}<span>${esc(x.name)}</span></div>`).join("") || `<div class="fbmsg">No folders in it</div>`}</div>`;
+    box.querySelector(".fbup").onclick = () => d.parent && go(d.parent, false);
+    box.querySelector(".fbok").onclick = () => choose(here);
+    const dc = box.querySelector(".fbdots input"); if (dc) dc.onchange = () => { dots = dc.checked; go(here, false); };
+    const list = box.querySelector(".fblist"), into = r => here.replace(/\/$/, "") + "/" + r.dataset.n;
+    list.onclick = e => { const r = e.target.closest(".fbrow"); if (r) go(into(r), false); };
+    list.ondblclick = e => { const r = e.target.closest(".fbrow"); if (r) choose(into(r)); };
+  };
+  go(inp.value.trim() || "~");
 }
 function menu(items, where, kind = "menu") {
   const prev = document.activeElement;

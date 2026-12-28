@@ -296,7 +296,7 @@ function dirPreset(dir) {
 /* A folder field of a dialog: completed from that machine's folders, the system's picker on this one. */
 const folderField = machine => ({
   complete: q => api("GET", (machine ? `/api/remote/${machine}` : "") + "/api/complete-dir?q=" + encodeURIComponent(q.replace(/^\/@[^/]+/, ""))).then(d => d.dirs),
-  pick: () => machine ? `The picker shows this Mac's folders: type the folder on ${machineLabel(machine)}` : null, pickPrompt: "The group's folder" });
+  pick: true, machine, pickPrompt: "The group's folder" });
 /* A group's settings, in one place (its right-click → Settings…): its name, the folder it is linked to (a checkbox, the
    folder under it), and its look (Icon, colour, cover…). What changed is saved; a refusal keeps the dialog open. */
 async function groupSettings(gid) {

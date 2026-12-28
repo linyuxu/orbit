@@ -61,7 +61,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
           ctls.harness.setOptions(opts, harnessNow);
         } }] : []),
       { key: "cwd", label: "Folder", value: preset.cwd || defaultFolder(machine), recent, complete: completeDir,
-        pick: () => machine ? `The picker shows this Mac's folders: type the folder on ${machine}` : null, pickPrompt: "The session's folder" },
+        pick: true, machine: () => machine, pickPrompt: "The session's folder" },
       { key: "harness", label: "Harness", type: "dropdown", value: harness, options: harnessOpts(machine),
         onChange: h => { harnessNow = h; ctls.model.setOptions(modelsFor(h), ""); ctls.effort.setOptions(effortsFor(h), ""); ctls.mode.setOptions(modeOptions(h), ctls.mode.get()); } },
       { key: "model", label: "Model", type: "dropdown", value: src ? (src.model || "") : harness === last.harness ? last.model : "", options: modelsFor(harness) },

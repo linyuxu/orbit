@@ -6052,6 +6052,30 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             for sid in made.values():
                 self.req("POST", f"/api/sessions/{sid}/close")
 
+    def test_a_folder_field_browses_folders_on_any_machine(self):
+        """A folder field's button on another machine's folder (or a page elsewhere): Orbit's own browser under the field,
+        a folder at a time from that machine's server: Up, a click goes in, dot folders hidden unless asked, Choose
+        writes it in the field."""
+        import tempfile
+        base = os.path.realpath(tempfile.mkdtemp())
+        for d in ("proj/src", "proj/docs", "proj/.cache", "other"):
+            os.makedirs(f"{base}/{d}")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("dialog({ title: 'Pick', fields: [{ key: 'cwd', label: 'Folder', value: '', pick: true }] }); 0")
+            page.wait_for_selector(".dialog .field.pick")
+            page.evaluate(f"(() => {{ const w = document.querySelector('.dialog .field.pick'); const i = w.querySelector('input'); i.value = {json.dumps(base + '/proj')}; folderBrowser(w, i, ''); }})(); 0")
+            page.wait_for_selector(".dialog .fbrowse .fbrow")
+            self.assertEqual(page.locator(".fbrowse .fbrow").all_inner_texts(), ["docs", "src"], name)  # (.cache hidden)
+            page.locator(".fbrowse .fbdots input").check(); page.wait_for_function("() => document.querySelectorAll('.fbrowse .fbrow').length === 3", timeout=3000)
+            page.locator(".fbrowse .fbup").click(); page.wait_for_function("() => [...document.querySelectorAll('.fbrowse .fbrow')].some(r => r.textContent === 'other')", timeout=3000)
+            page.locator(".fbrowse .fbrow", has_text="proj").click(); page.wait_for_function("() => [...document.querySelectorAll('.fbrowse .fbrow')].some(r => r.textContent === 'src')", timeout=3000)
+            page.locator(".fbrowse .fbrow", has_text="src").click(); page.wait_for_selector(".fbrowse .fbmsg")  # (no folders in it)
+            page.locator(".fbrowse .fbok").click()
+            self.assertEqual(page.locator(".dialog .field.pick input").input_value(), f"{base}/proj/src".replace(os.path.expanduser("~"), "~"), name)
+            self.assertEqual(page.locator(".fbrowse").count(), 0, name)
+            page.keyboard.press("Escape")
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")
