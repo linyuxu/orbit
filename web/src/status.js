@@ -36,6 +36,7 @@ function renderTabs() {
   tabsWrapped();
 }
 function renderStatus() {
+  if (typeof shellPeek === "function") shellPeek();  // (shell.js: its handle follows the tab in front)
   if (typeof USAGE !== "undefined" && USAGE.harnesses) renderUsage();  // (the usage follows the session in front)
   const s = cur();
   const ed = S.file ? EDITORS.get(S.file) : null;

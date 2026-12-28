@@ -6157,6 +6157,21 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             self.req("POST", f"/api/sessions/{s1['id']}/close")
 
+    def test_a_handle_opens_the_shell(self):
+        """The shell hidden and a session in front: a handle at the main pane's foot shows it (as the side panel's);
+        the shell shown, or a file in front: no handle."""
+        sid = self.new_session("peek shell")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); hideShell(); 0"); page.wait_for_timeout(200)
+            self.assertTrue(page.locator("#shellpeek").is_visible(), name)
+            page.screenshot(path=f"/tmp/orbit-shellpeek-{name}.png")
+            page.locator("#shellpeek").click()
+            page.wait_for_function("() => !document.querySelector('#shell').hidden", timeout=5000)
+            self.assertFalse(page.locator("#shellpeek").is_visible(), name)
+            page.evaluate("hideShell(); 0"); page.wait_for_timeout(100)
+            self.assertTrue(page.locator("#shellpeek").is_visible(), name)
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

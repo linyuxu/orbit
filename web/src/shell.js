@@ -124,8 +124,17 @@ async function shellLost() {
   }
   SH.lost = false;
 }
+/* The shell hidden, a session in front: a handle at the main pane's foot (as the side panel's at its edge) shows it. */
+function shellPeek() {
+  const p = $("#shellpeek"); if (!p || EMBED) return;
+  const s = cur(), on = !SH.shown && !!s && !S.file;
+  p.hidden = !on;
+  if (on && !p.firstChild) p.innerHTML = `${I("terminal", 12)}<span>Shell</span>`;
+  if (on) p.title = `The shell in ${tilde(s.cwd)} (⌘J)`;
+}
 function applyShell() {
   shellEl.hidden = $("#hsplit").hidden = !SH.shown;
+  shellPeek();
   document.documentElement.style.setProperty("--shellh", Math.round(SH.h * 1000) / 10 + "%");
   if (!EMBED) LS.set("shellShown", SH.shown);
   LS.set(SH_LS + "H", SH.h);
@@ -341,3 +350,4 @@ async function quickAsk() {
     }
   } catch (e) { toast(e.message); }
 }
+if (!EMBED) $("#shellpeek").addEventListener("click", () => showShell(true));
