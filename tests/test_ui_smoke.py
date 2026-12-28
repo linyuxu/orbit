@@ -6190,7 +6190,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 buf = "(() => { const b = MSH.term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; })()"
                 page.evaluate("mShellSend('printf \"orbit-%s\\\\n\" 42\\r'); 0")  # (fish or bash: the output alone says 42)
                 page.wait_for_function(f"() => {buf}.includes('orbit-42')", timeout=8000)
-                self.assertEqual(page.locator("#mkeys button").count(), 12, name)
+                self.assertEqual(page.locator("#mkeys .mk").count(), 12, name)
+                # a key pressed: the terminal keeps the focus (iOS keeps its keyboard up)
+                page.evaluate("MSH.term.focus(); 0"); page.locator("#mkeys [data-k='up']").tap()
+                self.assertTrue(page.evaluate("document.activeElement === document.querySelector('#mterm .xterm-helper-textarea')"), name)
                 if name == "webkit":
                     page.screenshot(path="/tmp/orbit-phone-shell.png")
                 page.locator("#mkeys [data-k='ctrl']").click()

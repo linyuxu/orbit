@@ -95,14 +95,17 @@ async function mShellOpen(sid = S.current) {
 function mShellClose() { if (MSH.es) { MSH.es.close(); MSH.es = null; } MSH.sid = ""; }
 const MKEYS = [["esc", "Esc", "\x1b"], ["tab", "Tab", "\t"], ["ctrl", "Ctrl", null], ["up", "↑", "\x1b[A"], ["down", "↓", "\x1b[B"],
                ["left", "←", "\x1b[D"], ["right", "→", "\x1b[C"], ["pipe", "|", "|"], ["tilde", "~", "~"], ["slash", "/", "/"], ["dash", "-", "-"]];
-$("#mkeys").innerHTML = MKEYS.map(([k, l]) => `<button data-k="${k}" aria-label="${k}">${esc(l)}</button>`).join("") +
-  `<button data-k="kbd" class="kbd" aria-label="Keyboard">⌨</button>`;
-$("#mkeys").addEventListener("pointerdown", e => e.preventDefault());  // (the keyboard stays up)
+/* The keys are not buttons (a button takes the focus, and iOS puts the keyboard away); a press keeps the focus where it
+   is (mousedown's default moves it), and the terminal has it back after, the keyboard up as it was. The row scrolls. */
+$("#mkeys").innerHTML = MKEYS.map(([k, l]) => `<span class="mk" role="button" data-k="${k}" aria-label="${k}">${esc(l)}</span>`).join("") +
+  `<span class="mk kbd" role="button" data-k="kbd" aria-label="Keyboard">⌨</span>`;
+for (const ev of ["mousedown", "pointerdown"]) $("#mkeys").addEventListener(ev, e => { if (e.target.closest("[data-k]")) e.preventDefault(); });
 $("#mkeys").addEventListener("click", e => {
-  const b = e.target.closest("button[data-k]"); if (!b) return;
-  if (b.dataset.k === "ctrl") { mCtrl(!MSH.ctrl); return; }
-  if (b.dataset.k === "kbd") { if (MSH.term) MSH.term.focus(); return; }
-  const k = MKEYS.find(x => x[0] === b.dataset.k); if (k) mShellSend(k[2]);
+  const b = e.target.closest("[data-k]"); if (!b) return;
+  const typing = document.body.classList.contains("kb");  // (the keyboard was up: it stays)
+  if (b.dataset.k === "ctrl") mCtrl(!MSH.ctrl);
+  else if (b.dataset.k !== "kbd") { const k = MKEYS.find(x => x[0] === b.dataset.k); if (k) mShellSend(k[2]); }
+  if (MSH.term && (typing || b.dataset.k === "kbd")) { const ta = $("#mterm .xterm-helper-textarea"); if (ta && document.activeElement !== ta) MSH.term.focus(); }
 });
 addEventListener("pagehide", mShellClose);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && sideMode && sideMode() === "shell" && MSH.sid) { mShellClose(); mShellOpen(); } });  // (back from the background: the stream again)
