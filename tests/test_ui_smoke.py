@@ -6002,6 +6002,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertTrue(any("Linked to" in x for x in labels) and any("New folder" in x for x in labels), (name, labels))
                 self.assertFalse(any("New subgroup" in x for x in labels), name)
                 page.keyboard.press("Escape")
+            # New group → Link to a folder: the folder field shows once ticked; the group is made linked
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate("newGroup(); 0"); page.wait_for_selector(".dialog .field.check")
+                self.assertFalse(page.locator(".dialog .field").nth(2).is_visible(), name)
+                page.locator(".dialog .field input").first.fill(f"Made linked {name}")
+                page.locator(".dialog .field.check input").check()
+                folder = page.locator(".dialog .field").nth(2).locator("input")
+                self.assertTrue(folder.is_visible(), name)
+                folder.fill(f"{root}/made-{name}"); page.locator(".dialog [data-ok]").click()
+                page.wait_for_function(f"() => S.groups.some(g => g.name === {json.dumps(f'Made linked {name}')} && g.link && g.link.root === {json.dumps(f'{root}/made-{name}')})", timeout=5000)
+                self.assertTrue(os.path.isdir(f"{root}/made-{name}"), name)
+                made_id = page.evaluate(f"S.groups.find(g => g.name === {json.dumps(f'Made linked {name}')}).id")
+                self.req("POST", f"/api/groups/{made_id}/delete")
             for name, b in self.browsers.items():
                 ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
                 page = ctx.new_page()

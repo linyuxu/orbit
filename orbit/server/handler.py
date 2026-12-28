@@ -1597,12 +1597,19 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                 if machine and self.desk.federation:
                     fed = self.desk.federation
                     try:
-                        body = {"name": b.get("name", ""), "parent": fed.their_group(machine, parent)}
+                        body = {"name": b.get("name", ""), "parent": fed.their_group(machine, parent), **({"root": b["root"]} if b.get("root") else {})}
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                     code, r = fed.call(machine, "POST", "/api/groups", body)
                     return self._json((fed.shape_group(machine, r) or r) if isinstance(r, dict) and r.get("id") else r, code)
-                return self._json(self.desk.group_create(b.get("name", ""), parent))
+                g = self.desk.group_create(b.get("name", ""), parent)
+                if b.get("root"):  # {root}: linked to that folder as it is made (made too, when not there); refused: not made
+                    try:
+                        g = self.desk.group_link(g["id"], str(b["root"]), create=True)
+                    except ValueError:
+                        self.desk.group_delete(g["id"])
+                        raise
+                return self._json(g)
             m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest|link)", p)
             if m and self.desk.federation:  # one of another machine's groups: changed there
                 return self._remote_group(m.group(1), m.group(2), b)
@@ -1610,7 +1617,7 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             if m:  # a group's look, its home page's widgets, what is pinned to it, the folder it is linked to
                 gid, action = m.groups()
                 if action == "link":  # {root} ("": unlinked)
-                    return self._json(self.desk.group_link(gid, str(b.get("root") or "")))
+                    return self._json(self.desk.group_link(gid, str(b.get("root") or ""), bool(b.get("create"))))
                 if action == "style":
                     return self._json(self.desk.group_style(gid, b))
                 if action == "home":

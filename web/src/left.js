@@ -293,6 +293,10 @@ function dirPreset(dir) {
   const m = /^\/@([^/]+)(\/.*)?$/.exec(dir);
   return m ? { machine: m[1], cwd: (m[2] || "/").replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") } : { cwd: tilde(dir) };
 }
+/* A folder field of a dialog: completed from that machine's folders, the system's picker on this one. */
+const folderField = machine => ({
+  complete: q => api("GET", (machine ? `/api/remote/${machine}` : "") + "/api/complete-dir?q=" + encodeURIComponent(q.replace(/^\/@[^/]+/, ""))).then(d => d.dirs),
+  pick: () => machine ? `The picker shows this Mac's folders: type the folder on ${machineLabel(machine)}` : null, pickPrompt: "The group's folder" });
 /* Link a group to a folder, or unlink it (groups.py group_link: all its sessions in it, no subgroups of its own). */
 async function linkGroup(gid) {
   const g = groupOf(gid); if (!g) return;
@@ -301,7 +305,7 @@ async function linkGroup(gid) {
   const common = ss.length ? ss.map(s => strip(s.cwd)).reduce((a, b) => { while (a && b !== a && !b.startsWith(a.replace(/\/$/, "") + "/")) a = a.slice(0, Math.max(0, a.lastIndexOf("/"))); return a; }) : "";
   const v = await dialog({ title: `Link “${g.name}” to a folder`, ok: "Link",
     body: `Its subgroups become that folder's folders, and its sessions show where they work. A session is made in the folder or under it, and stays in this group: none is moved in or out.${g.remote ? ` The folder is on ${esc(machineLabel(g.remote))}.` : ""}`,
-    fields: [{ key: "root", label: "Folder", value: common ? (g.remote ? common.replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") : tilde(common)) : "~/" }],
+    fields: [{ key: "root", label: "Folder", value: common ? (g.remote ? common.replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") : tilde(common)) : "~/", ...folderField(g.remote || "") }],
     validate: v => v.root.trim() ? null : "Which folder?" });
   if (!v) return;
   try { await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: v.root.trim() }); toast(`“${g.name}” follows ${v.root.trim()}`); }
@@ -1114,11 +1118,24 @@ async function newGroup(parent = "", machine = "") {
   parent = typeof parent === "string" ? parent : "";  // (a click handler's event is not a parent)
   machine = parent ? groupMachine(parent) : typeof machine === "string" ? machine : "";  // (a group stays on its machine)
   const where = parent ? ` in ${groupPath(parent)}` : machine ? ` on ${machineLabel(machine)}` : "";
-  const v = await dialog({ title: `New group${where}`, fields: [{ key: "name", label: "Name" }], ok: "Create",
-    validate: v => groupNameError(v.name, "", parent, machine) });
+  const linkable = !parent || !linkRoot(parent);  // (a linked group's subgroups are its folders)
+  const v = await dialog({ title: `New group${where}`, ok: "Create",
+    fields: [{ key: "name", label: "Name" },
+             ...(linkable ? [{ key: "root", label: "Folder", value: "~/", ...folderField(machine) }] : [])],
+    render: (fbox, ctl) => {  // "Link to a folder": the folder field under it, shown when it is ticked
+      if (!linkable) return;
+      const fw = fbox.lastElementChild; fw.hidden = true;
+      const row = document.createElement("label"); row.className = "field check";
+      row.innerHTML = `<input type="checkbox"> <span>Link to a folder: its subgroups are that folder's folders, its sessions show where they work</span>`;
+      fbox.insertBefore(row, fw);
+      const cb = row.querySelector("input");
+      cb.addEventListener("change", () => { fw.hidden = !cb.checked; if (cb.checked) { const i = fw.querySelector("input"); i.focus(); i.select(); } });
+      ctl.link = { get: () => cb.checked, focusEl: cb, isOpen: () => false };
+    },
+    validate: v => groupNameError(v.name, "", parent, machine) || (v.link && !v.root.trim() ? "Which folder?" : null) });
   if (!v) return;
   try {
-    const g = await api("POST", "/api/groups", { name: v.name, parent, ...(machine ? { machine } : {}) });
+    const g = await api("POST", "/api/groups", { name: v.name, parent, ...(machine ? { machine } : {}), ...(v.link ? { root: v.root.trim() } : {}) });
     if (!S.groups.some(x => x.id === g.id)) S.groups.push(g);
     if (parent) { FOLDED.delete(parent); LS.set("folded", [...FOLDED]); }
     switchGroup(g.id, { quiet: true });

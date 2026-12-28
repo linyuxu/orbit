@@ -21,6 +21,9 @@
 .field label { display:block; font-size:calc(11px * var(--ui-k)); color:var(--ink-3); margin-bottom:4px; }
 .field input { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:var(--r-s); padding:7px 10px; font:calc(12px * var(--ui-k)) var(--font); color:var(--ink); }
 .field input:focus, .field input:focus-visible { border-color:var(--accent); outline:none; }
+.field[hidden] { display:none; }
+label.field.check { display:flex; align-items:flex-start; gap:8px; margin-bottom:10px; font-size:calc(12px * var(--ui-k)); color:var(--ink-2); cursor:default; }
+label.field.check input { width:auto; flex:none; margin:2px 0 0; padding:0; }  /* (a checkbox: not a text field's width) */
 .dialog .error { font-size:calc(11px * var(--ui-k)); color:var(--err); margin:-4px 0 8px; }
 .dialog .error:empty { display:none; }
 .dialog .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }

@@ -201,9 +201,10 @@ class Groups:
         if parent and self.group_root(parent):
             raise ValueError(f"“{self._group(parent)['name']}” is linked to a folder: its subgroups are its folders (New folder…)")
 
-    def group_link(self, gid: str, root: str) -> dict:
+    def group_link(self, gid: str, root: str, create: bool = False) -> dict:
         """Link a group to a folder (root "": unlink it). Its sessions must all be in that folder or under it, and it
-        has no subgroups of its own (they would be its folders)."""
+        has no subgroups of its own (they would be its folders). create: a folder not there yet is made (a new group
+        for new work)."""
         with self.lock:
             g = self._group(gid)
             root = (root or "").strip()
@@ -211,6 +212,11 @@ class Groups:
                 g.pop("link", None)
             else:
                 path = os.path.realpath(os.path.expanduser(root))
+                if create and not os.path.exists(path):
+                    try:
+                        os.makedirs(path)
+                    except OSError as e:
+                        raise ValueError(f"cannot create {path}: {e.strerror}") from None
                 if not os.path.isdir(path):
                     raise ValueError(f"not a folder: {path}")
                 if self._children(gid):

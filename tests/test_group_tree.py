@@ -65,6 +65,13 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         code, r = self.req("POST", f"/api/groups/{g}/link", {"root": ""}); self.assertEqual(code, 200, r)
         self.assertNotIn("link", r)
         self.assertEqual(self.req("POST", f"/api/sessions/{s1['id']}/update", {"group": h})[0], 200)
+        # made linked (New group → Link to a folder): its folder made when not there; refused, no group is made
+        code, n = self.req("POST", "/api/groups", {"name": "New work", "root": f"{root}/fresh"}); self.assertEqual(code, 200, n)
+        self.assertEqual((n["link"], os.path.isdir(f"{root}/fresh")), ({"root": f"{root}/fresh"}, True))
+        open(f"{root}/afile", "w").close()
+        code, r = self.req("POST", "/api/groups", {"name": "Not made", "root": f"{root}/afile"}); self.assertEqual(code, 400, r)
+        self.assertFalse(any(x["name"] == "Not made" for x in self.groups()))
+        self.req("POST", f"/api/groups/{n['id']}/delete")
         # deleted, a group's sessions do not go into a linked one
         self.assertEqual(self.req("POST", f"/api/groups/{h}/link", {"root": ""})[0], 200)
         self.assertEqual(self.req("POST", f"/api/groups/{sub}/delete")[0], 200)
