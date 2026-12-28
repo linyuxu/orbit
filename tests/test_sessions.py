@@ -624,6 +624,20 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertFalse(c["steered"])
         self.assertEqual((c["id"], c["text"], c["state"]), (2, "and then this", "queued"))  # its own request, next
 
+    def test_a_steer_while_compacting_waits_for_the_compaction(self):
+        """The CLI compacting the conversation: a steer goes as priority "next" ("now" aborted the compaction: the
+        card was cancelled and the CLI compacted again from scratch); the card says it is compacting."""
+        from orbit.drivers.claude import ClaudeDriver
+        evs = []
+        d = ClaudeDriver(session_id="x", cwd=self.work, model="", mode="default", emit=evs.append, resume=False)
+        self.assertEqual(json.loads(d.steer_line("a"))["priority"], "now")
+        d.handle({"type": "system", "subtype": "status", "status": "compacting"})
+        d.handle({"type": "system", "subtype": "status", "status": "compacting"})  # (every 30 s while it lasts)
+        self.assertEqual(json.loads(d.steer_line("b"))["priority"], "next")
+        d.handle({"type": "system", "subtype": "status", "status": None})
+        self.assertEqual(json.loads(d.steer_line("c"))["priority"], "now")
+        self.assertEqual([e.data["detail"] for e in evs if e.kind == "activity"], ["Compacting the conversation", ""])
+
     def test_steer_joins_the_running_request(self):
         s = self.new_session("steered")
         self.req("POST", f"/api/sessions/{s['id']}/send", {"text": "slow job"})

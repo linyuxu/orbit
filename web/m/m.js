@@ -7,6 +7,8 @@ let ES = null, esRetry = 0, esTimer = 0;
 
 async function loadAll() {
   const d = await api("GET", "/api/sessions");
+  BOOT.mark("sessions");
+  LS.set("list", { sessions: d.sessions, groups: d.groups, machines: d.machines || [] });  // (the next start shows it at once)
   setSessions(d.sessions, d.groups);
   S.machines = d.machines || [];
   renderList();
@@ -14,13 +16,25 @@ async function loadAll() {
   if (S.current) { renderNav(); renderComposer(); }
   loadLayoutTabs();  // (the tabs every screen shares: under their groups)
 }
-function setSessions(list, groups) {
+function setSessions(list, groups, cached = false) {
   S.sessions = new SessionMap(list.filter(s => !s.closed).map(s => [s.id, s]));
   if (groups) S.groups = groups;
   for (const sid of [...S.active.keys()]) { const s = S.sessions.get(sid); if (!s || s.state !== "working") S.active.delete(sid); }
   S.loaded = true;
-  fetchWorking();
+  if (!cached) fetchWorking();
 }
+/* The start, timed (page.log kind "boot", once a start): from the app's launch (the navigation) to the page's script,
+   the server's answers and the list on screen; "cached": the last list was shown first, from this phone. */
+const BOOT = {
+  t: {}, cached: false,
+  mark(k) { if (!(k in this.t)) this.t[k] = Math.round(performance.now()); },
+  send() {
+    const nav = performance.getEntriesByType("navigation")[0] || {};
+    const ms = v => v ? Math.round(v) : undefined;
+    try { api("POST", "/api/log", { kind: "boot", cached: this.cached, ...this.t, page: ms(nav.responseEnd), dom: ms(nav.domContentLoadedEventEnd),
+      sw: !!navigator.serviceWorker?.controller, online: navigator.onLine }).catch(() => {}); } catch {}
+  },
+};
 /* A session already working when the app opens: its running card (the list's "Working: …" and elapsed time). */
 function fetchWorking() {
   for (const s of S.sessions.values()) {
@@ -236,9 +250,20 @@ document.addEventListener("touchstart", () => {}, { passive: true });  // (iOS s
       navigator.serviceWorker.getRegistration("/m/").then(r => r && r.update()).catch(() => {});
     });
   }
-  try { const d = await api("GET", "/api/harnesses"); S.harnesses = d.harnesses || []; } catch (e) { if (e instanceof NotPaired) return; }
+  BOOT.mark("script");
+  // The last list at once (from this phone), then the server's: each answer waited for the one before (harnesses,
+  // then sessions), each a round trip over the tailnet, while the page showed a spinner.
+  const last = LS.get("list", null);
+  if (last && Array.isArray(last.sessions)) {
+    S.harnesses = LS.get("harnesses", []);
+    setSessions(last.sessions, last.groups, true); S.machines = last.machines || [];
+    if (!want) renderList();
+    BOOT.cached = true; BOOT.mark("shown");
+  }
+  const harnesses = api("GET", "/api/harnesses").then(d => { S.harnesses = d.harnesses || []; LS.set("harnesses", S.harnesses); BOOT.mark("harnesses"); })
+    .catch(e => { if (e instanceof NotPaired) throw e; });  // (without them: the built-in labels)
   api("GET", "/api/settings").then(st => { S.settings = st; }).catch(() => {});  // (what is turned on: Experimental's Ask, asides.js)
-  try { await loadAll(); }
+  try { await Promise.all([harnesses, loadAll()]); BOOT.mark("listed"); BOOT.send(); }
   catch (e) { if (e instanceof NotPaired) return; setOnline(false); $("#slist").innerHTML = `<div class="empty"><h2>Can't reach Orbit</h2>The Mac may be asleep or off the network. This reconnects by itself.${canChangeServer() ? `<br><br><button class="pill" data-chserver>Change server…</button>` : ""}</div>`; }
   reconnect();
   if (want && S.sessions.has(want)) {

@@ -120,8 +120,11 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
           <div id="xnote" hidden></div>
           <div class="xfoot" id="xfoot"></div>
         </div>
+      <!-- the handles (on the main pane's edges, where the panel meets it): the shell's at its foot (shell.js), the side
+           panel's at its right (side.js); each shows its panel, and hides it again while it is shown -->
+      <button id="shellpeek" hidden></button>
+      <button id="sidepeek" hidden></button>
       </div>
-      <button id="shellpeek" hidden></button>  <!-- the shell hidden: a handle at the main pane's foot brings it (shell.js) -->
       <div class="hsplit" id="hsplit" hidden title="Drag to resize (⌃⌥K ⌃⌥J)"></div>
       <section id="shell" hidden>
         <div class="shhead"><span class="t" id="shtitle"></span><span class="shkeys" id="shkeys"></span>
@@ -140,7 +143,6 @@ try { const p = JSON.parse(localStorage.getItem(window.top !== window ? "orbit.e
         <div id="sideweb" hidden></div>
         <div id="sideframes"></div>
       </section>
-      <button id="sidepeek" hidden></button>
     </main>
   <button id="quotebtn" title="Quote the selection into the input (⌘E: more)"></button>
     <footer id="statusbar">

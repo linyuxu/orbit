@@ -115,6 +115,11 @@ body.app #tabs { --drag-room:calc(84px * var(--ui-k)); }
 #shellpeek[hidden] { display:none; }
 #shellpeek:hover { color:var(--ink); background:var(--btn-hover); opacity:1; }
 #sidepeek:hover { color:var(--ink); background:var(--btn-hover); }
+/* Shown, the panel's handle stays where it was, smaller, and hides it: a chevron the way the panel goes. */
+#sidepeek.open { padding:9px 2px 9px 3px; opacity:.55; }
+#shellpeek.open { padding:0 9px; height:13px; opacity:.55; }
+#shellpeek.open svg { transform:rotate(90deg); }
+#sidepeek.open:hover, #shellpeek.open:hover { opacity:1; }
 #side { width:var(--sidew, 45%); min-width:120px; flex:none; display:flex; flex-direction:column; background:var(--bg); }
 #side .shead { height:calc(30px * var(--ui-k)); flex:none; display:flex; align-items:center; gap:calc(6px * var(--ui-k)); padding:0 calc(4px * var(--ui-k)); border-bottom:1px solid var(--line);
   background:var(--surface); font-size:calc(12px * var(--ui-k)); color:var(--ink-2); }

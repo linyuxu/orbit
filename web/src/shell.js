@@ -124,13 +124,17 @@ async function shellLost() {
   }
   SH.lost = false;
 }
-/* The shell hidden, a session in front: a handle at the main pane's foot (as the side panel's at its edge) shows it. */
+/* The shell's handle at the main pane's foot (as the side panel's at its edge): hidden, a session in front, it shows
+   the shell; shown, it sits on the shell's top edge and hides it (the same place both ways). */
 function shellPeek() {
   const p = $("#shellpeek"); if (!p || EMBED) return;
-  const s = cur(), on = !SH.shown && !!s && !S.file;
+  const s = cur(), on = SH.shown || (!!s && !S.file);
   p.hidden = !on;
-  if (on && !p.firstChild) p.innerHTML = `${I("terminal", 12)}<span>Shell</span>`;
-  if (on) p.title = `The shell in ${tilde(s.cwd)} (⌘J)`;
+  if (!on) return;
+  p.classList.toggle("open", SH.shown);
+  const html = SH.shown ? `${I("chev", 11)}` : `${I("terminal", 12)}<span>Shell</span>`;
+  if (p.innerHTML !== html) p.innerHTML = html;
+  p.title = SH.shown ? "Hide the shell (⌘J)" : `The shell in ${tilde(s.cwd)} (⌘J)`;
 }
 function applyShell() {
   shellEl.hidden = $("#hsplit").hidden = !SH.shown;
@@ -350,4 +354,4 @@ async function quickAsk() {
     }
   } catch (e) { toast(e.message); }
 }
-if (!EMBED) $("#shellpeek").addEventListener("click", () => showShell(true));
+if (!EMBED) $("#shellpeek").addEventListener("click", () => SH.shown ? hideShell() : showShell(true));

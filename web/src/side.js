@@ -267,9 +267,13 @@ function renderSide() {
   }
   $("#revbadge").classList.toggle("on", !!sp && sp.kind === "review");
   renderSideWeb(sp);
-  const peek = $("#sidepeek"), off = !!e && !!e.hidden;  // hidden side tabs: a handle at the right edge brings them back
-  peek.hidden = !off;
+  // The handle at the main pane's right edge: the side tabs hidden, it brings them back; shown, it sits on the
+  // panel's edge and hides it (the same place both ways).
+  const peek = $("#sidepeek"), off = !!e && !!e.hidden;
+  peek.hidden = !e || !e.list.length || EMBED;
+  peek.classList.toggle("open", !!e && !off);
   if (off) { peek.innerHTML = `${I("panel", 13)}<span>${e.list.length}</span>`; peek.title = `Show the side panel: ${e.list.map(sideTitle).join(", ")} (⌘\\)`; }
+  else if (e) { peek.innerHTML = I("chev", 11); peek.title = "Hide the side panel: its tabs are kept (⌘\\)"; }
   applySideWidth();
 }
 /* Hide the side panel (its tabs are kept) or show it again (⌘\, the panel's –, the handle at the right edge). */

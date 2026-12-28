@@ -265,6 +265,7 @@ class ClaudeDriver(ProcessDriver):
         self.first_call: dict[str, str] = {}  # background subagents: task id → the Agent call that started it
         self.resumed: dict[str, str] = {}  # a subagent resumed by a message: its Agent call → the call now showing it
         self.resume_calls: set[str] = set()  # the calls (SendMessage) that resumed a subagent
+        self.compacting = False  # the CLI is compacting the conversation (system status "compacting")
 
     # ------------------------------------------------------------------ process
     def program(self) -> list[str]:
@@ -319,8 +320,10 @@ class ClaudeDriver(ProcessDriver):
 
     def steer_line(self, text: str) -> str:
         """Mid-turn: the message joins the running turn now (priority "now": a command running in the foreground goes
-        to the background and the turn reads it at once, not when that step is done)."""
-        return self._user(text, priority="now")
+        to the background and the turn reads it at once, not when that step is done). While the conversation is being
+        compacted, "next": "now" aborts the compaction (the turn ends in error_during_execution, the CLI starts it
+        again and compacts from scratch: a minute or more each time); "next" joins the turn once it is done."""
+        return self._user(text, priority="next" if self.compacting else "now")
 
     def interrupt_line(self) -> str:
         return json.dumps({"type": "control_request", "request_id": uuid.uuid4().hex, "request": {"subtype": "interrupt"}})
@@ -531,7 +534,12 @@ class ClaudeDriver(ProcessDriver):
                                 if v == stopped:
                                     self.bg_calls.pop(k)
                                     self.emit(DriverEvent("bg_done", {"id": k, "status": "killed"}))
+        elif t == "system" and st == "status":
+            was, self.compacting = self.compacting, msg.get("status") == "compacting"
+            if self.compacting != was:
+                self.emit(DriverEvent("activity", {"detail": "Compacting the conversation" if self.compacting else ""}))
         elif t == "system" and st == "compact_boundary":
+            self.compacting = False
             self.emit(DriverEvent("compaction", {}))
         elif t == "system" and st == "init":  # the model in use (an alias resolved) and the slash commands it takes
             term = set(msg.get("terminal_slash_commands") or [])
@@ -542,6 +550,7 @@ class ClaudeDriver(ProcessDriver):
         elif t == "system" and st == "task_summary" and msg.get("detail"):
             self.emit(DriverEvent("activity", {"detail": str(msg["detail"])[:200]}))
         elif t == "result":
+            self.compacting = False
             text = msg.get("result")
             if not isinstance(text, str) or not text:
                 text = self.answer_so_far()

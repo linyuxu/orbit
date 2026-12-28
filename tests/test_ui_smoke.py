@@ -6158,19 +6158,35 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.req("POST", f"/api/sessions/{s1['id']}/close")
 
     def test_a_handle_opens_the_shell(self):
-        """The shell hidden and a session in front: a handle at the main pane's foot shows it (as the side panel's);
-        the shell shown, or a file in front: no handle."""
+        """The shell hidden and a session in front: a handle at the main pane's foot shows it; shown, the handle stays
+        on the shell's edge and hides it. The side panel's, at the main pane's right edge, the same."""
         sid = self.new_session("peek shell")["id"]
         for name, page in self.each():
             self.open(page)
             page.evaluate(f"switchTo({json.dumps(sid)}); hideShell(); 0"); page.wait_for_timeout(200)
-            self.assertTrue(page.locator("#shellpeek").is_visible(), name)
-            page.screenshot(path=f"/tmp/orbit-shellpeek-{name}.png")
-            page.locator("#shellpeek").click()
+            peek = page.locator("#shellpeek")
+            self.assertTrue(peek.is_visible(), name)
+            peek.click()
             page.wait_for_function("() => !document.querySelector('#shell').hidden", timeout=5000)
-            self.assertFalse(page.locator("#shellpeek").is_visible(), name)
-            page.evaluate("hideShell(); 0"); page.wait_for_timeout(100)
-            self.assertTrue(page.locator("#shellpeek").is_visible(), name)
+            self.assertTrue(peek.is_visible() and "open" in peek.get_attribute("class"), name)
+            hb, sb = peek.bounding_box(), page.locator("#hsplit").bounding_box()
+            self.assertLess(abs(hb["y"] + hb["height"] - sb["y"]), 3, name)  # (on the shell's edge)
+            page.screenshot(path=f"/tmp/orbit-shellpeek-{name}.png")
+            peek.click()
+            page.wait_for_function("() => document.querySelector('#shell').hidden", timeout=5000)
+            self.assertTrue(peek.is_visible(), name)
+            self.assertNotIn("open", peek.get_attribute("class") or "", name)
+            side = page.locator("#sidepeek")
+            self.assertFalse(side.is_visible(), name)  # (no side tabs: nothing to show)
+            page.evaluate("openSide({ kind: 'web', url: 'https://example.invalid/x', title: 'ex' }, { focus: false })"); page.wait_for_timeout(300)
+            self.assertTrue(side.is_visible() and "open" in side.get_attribute("class"), name)
+            side.click(); page.wait_for_timeout(200)
+            self.assertTrue(page.locator("#side").is_hidden(), name)
+            self.assertTrue(side.is_visible(), name)
+            self.assertNotIn("open", side.get_attribute("class") or "", name)
+            side.click(); page.wait_for_timeout(200)
+            self.assertTrue(page.locator("#side").is_visible(), name)
+            page.evaluate("closeSide(sideEntry().i); 0")
 
     def test_phone_shell_view(self):
         """The phone's third toggle: the session's shell in its folder (the Mac's ⌘J one), typed into and answering; the
@@ -6233,6 +6249,37 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertIn("request number 0", page.locator("#cards").inner_text(), name)
             finally:
                 ctx.close()
+
+    def test_phone_shows_its_last_list_at_once(self):
+        """The app started again: the sessions it listed last show at once, before the server answers (it answered
+        harnesses, then sessions, one after the other, while a spinner turned); the start's timings go to page.log."""
+        sid = self.new_session("listed before")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")  # (route sees its requests)
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function(f"() => S.sessions && S.sessions.has({json.dumps(sid)})", timeout=15000)
+                held = []
+                page.route("**/api/sessions", lambda r: held.append(r))
+                page.reload()
+                page.wait_for_function("() => typeof BOOT !== 'undefined' && BOOT.cached", timeout=10000)
+                self.assertIn("listed before", page.locator("#slist").inner_text(), name)
+                self.assertTrue(held, name)
+                self.assertNotIn("sessions", page.evaluate("BOOT.t"), name)  # (still waiting for the server)
+                for r in held:
+                    r.continue_()
+                page.unroute("**/api/sessions")
+                page.wait_for_function("() => 'listed' in BOOT.t", timeout=10000)
+                t = page.evaluate("BOOT.t")
+                self.assertLessEqual(t["shown"], t["sessions"], name)
+            finally:
+                ctx.close()
+        log = self.state / "page.log"
+        end = time.time() + 5
+        while time.time() < end and '"cached": true' not in (log.read_text() if log.exists() else ""):
+            time.sleep(0.1)
+        self.assertIn('"cached": true', log.read_text())
 
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
