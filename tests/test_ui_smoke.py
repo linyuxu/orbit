@@ -6125,6 +6125,38 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             self.req("POST", f"/api/sessions/{s1['id']}/close")
 
+    def test_new_session_like_this(self):
+        """New session like this (a session's menu, the phone's and the Mac's): the New session sheet starts from its
+        machine, folder, agent, model, effort, mode and group, a new conversation."""
+        gid = self.group("Like group")
+        d = Path(self.work) / "like-here"; d.mkdir(exist_ok=True)
+        hs = self.req("GET", "/api/harnesses")[1]["harnesses"]
+        model = next(h for h in hs if h["id"] == "claude")["models"][-1]["value"]
+        code, s1 = self.req("POST", "/api/sessions", {"cwd": str(d), "name": "the original", "group": gid, "mode": "plan", "model": model}); self.assertEqual(code, 200, s1)
+        try:
+            for name, b in self.browsers.items():
+                ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+                page = ctx.new_page()
+                try:
+                    page.goto(f"http://127.0.0.1:{self.port}/m/")
+                    page.wait_for_function(f"() => S.sessions && S.sessions.has({json.dumps(s1['id'])})", timeout=15000)
+                    page.evaluate(f"sessionMenu({json.dumps(s1['id'])}); 0")
+                    page.locator(".asheet .arow", has_text="New session like this").click(); page.wait_for_selector("#nf-cwd")
+                    w = "document.querySelector('.psheet').parentNode"
+                    self.assertEqual(page.locator("#nf-cwd").input_value(), str(d).replace(os.path.expanduser("~"), "~"), name)
+                    self.assertEqual(page.evaluate(f"[chipsValue({w}, 'group'), chipsValue({w}, 'mode'), document.querySelector('#nf-model').value]"), [gid, "plan", model], name)
+                    self.assertIn("like", page.locator(".psheet .ptitle").inner_text(), name)
+                finally:
+                    ctx.close()
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate(f"newSession(undefined, {{ like: {json.dumps(s1['id'])} }}); 0"); page.wait_for_selector(".dialog .field")
+                self.assertEqual(page.locator(".dialog .field.pick input").input_value(), str(d).replace(os.path.expanduser("~"), "~"), name)
+                self.assertIn("like", page.locator(".dialog .title").inner_text(), name)
+                page.keyboard.press("Escape")
+        finally:
+            self.req("POST", f"/api/sessions/{s1['id']}/close")
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

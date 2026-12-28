@@ -29,9 +29,10 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   // Fork to…: the dialog starts from the session forked (its machine, folder, harness, model, group); another machine
   // or folder makes a hand-over there (orbit/desk/forkto.py), the same ones the session's own fork
   const src = preset.fork ? S.sessions.get(preset.fork) : null;
+  const base = src || (preset.like ? S.sessions.get(preset.like) : null);  // ({like: sid}: New session like this, its settings to start from)
   if (!src && !preset.cwd && typeof gidArg === "string" && typeof linkRoot === "function" && linkRoot(gidArg)) preset = { ...preset, ...dirPreset(linkRoot(gidArg)) };  // (a group linked to a folder: there)
-  if (src) { preset = { ...preset, machine: src.remote || "", cwd: folderOf(src) }; gidArg = gidArg || src.group; }
-  const harness = src && S.harnesses.some(h => h.id === src.harness) ? src.harness : S.harnesses.some(h => h.id === last.harness) ? last.harness : S.harnesses[0].id;
+  if (base) { preset = { ...preset, machine: base.remote || "", cwd: folderOf(base) }; gidArg = gidArg || base.group; }
+  const harness = base && S.harnesses.some(h => h.id === base.harness) ? base.harness : S.harnesses.some(h => h.id === last.harness) ? last.harness : S.harnesses[0].id;
   let ctls = null;
   const gid = typeof gidArg === "string" ? gidArg : (S.group || (cur() ? cur().group : (S.groups[0] || {}).id));
   // Which machine: this one, or another (its folders, its harnesses); the group is this server's either way.
@@ -48,7 +49,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   const harnessOpts = m => S.harnesses.filter(h => !m || !h.local_only).map(h => ({ value: h.id, label: h.label }));
   let harnessNow = harness;
   const v = await dialog({
-    title: src ? `Fork “${src.name}” to…` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎", busy: src ? "Forking…" : "Starting…",
+    title: src ? `Fork “${src.name}” to…` : base ? `New session like “${base.name || sessionTitle(base)}”` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎", busy: src ? "Forking…" : "Starting…",
     ...(src ? { body: "Same machine and folder: it continues the conversation (another harness: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it as a file, it reads them, checks the working tree, reports and waits." } : {}),
     fields: [
       { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "unnamed (a name keeps it when the tab closes; e.g. softcensor review)" },
@@ -64,9 +65,9 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
         pick: true, machine: () => machine, pickPrompt: "The session's folder" },
       { key: "harness", label: "Harness", type: "dropdown", value: harness, options: harnessOpts(machine),
         onChange: h => { harnessNow = h; ctls.model.setOptions(modelsFor(h), ""); ctls.effort.setOptions(effortsFor(h), ""); ctls.mode.setOptions(modeOptions(h), ctls.mode.get()); } },
-      { key: "model", label: "Model", type: "dropdown", value: src ? (src.model || "") : harness === last.harness ? last.model : "", options: modelsFor(harness) },
-      { key: "effort", label: "Effort", type: "dropdown", value: src ? (src.effort || "") : harness === last.harness ? (last.effort || "") : "", options: effortsFor(harness) },
-      { key: "mode", label: "Mode", type: "dropdown", value: src && modesFor(harness).includes(src.mode) ? src.mode : modesFor(harness).includes(last.mode) ? last.mode : "default", options: modeOptions(harness) },
+      { key: "model", label: "Model", type: "dropdown", value: base ? (base.model || "") : harness === last.harness ? last.model : "", options: modelsFor(harness) },
+      { key: "effort", label: "Effort", type: "dropdown", value: base ? (base.effort || "") : harness === last.harness ? (last.effort || "") : "", options: effortsFor(harness) },
+      { key: "mode", label: "Mode", type: "dropdown", value: base && modesFor(harness).includes(base.mode) ? base.mode : modesFor(harness).includes(last.mode) ? last.mode : "default", options: modeOptions(harness) },
       { key: "group", label: "Group", type: "dropdown", value: gid, options: groupTree().map(({ g, depth }) => ({ value: g.id, label: "\u2003".repeat(depth) + g.name })) },
     ],
     render: (_, ctl) => { ctls = ctl; },
@@ -108,7 +109,8 @@ function tabMenu(sid = S.current, where) {
   menu([
     { label: "Rename", run: () => renameSession(sid) },
     EMBED ? null : { label: "Fork", key: "/fork-session", run: () => forkSession(sid) },
-    EMBED ? null : { label: "Fork to…", run: () => newSession(undefined, { fork: sid }) },  // another harness, machine or folder (a dialog)
+    EMBED ? null : { label: "Fork to…", run: () => newSession(undefined, { fork: sid }) },
+    EMBED ? null : { label: "New session like this…", run: () => newSession(undefined, { like: sid }) },  // (its settings; a new conversation)  // another harness, machine or folder (a dialog)
     EMBED ? null : { label: "Move to", sub: groups },
     { label: "Copy link", run: () => copyText(`orbit://session/${sid}`) },
     { label: "Copy resume command", run: () => copyResumeCommand(sid) },

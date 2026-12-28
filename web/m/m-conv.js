@@ -491,6 +491,7 @@ function sessionMenu(sid = S.current) {
   const s = S.sessions.get(sid); if (!s) return;
   const working = s.state === "working";
   actionSheet(sessionTitle(s), [
+    { label: "New session like this", icon: "plus", sub: "Its machine, folder, agent, model, mode and group; a new conversation", run: () => newSession({ like: s.id }) },
     { label: "Rename…", icon: "pencil", run: () => renameSession(s) },
     { label: `Mode: ${modeShort(s.mode)}`, icon: "gear", disabled: working, run: () => modeSheet(s) },
     { label: "Stop", icon: "stop", disabled: !working && !s.queued, run: () => sessionAction(s.id, "stop") },

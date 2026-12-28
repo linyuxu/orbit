@@ -53,12 +53,13 @@ const modeChipsHtml = (harness, mode) => chipsHtml("mode", modesForM(harness).ma
 /* Fork to… (preset {fork: sid}): the same sheet, started from the session forked (its machine, folder, agent, group,
    mode); the server makes it (orbit/desk/forkto.py): the same machine and folder continue the conversation (another
    agent: a hand-over), another machine or folder a hand-over there. */
-async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | {group, machine, cwd} (a group's or a folder's New session here)
+async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | {like: sid} (New session like this) | {group, machine, cwd} (a group's or a folder's New session here)
   const src = preset && preset.fork ? S.sessions.get(preset.fork) : null;
+  const base = src || (preset.like ? S.sessions.get(preset.like) : null);  // (its settings start the sheet: its machine, folder, agent, model, effort, mode, group)
   try { const d = await api("GET", "/api/harnesses"); if (d.harnesses && d.harnesses.length) S.harnesses = d.harnesses; } catch (e) { if (e instanceof NotPaired) return; }
   const last = LS.get("lastNew", { cwd: "~/", harness: "claude", mode: "acceptEdits", cwdOn: {} });
   const ups = (S.machines || []).filter(m => m.ok);
-  let machine = src && src.remote && ups.some(m => m.name === src.remote) ? src.remote : !src && preset.machine && ups.some(m => m.name === preset.machine) ? preset.machine : "";
+  let machine = base && base.remote && ups.some(m => m.name === base.remote) ? base.remote : !base && preset.machine && ups.some(m => m.name === preset.machine) ? preset.machine : "";
   const homeTilde = p => p.replace(/^\/(?:private\/)?(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~");
   const onIt = (s, m) => !s.fleet && (m ? s.remote === m : !s.remote);
   const folderOf = s => homeTilde(s.remote ? s.cwd.replace(/^\/@[^/]+/, "") : s.cwd);
@@ -66,32 +67,32 @@ async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | 
   const recent = m => [...new Set([lastOn(m), ...[...S.sessions.values()].filter(x => onIt(x, m)).map(folderOf)].filter(Boolean))].slice(0, 8);
   const harnessOpts = m => (S.harnesses.length ? S.harnesses : [{ id: "claude", label: "Claude Code" }]).filter(h => !m || !h.local_only)
     .map(h => ({ value: h.id, label: h.label, icon: harnessIcon(h.id, 16) }));
-  const firstHarness = m => { const o = harnessOpts(m); return (o.find(x => x.value === (src ? src.harness : last.harness)) || o[0]).value; };
+  const firstHarness = m => { const o = harnessOpts(m); return (o.find(x => x.value === (base ? base.harness : last.harness)) || o[0]).value; };
   // Groups: the chosen machine's (a session is in a group of its own machine), the last one used there first
   const groupsOn = m => S.groups.filter(g => (g.remote || "") === m);
-  const groupFor = m => (groupsOn(m).find(g => g.id === (src ? src.group : preset.group || last.group)) || groupsOn(m).find(g => g.id === last.group) || groupsOn(m)[0] || {}).id || "";
+  const groupFor = m => (groupsOn(m).find(g => g.id === (base ? base.group : preset.group || last.group)) || groupsOn(m).find(g => g.id === last.group) || groupsOn(m)[0] || {}).id || "";
   // Model (a list: the harness's models, its own default first) and effort (its levels), as the Mac's dialog
   const hOf = id => (S.harnesses || []).find(x => x.id === id) || {};
   const modelSel = (h, v) => { const ms = hOf(h).models || [], dflt = hOf(h).default_seen ? `Default · ${hOf(h).default_seen} (last run)` : "Default (the agent's own setting)";
     return `<select id="nf-model" class="tinput">${[{ value: "", label: dflt }, ...ms].map(o => `<option value="${esc(o.value)}"${o.value === v ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`; };
   const effortChips = (h, v) => { const es = hOf(h).efforts || [];
     return es.length ? chipsHtml("effort", [{ value: "", label: "default" }, ...es.map(e => ({ value: e, label: e }))], es.includes(v) ? v : "") : `<div class="opt">This agent has no effort setting.</div>`; };
-  const startModel = h => src ? (h === src.harness ? src.model || "" : "") : (h === last.harness ? last.model || "" : "");
-  const startEffort = h => src ? (h === src.harness ? src.effort || "" : "") : (h === last.harness ? last.effort || "" : "");
+  const startModel = h => base ? (h === base.harness ? base.model || "" : "") : (h === last.harness ? last.model || "" : "");
+  const startEffort = h => base ? (h === base.harness ? base.effort || "" : "") : (h === last.harness ? last.effort || "" : "");
   const groupChips = m => groupsOn(m).length ? chipsHtml("group", groupsOn(m).map(g => ({ value: g.id, label: groupPath(g.id) })), groupFor(m))
     : `<div class="opt">No groups there yet: its first group is made for it.</div>`;
   const w = pageSheet({
-    title: src ? `Fork “${sessionTitle(src)}” to…` : "New session", ok: src ? "Fork" : "Start",
+    title: src ? `Fork “${sessionTitle(src)}” to…` : base ? `New session like “${sessionTitle(base)}”` : "New session", ok: src ? "Fork" : "Start",
     body: (src ? `<div class="opt fnote">Same machine and folder: it continues the conversation (another agent: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it, it reads them, checks the working tree, reports and waits.</div>` : "") +
       (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: machineLabel("") }, ...ups.map(m => ({ value: m.name, label: machineLabel(m.name) }))], machine)}</div>` : "") +
       `<div class="field"><div class="flabel">Name <span class="opt">optional</span></div><input id="nf-name" class="tinput" autocapitalize="sentences" enterkeyhint="next" placeholder="From the folder (or rename it later)" value="${src ? esc(`${src.name} (fork)`) : ""}"></div>` +
-      `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(src ? folderOf(src) : preset.cwd || lastOn(machine))}">` +
+      `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(base ? folderOf(base) : preset.cwd || lastOn(machine))}">` +
       `<div class="sugg" id="nf-sugg"></div></div>` +
       `<div class="field"><div class="flabel">Agent</div><div id="nf-h">${chipsHtml("harness", harnessOpts(machine), firstHarness(machine))}</div></div>` +
       `<div class="field"><div class="flabel">Model</div><div id="nf-model-box">${modelSel(firstHarness(machine), startModel(firstHarness(machine)))}</div></div>` +
       `<div class="field"><div class="flabel">Effort</div><div id="nf-effort">${effortChips(firstHarness(machine), startEffort(firstHarness(machine)))}</div></div>` +
       `<div class="field"><div class="flabel">Group</div><div id="nf-g">${groupChips(machine)}</div></div>` +
-      `<div class="field"><div class="flabel">Mode</div><div id="nf-mode">${modeChipsHtml(firstHarness(machine), (src ? src.mode : last.mode) || "acceptEdits")}</div></div>` +
+      `<div class="field"><div class="flabel">Mode</div><div id="nf-mode">${modeChipsHtml(firstHarness(machine), (base ? base.mode : last.mode) || "acceptEdits")}</div></div>` +
       (src ? "" : `<div class="field"><div class="flabel">First request <span class="opt">optional</span></div><textarea id="nf-text" class="tinput area" rows="3" placeholder="What should the agent do?"></textarea></div>`) +
       `<div class="ferr" id="nf-err"></div>`,
     onOk: async w => {
