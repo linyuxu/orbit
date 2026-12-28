@@ -254,6 +254,8 @@ function renderSide() {
   if (ssid && !SIDE_SRV.loaded.has(ssid)) loadSideState(ssid);  // (a session's: from the server, once, then by events)
   const e = sideEntry(), sp = S.side;
   $("#side").hidden = !sp; $("#ssplit").hidden = !sp;
+  const lit = sp && sp.kind === "file" ? sp.path : "";  // (the file beside changed: the Files and Notes trees light it)
+  if (lit !== renderSide.lit) { renderSide.lit = lit; if (S.left.shown && (S.left.tab === "files" || S.left.tab === "notes")) setTimeout(renderLeft); }
   if (sp) ensureFrame(sp);
   for (const [id, fr] of FRAMES) fr.hidden = !sp || id !== sp.id;
   $("#side").classList.toggle("focused", sideFocused());

@@ -6092,6 +6092,39 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.locator(".fbrowse").count(), 0, name)
             page.keyboard.press("Escape")
 
+    def test_the_trees_light_the_file_in_front(self):
+        """The Files and Notes trees light the file in front: the one a click opened beside, the main pane's."""
+        d = Path(self.work) / "lit"; d.mkdir(exist_ok=True)
+        for f in ("a.txt", "b.txt"):
+            (d / f).write_text(f)
+        code, s1 = self.req("POST", "/api/sessions", {"cwd": str(d), "name": "lit"}); self.assertEqual(code, 200, s1)
+        lit = lambda page: page.evaluate("[...plist.querySelectorAll('.prow.cur .nm')].map(e => e.textContent)")
+        try:
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate(f"switchTo({json.dumps(s1['id'])}); closeAllSides(); S.left.shown = true; applyLeft(); setPanelTab('files'); 0")
+                row = lambda f: page.locator(f".prow[data-k='f:{d}|{f}']")
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps(f'f:{d}|a.txt')})", timeout=8000)
+                row("a.txt").click()  # (beside)
+                page.wait_for_function(f"() => S.side && S.side.path === {json.dumps(str(d / 'a.txt'))}", timeout=5000)
+                page.wait_for_function("() => [...plist.querySelectorAll('.prow.cur .nm')].some(e => e.textContent === 'a.txt')", timeout=3000)
+                page.evaluate(f"openFile({json.dumps(str(d / 'b.txt'))}, {{ pinned: true }}); 0")
+                page.wait_for_function("() => [...plist.querySelectorAll('.prow.cur .nm')].some(e => e.textContent === 'b.txt')", timeout=3000)
+                self.assertEqual(lit(page), ["b.txt"], name)  # (each main tab its own side: a.txt's is not in front now)
+                # Notes: the same
+                page.evaluate("closeAllSides(); setPanelTab('notes'); 0")
+                page.wait_for_function("() => !!S.vault", timeout=8000)
+                note = Path(page.evaluate("S.vault")) / f"lit-{name}.md"; note.write_text("# lit\n")
+                self.addCleanup(lambda n=note: n.unlink(missing_ok=True))
+                page.evaluate("refreshTree(S.vault, true); 0")
+                k = f"f:lit-{name}.md"
+                page.wait_for_function(f"() => PROWS.some(r => r.k === {json.dumps(k)})", timeout=8000)
+                page.locator(f".prow[data-k='{k}']").click()
+                page.wait_for_function(f"() => document.querySelector('.prow[data-k={json.dumps(k)}]').classList.contains('cur')", timeout=5000)
+                page.evaluate("closeAllSides(); 0")
+        finally:
+            self.req("POST", f"/api/sessions/{s1['id']}/close")
+
     def test_phone_conversation_wears_its_group_tint(self):
         hued = self.group("Hued", color="#1baf7a")
         plain = self.group("Plain")

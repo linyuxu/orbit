@@ -789,7 +789,7 @@ function renderFilesRoots() {
     S.pcursor = (PROWS.find(r => r.k === cur) || PROWS.find(r => r.kind === "root" && r.cur) || PROWS.find(r => r.kind !== "fsec") || {}).k || null;
   }
   if (S.filter && !PROWS.length) { hideTip(); plist.innerHTML = `<div class="pempty">Nothing matches “${esc(S.filter)}” in the open folders.</div>`; return; }
-  const curFile = S.file || "";
+  const curFiles = openFiles();  // (the files in front: the main pane's, the side's)
   plist.innerHTML = PROWS.map(r => {
     const kc = r.k === S.pcursor ? " kc" : "", guides = '<span class="ig"></span>'.repeat(r.depth || 0);
     if (r.kind === "new") return createRowHtml(r);
@@ -806,12 +806,12 @@ function renderFilesRoots() {
         (r.branch ? `<span class="fd br">${esc(r.branch)}</span>` : "") + (t && Object.keys(t.status || {}).length ? '<span class="dd2"></span>' : "") + `</div>`;
     }
     if (r.kind === "ldir") return `<div class="prow ft dir${kc}" data-k="${esc(r.k)}" data-tip="${esc(tilde(r.path))}">${guides}<span class="tw${r.open ? " open" : ""}">${I("chev", 10)}</span><span class="ic">${folderIcon(r.open)}</span><span class="nm">${esc(r.name)}</span></div>`;
-    if (r.kind === "lfile") return `<div class="prow ft${kc}${r.path === curFile ? " cur" : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(r.path))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.name)}</span><span class="nm">${esc(r.name)}</span></div>`;
+    if (r.kind === "lfile") return `<div class="prow ft${kc}${curFiles.has(r.path) ? " cur" : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(r.path))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.name)}</span><span class="nm">${esc(r.name)}</span></div>`;
     const t = S.trees.get(r.root);
     if (r.kind === "dir") return `<div class="prow ft dir${kc}" data-k="${esc(r.k)}" data-tip="${esc(tilde(r.root + "/" + r.rel))}">${guides}<span class="tw${r.open ? " open" : ""}">${I("chev", 10)}</span><span class="ic">${folderIcon(r.open)}</span><span class="nm">${hitName(r, basename(r.rel))}</span>${t && t.dirty.has(r.rel) ? '<span class="dd2"></span>' : ""}</div>`;
     const st = t && t.status[r.rel], letter = st === "?" ? "U" : st, full = r.root + "/" + r.rel;
     const name = r.flat ? r.rel : basename(r.rel);
-    return `<div class="prow ft${kc}${full === curFile ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(full))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span>` +
+    return `<div class="prow ft${kc}${curFiles.has(full) ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(full))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span>` +
       `<span class="nm">${hitName(r, name)}</span>${r.flat ? `<span class="fd">${esc(basename(r.root.replace(/^\/@[^/]+/, "")) || r.root)}</span>` : ""}${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
   }).join("");
   if (typeof opsDecorate === "function") opsDecorate();  // (fileops.js: draggable rows, the cut ones dimmed)
@@ -861,7 +861,7 @@ function renderFilesPanel() {
   const head = `<div class="thead" title="${esc(root)}"><span class="tp">${notesTab ? "Notes · " : ""}${esc(tilde(root))}</span><span class="tc">${notesTab ? `${(t.notes || []).length} notes`
     : `${t.git ? esc(t.branch || "git") : ""}${t.truncated ? " · first 20000" : ""}`}</span></div>`;
   if (!PROWS.length) { hideTip(); plist.innerHTML = head + `<div class="pempty">${S.filter ? `Nothing matches “${esc(S.filter)}”.` : notesTab ? "No notes yet: + makes one, ⌘⇧D opens this week's." : "Empty folder."}</div>`; return; }
-  const curRel = S.file ? relTo(root, S.file) : null;
+  const curRels = new Set([...openFiles()].map(p => relTo(root, p)));  // (the files in front: the main pane's, the side's)
   plist.innerHTML = head + PROWS.map(r => {
     const kc = r.k === S.pcursor ? " kc" : "";
     // A tree row (ui.md §6): an indent guide per depth, the twisty cell, the icon cell, the name; git status letter
@@ -876,7 +876,7 @@ function renderFilesPanel() {
     const letter = st === "?" ? "U" : st;
     let name = r.flat ? r.rel : basename(r.rel);
     if (notesTab) name = name.replace(/\.md$/i, "");
-    return `<div class="prow ft${kc}${r.rel === curRel ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(root + "/" + r.rel))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span><span class="nm">${hitName(r, name)}</span>${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
+    return `<div class="prow ft${kc}${curRels.has(r.rel) ? " cur" : ""}${st ? ` st-${esc(letter)}` : ""}" data-k="${esc(r.k)}" data-tip="${esc(tilde(root + "/" + r.rel))}">${guides}<span class="tw"></span><span class="ic">${fileIcon(r.rel)}</span><span class="nm">${hitName(r, name)}</span>${st ? `<span class="stl st-${esc(letter)}">${esc(letter)}</span>` : ""}</div>`;
   }).join("");
   if (typeof opsDecorate === "function") opsDecorate();  // (fileops.js: the rows that move; Notes' too)
   createFocus();
@@ -895,6 +895,14 @@ function revealCursor() {
 }
 /* Follow: the left panel shows what the keyboard is on: the main tab, or the side tab when it has the keyboard (its
    file, its session). */
+/* The files in front, lit in the Files and Notes trees: the main pane's and the side pane's (a click in the tree opens
+   one beside, so the main pane's alone left it unlit). */
+function openFiles() {
+  const out = new Set();
+  if (S.file && !isView(S.file)) out.add(S.file);
+  if (S.side && S.side.kind === "file" && S.side.path && !$("#side").hidden) out.add(S.side.path);
+  return out;
+}
 function followPanel() {
   if (EMBED || !S.follow || panelFocused()) return;
   const f = focusCtx();
