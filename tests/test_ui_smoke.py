@@ -5977,7 +5977,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         The phone draws the same tree."""
         import tempfile
         root = os.path.realpath(tempfile.mkdtemp())
-        for d in ("api/v2", "web", "docs"):
+        for d in ("api/v2", "web", "docs", ".agents"):
             os.makedirs(f"{root}/{d}")
         gid = self.group("Linked project")
         code, r = self.req("POST", f"/api/groups/{gid}/link", {"root": root}); self.assertEqual(code, 200, r)
@@ -5999,9 +5999,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.locator(f".prow[data-k='g:lf:{gid}:api']").click()
                 page.locator(f".prow[data-k='g:{gid}']").click(button="right")
                 page.wait_for_selector(".menu .row"); labels = page.locator(".menu .row").all_inner_texts()
-                self.assertTrue(any("Linked to" in x for x in labels) and any("New folder" in x for x in labels), (name, labels))
+                self.assertTrue(any("Settings" in x for x in labels) and any("New folder" in x for x in labels), (name, labels))
                 self.assertFalse(any("New subgroup" in x for x in labels), name)
+                self.assertFalse(page.evaluate(f"PROWS.some(r => r.k === 'g:lf:{gid}:.agents')"), name)  # (a dot folder: hidden)
                 page.keyboard.press("Escape")
+                # Settings…: linked, its folder; unticked and saved: an ordinary group; ticked again: linked
+                page.evaluate(f"groupSettings({json.dumps(gid)}); 0"); page.wait_for_selector(".dialog .field.check")
+                self.assertTrue(page.locator(".dialog .field.check input").is_checked(), name)
+                self.assertTrue(page.locator(".dialog .field").nth(2).locator("input").input_value().endswith(os.path.basename(root)), name)
+                page.locator(".dialog .field.check input").uncheck(); page.locator(".dialog [data-ok]").click()
+                page.wait_for_function(f"() => !groupOf({json.dumps(gid)}).link", timeout=5000)
+                page.evaluate(f"groupSettings({json.dumps(gid)}); 0"); page.wait_for_selector(".dialog .field.check")
+                page.locator(".dialog .field.check input").check(); page.locator(".dialog .field").nth(2).locator("input").fill(root)
+                page.evaluate("document.querySelector('.dialog [data-ok]').click(); 0")  # (the folder's completions open over it)
+                page.wait_for_function(f"() => (groupOf({json.dumps(gid)}).link || {{}}).root === {json.dumps(root)}", timeout=5000)
             # New group → Link to a folder: the folder field shows once ticked; the group is made linked
             for name, page in self.each():
                 self.open(page)

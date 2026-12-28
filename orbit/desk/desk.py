@@ -246,6 +246,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         if not cwd and group and self.group_root(group):  # (a group linked to a folder: there)
             cwd = self.group_root(group)
         cwd = os.path.realpath(os.path.expanduser(cwd or "~"))
+        group = self.linked_group_of(cwd) or group  # (in a folder a group is linked to: in that group)
         if group:
             self.check_in_group(group, cwd)
         if os.path.exists(cwd) and not os.path.isdir(cwd):
@@ -339,10 +340,11 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         if group is not None:
             if group not in {g["id"] for g in self.groups}:
                 raise ValueError(f"no such group: {group}")
-            if group != s.group:  # (a group linked to a folder: a session stays where it was made)
-                for g in (s.group, group):
-                    if self.group_root(g):
-                        raise ValueError(f"“{self._group(g)['name']}” is linked to a folder: a session is in it where it was made, never moved in or out")
+            if group != s.group:  # (a group linked to a folder has the sessions working in it, and only those)
+                owner = self.linked_group_of(s.cwd)
+                if owner:
+                    raise ValueError(f"it works in {self.group_root(owner)}, which “{self._group(owner)['name']}” is linked to: it stays in that group")
+                self.check_in_group(group, s.cwd)
             s.group, s.fleet = group, False  # a Fleet helper moved to a group becomes an ordinary session
         self.save()
         self._session_changed(s)

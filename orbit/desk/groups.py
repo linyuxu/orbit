@@ -6,9 +6,10 @@ siblings (case and every space ignored), and Fleet is Orbit's own at the top. De
 what it held (its sessions, its subgroups) up to its parent, so nothing is lost.
 
 A group may be linked to a folder ({"link": {"root": path}}, on its machine): its subgroups are then that folder's
-folders (the page draws them from its sessions' folders and the folder's own), not groups of their own, and a session
-is in it where it was made: made in the folder or under it, never moved in or out. Unlinked (the default) a group is
-as before.
+folders (the page draws them from its sessions' folders and the folder's own), not groups of their own, and every
+session of this machine that works in the folder or under it is in it: those there when it is linked come in from
+their groups, one made there later is made in it, and none is moved in or out (two linked folders, one in the other:
+the deeper one's group has it). Unlinked (the default) a group is as before, its sessions staying in it.
 """
 
 from __future__ import annotations
@@ -190,6 +191,15 @@ class Groups:
     def in_folder(cwd: str, root: str) -> bool:
         return cwd == root or cwd.startswith(root.rstrip("/") + "/")
 
+    def linked_group_of(self, cwd: str) -> str:
+        """The group linked to the deepest folder cwd is in ("": none)."""
+        best, depth = "", -1
+        for g in self.groups:
+            root = str((g.get("link") or {}).get("root") or "")
+            if root and self.in_folder(cwd, root) and len(root) > depth:
+                best, depth = g["id"], len(root)
+        return best
+
     def check_in_group(self, gid: str, cwd: str) -> None:
         """ValueError when a session in cwd may not be in group gid (linked to a folder it is not in)."""
         root = self.group_root(gid)
@@ -226,8 +236,16 @@ class Groups:
                     names = ", ".join(f"“{s.name or s.id[:8]}” ({s.cwd})" for s in out[:3]) + (f" and {len(out) - 3} more" if len(out) > 3 else "")
                     raise ValueError(f"not all its sessions are in {path}: {names}. Move them to another group first")
                 g["link"] = {"root": path}
+                claimed = [s for s in self.sessions.values()  # (this machine's sessions in its folder, from their groups)
+                           if not s.fleet and s.group != gid and self.linked_group_of(s.cwd) == gid]
+                for s in claimed:
+                    s.group = gid
         self._groups_changed()
-        return g
+        if root and claimed:
+            self.save()
+            for s in claimed:
+                self._session_changed(s)
+        return {**g, **({"claimed": [s.name or s.id[:8] for s in claimed]} if root else {})}
 
     def group_create(self, name: str, parent: str = "") -> dict:
         with self.lock:

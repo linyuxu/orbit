@@ -48,8 +48,13 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         self.assertIn("subgroups", r["error"])
         code, r = self.req("POST", f"/api/groups/{g}/link", {"root": f"{root}/a/b"}); self.assertEqual(code, 400, r)  # (a session outside)
         self.assertIn("not all its sessions", r["error"])
+        code, s5 = self.req("POST", "/api/sessions", {"cwd": f"{root}/a/b", "group": h}); self.assertEqual(code, 200, s5)  # (another group's, in the folder)
         code, r = self.req("POST", f"/api/groups/{g}/link", {"root": root + "/"}); self.assertEqual(code, 200, r)
         self.assertEqual(r["link"], {"root": root})
+        self.assertEqual(r["claimed"], [s5["name"] or s5["id"][:8]])  # (it came in)
+        groups_of = lambda: {x["id"]: x["group"] for x in self.req("GET", "/api/sessions")[1]["sessions"]}
+        self.assertEqual(groups_of()[s5["id"]], g)
+        code, s6 = self.req("POST", "/api/sessions", {"cwd": f"{root}/a", "group": h}); self.assertEqual((code, s6.get("group")), (200, g), s6)  # (made there: in it)
         self.assertEqual(next(x for x in self.groups() if x["id"] == g)["link"], {"root": root})
         # made in it: the folder or under it (none given: the folder itself); elsewhere: no
         code, s3 = self.req("POST", "/api/sessions", {"cwd": f"{root}/a/b", "group": g}); self.assertEqual(code, 200, s3)
@@ -75,7 +80,7 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         # deleted, a group's sessions do not go into a linked one
         self.assertEqual(self.req("POST", f"/api/groups/{h}/link", {"root": ""})[0], 200)
         self.assertEqual(self.req("POST", f"/api/groups/{sub}/delete")[0], 200)
-        for sid in (s1["id"], s2["id"], s3["id"], s4["id"]):
+        for sid in (s1["id"], s2["id"], s3["id"], s4["id"], s5["id"], s6["id"]):
             self.req("POST", f"/api/sessions/{sid}/close")
 
     def test_subgroups_three_levels_and_sibling_names(self):

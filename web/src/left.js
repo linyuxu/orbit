@@ -272,7 +272,7 @@ function linkedRows(gid, root, scored, depth, q) {
   for (const { s } of scored) { let r = rel(s.cwd); while (r) { dirs.add(r); r = up(r); } }
   const t = S.trees.get(root);
   if (!t && !LINK_ASKED.has(root)) { LINK_ASKED.add(root); refreshTree(root); }
-  if (t && t.index && !q) for (const d of (t.index.get("") || { dirs: [] }).dirs) dirs.add(d);
+  if (t && t.index && !q) for (const d of (t.index.get("") || { dirs: [] }).dirs) if (!basename(d).startsWith(".")) dirs.add(d);  // (.claude, .agents …: not unless a session works there)
   const out = [];
   const emit = (dir, d) => {
     for (const { s } of scored) if (rel(s.cwd) === dir) out.push({ kind: "session", gid, sid: s.id, depth: d, k: `s:${gid}:${s.id}` });
@@ -297,24 +297,44 @@ function dirPreset(dir) {
 const folderField = machine => ({
   complete: q => api("GET", (machine ? `/api/remote/${machine}` : "") + "/api/complete-dir?q=" + encodeURIComponent(q.replace(/^\/@[^/]+/, ""))).then(d => d.dirs),
   pick: () => machine ? `The picker shows this Mac's folders: type the folder on ${machineLabel(machine)}` : null, pickPrompt: "The group's folder" });
-/* Link a group to a folder, or unlink it (groups.py group_link: all its sessions in it, no subgroups of its own). */
-async function linkGroup(gid) {
+/* A group's settings, in one place (its right-click → Settings…): its name, the folder it is linked to (a checkbox, the
+   folder under it), and its look (Icon, colour, cover…). What changed is saved; a refusal keeps the dialog open. */
+async function groupSettings(gid) {
   const g = groupOf(gid); if (!g) return;
-  const ss = [...S.sessions.values()].filter(s => s.group === gid && !s.closed);
+  const shown = p => { const x = p.replace(/^\/@[^/]+/, ""); return g.remote ? x.replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") : tilde(x); };
+  const was = linkRoot(gid), wasRoot = was ? shown(was) : "";
   const strip = p => p.replace(/^\/@[^/]+/, "");
+  const ss = [...S.sessions.values()].filter(s => s.group === gid && !s.closed);
   const common = ss.length ? ss.map(s => strip(s.cwd)).reduce((a, b) => { while (a && b !== a && !b.startsWith(a.replace(/\/$/, "") + "/")) a = a.slice(0, Math.max(0, a.lastIndexOf("/"))); return a; }) : "";
-  const v = await dialog({ title: `Link “${g.name}” to a folder`, ok: "Link",
-    body: `Its subgroups become that folder's folders, and its sessions show where they work. A session is made in the folder or under it, and stays in this group: none is moved in or out.${g.remote ? ` The folder is on ${esc(machineLabel(g.remote))}.` : ""}`,
-    fields: [{ key: "root", label: "Folder", value: common ? (g.remote ? common.replace(/^\/(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~") : tilde(common)) : "~/", ...folderField(g.remote || "") }],
-    validate: v => v.root.trim() ? null : "Which folder?" });
-  if (!v) return;
-  try { await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: v.root.trim() }); toast(`“${g.name}” follows ${v.root.trim()}`); }
-  catch (e) { toast(e.message, 8000); }
-}
-async function unlinkGroup(gid) {
-  const g = groupOf(gid); if (!g) return;
-  try { await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: "" }); toast(`“${g.name}” is an ordinary group again`); }
-  catch (e) { toast(e.message); }
+  let claimed = [];
+  const v = await dialog({ title: `Settings of ${groupPath(gid)}`, ok: "Save", focus: "",
+    body: g.remote ? `On ${machineLabel(g.remote)}: its folder is that machine's.` : "",
+    fields: [{ key: "name", label: "Name", value: g.name },
+             { key: "root", label: "Folder", value: wasRoot || (common ? shown(common) : "~/"), ...folderField(g.remote || "") }],
+    render: (fbox, ctl) => {
+      const fw = fbox.lastElementChild; fw.hidden = !was;
+      const row = document.createElement("label"); row.className = "field check";
+      row.innerHTML = `<input type="checkbox"${was ? " checked" : ""}> <span>Linked to a folder: its subgroups are the folder's folders, and every session working in it is in this group (those there now come in from their groups)</span>`;
+      fbox.insertBefore(row, fw);
+      const cb = row.querySelector("input");
+      cb.addEventListener("change", () => { fw.hidden = !cb.checked; if (cb.checked) { const i = fw.querySelector("input"); i.focus(); i.select(); } });
+      ctl.link = { get: () => cb.checked, focusEl: cb, isOpen: () => false };
+    },
+    extra: [{ label: "Icon, colour, cover…", run: () => groupLookDialog(gid) }],
+    validate: async v => {
+      const name = v.name.trim();
+      if (name !== g.name) { const e = groupNameError(name, gid, g.parent || "", g.remote || ""); if (e) return e; }
+      if (v.link && !v.root.trim()) return "Which folder?";
+      try {
+        if (name !== g.name) await api("POST", `/api/groups/${encodeURIComponent(gid)}/rename`, { name });
+        if (v.link !== !!was || (v.link && v.root.trim() !== wasRoot)) {
+          const r = await api("POST", `/api/groups/${encodeURIComponent(gid)}/link`, { root: v.link ? v.root.trim() : "" });
+          claimed = r.claimed || [];
+        }
+      } catch (e) { return e.message; }
+      return null;
+    } });
+  if (v && claimed.length) toast(`${claimed.length} session${claimed.length === 1 ? "" : "s"} came into “${v.name.trim()}” from other groups (${claimed.slice(0, 3).join(", ")}${claimed.length > 3 ? "…" : ""})`, 7000);
 }
 function sessionRows() {
   if (S.left.byFolder) return folderRows();
@@ -1049,12 +1069,8 @@ function groupMenu(gid, where) {
     { label: "New session here", key: "⌘N", run: () => newSession(gid) },
     linkRoot(gid) ? { label: "New folder…", run: () => newFolderIn(linkRoot(gid)) }
                   : { label: "New subgroup…", disabled: deep >= GROUP_DEPTH, run: () => newGroup(gid) },
-    linkRoot(gid) ? { label: `Linked to ${tilde(linkRoot(gid).replace(/^\/@[^/]+/, ""))}`, sub: () => [
-        { label: "Show in Files", run: () => revealFolder(linkRoot(gid), "") },
-        { label: "Unlink (an ordinary group again)", run: () => unlinkGroup(gid) }] }
-      : { label: "Link to a folder…", run: () => linkGroup(gid) },
+    { label: "Settings…", run: () => groupSettings(gid) },
     { label: "Rename group", key: "⌘R", run: () => renameGroup(gid) },
-    { label: "Its look: icon, colour, cover…", run: () => groupLookDialog(gid) },
     { label: "Open its home", disabled: groupMuted(gid), run: () => openHome(gid) },
     groupMuted(gid) && !mutedGids().has(gid) ? { label: "Unmute (its parent group is muted)", disabled: true }
       : { label: mutedGids().has(gid) ? "Unmute" : "Mute", run: () => { const on = !mutedGids().has(gid); setGroupMuted(gid, on);
