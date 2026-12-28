@@ -62,7 +62,7 @@ function subRow(g, inSec = null) {
   const open = inList && SUB_OPEN.has(g.id);
   const row = `<button class="frow grow${inList ? " fold" : ""}${open ? " open" : ""}" data-sub="${esc(g.id)}"${inList ? ` aria-expanded="${open}"` : ""} style="${g.color ? `--gc:${esc(g.color)}` : ""}">` +
     `<span class="fi">${groupIcon(g, 16) || I("folder", 15)}</span><span class="nm"${inList ? ` data-home="${esc(g.id)}"` : ""}>${esc(g.name)}</span>` +
-    `<span class="wh">${working ? `${working}/` : ""}${ss.length}</span><span class="chv">${I("chev", 12)}</span></button>`;
+    `<span class="wh">${working ? `${working}/` : ""}${ss.length}</span>${inList ? `<span class="gmore" data-gmenu="${esc(g.id)}" role="button" aria-label="${esc(g.name)}: menu">${I("more", 16)}</span>` : ""}<span class="chv">${I("chev", 12)}</span></button>`;
   if (!inList) return row;
   const own = [...S.sessions.values()].filter(s => s.group === g.id && !s.fleet);
   return row + (open ? `<div class="subrows">${groupRowsHtml(own, g.id, inSec)}</div>` : "");
@@ -85,7 +85,7 @@ function linkedRowsHtml(ss, gid, root, inSec) {
       const inside = ss.filter(s => { const r = rel(s.cwd); return r === f || (r || "").startsWith(f + "/"); });
       const key = `${gid}:${f}`, open = !LF_SHUT.has(key), working = inside.filter(isMoving).length;
       return `<button class="frow grow fold lfold${open ? " open" : ""}" data-lf="${esc(key)}" aria-expanded="${open}"><span class="fi">${I("folder", 15)}</span>` +
-        `<span class="nm">${esc(f.split("/").pop())}</span><span class="wh">${working ? `${working}/` : ""}${inside.length}</span><span class="chv">${I("chev", 12)}</span></button>` +
+        `<span class="nm">${esc(f.split("/").pop())}</span><span class="wh">${working ? `${working}/` : ""}${inside.length}</span><span class="gmore" data-lfmenu="${esc(key)}" role="button" aria-label="Folder menu">${I("more", 16)}</span><span class="chv">${I("chev", 12)}</span></button>` +
         (open ? `<div class="subrows">${emit(f)}</div>` : "");
     }).join("");
   return emit("");
@@ -192,11 +192,29 @@ function mutedSheet(gid) {
 }
 function mutedChanged() { if (S.loaded) renderList(); }
 /* A long-press on a group (its head, or a subgroup's row): Mute, on this phone only. */
+/* A group's menu (its ⋯, or a long press on its head or a subgroup's row): a new session in it (a linked group: in its
+   folder), its page, Mute. A linked group's folder: a new session in that folder. */
+const asMachine = p => p.replace(/^\/@[^/]+/, "").replace(/^\/(?:private\/)?(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~");
+function newSessionIn(gid, dir = "") {
+  const g = S.groups.find(x => x.id === gid), root = dir || (g && g.link && g.link.root) || "";
+  newSession({ group: gid, machine: g ? g.remote || "" : "", ...(root ? { cwd: asMachine(root) } : {}) });
+}
 function groupPressSheet(gid) {
   const g = S.groups.find(x => x.id === gid); if (!g) return;
   if (groupMuted(gid)) { mutedSheet(gid); return; }
-  actionSheet(g.name, [{ label: "Mute on this phone", sub: "Its name alone, greyed; its sessions run on", icon: "x",
-    run: () => { setGroupMuted(gid, true); toast(`Muted “${g.name}” on this phone`); } }]);
+  const root = g.link && g.link.root;
+  actionSheet(groupPath(gid), [
+    { label: "New session here", sub: root ? `In ${asMachine(root)}` : `In “${g.name}”`, icon: "plus", run: () => newSessionIn(gid) },
+    { label: "Open its page", sub: "Its sessions, subgroups, pins, schedules", icon: "chev", run: () => openGroupPage(gid) },
+    { label: "Mute on this phone", sub: "Its name alone, greyed; its sessions run on", icon: "x",
+      run: () => { setGroupMuted(gid, true); toast(`Muted “${g.name}” on this phone`); } }]);
+}
+function folderPressSheet(key) {
+  const [gid, ...rest] = key.split(":"), rel = rest.join(":"), g = S.groups.find(x => x.id === gid); if (!g || !g.link) return;
+  const path = g.link.root + "/" + rel;
+  actionSheet(asMachine(path), [
+    { label: "New session here", sub: `In “${g.name}”`, icon: "plus", run: () => newSessionIn(gid, path) },
+    { label: "Copy its path", icon: "folder", run: () => { navigator.clipboard.writeText(path.replace(/^\/@[^/]+/, "")).then(() => toast("Copied"), () => toast(path)); } }]);
 }
 function openGroupPage(gid) { if (groupMuted(gid)) { mutedSheet(gid); return; } MD_FILES.clear(); pushPage(groupPage(gid), "sessions"); }  // (its notes and pins read fresh)
 function rowHtml(s, inSec) {  // inSec: in its machine's section (no machine tag)
@@ -259,7 +277,7 @@ function renderList() {
     const working = all.filter(isMoving).length;
     return `<section class="grp${shut ? " shut" : ""}"><button class="shead" data-fold="${esc(v.gid)}" aria-expanded="${!shut}">` +
       `${v.fleet ? `<span class="gstar">${I("zap", 12)}</span>` : groupIcon(S.groups.find(g => g.id === v.gid), 14)}<span class="gn"${v.kids ? ` data-home="${esc(v.gid)}"` : ""}>${esc(v.name)}</span>` +
-      `<span class="chev">${I("chevd", 12)}</span><span class="cnt">${working ? `${working}/` : ""}${all.length}</span></button>` +
+      `<span class="chev">${I("chevd", 12)}</span><span class="cnt">${working ? `${working}/` : ""}${all.length}</span>${v.fleet || v.gid.startsWith("other") ? "" : `<span class="gmore" data-gmenu="${esc(v.gid)}" role="button" aria-label="${esc(v.name)}: menu">${I("more", 16)}</span>`}</button>` +
       (shut ? "" : `<div class="rows">${groupRowsHtml(v.ss, v.gid, inSec)}</div>`) + `</section>`;
   };
   /* A machine's section: its head (an icon, its name, whether it answers, a hairline, working/all of its sessions; a
@@ -294,18 +312,23 @@ const PRESS = { tm: 0, x: 0, y: 0, fired: false };
 $("#slist").addEventListener("pointerdown", e => {
   if (e.button > 0) return;
   const o = e.target.closest("[data-open]");
-  const gEl = !o && e.target.closest("[data-fold], [data-sub], [data-muted]");  // (a group: its head or a subgroup's row)
+  const lf = !o && e.target.closest("[data-lf]");  // (a linked group's folder)
+  const gEl = !o && !lf && e.target.closest("[data-fold], [data-sub], [data-muted]");  // (a group: its head or a subgroup's row)
   const gid = gEl && (gEl.dataset.sub || gEl.dataset.muted || gEl.dataset.fold);
-  if (!o && !(gid && S.groups.some(g => g.id === gid))) return;
+  if (!o && !lf && !(gid && S.groups.some(g => g.id === gid))) return;
   PRESS.fired = false; PRESS.x = e.clientX; PRESS.y = e.clientY;
   clearTimeout(PRESS.tm);
-  PRESS.tm = setTimeout(() => { PRESS.fired = true; if (navigator.vibrate) navigator.vibrate(8); o ? sessionMenu(o.dataset.open) : groupPressSheet(gid); }, 520);
+  PRESS.tm = setTimeout(() => { PRESS.fired = true; if (navigator.vibrate) navigator.vibrate(8); o ? sessionMenu(o.dataset.open) : lf ? folderPressSheet(lf.dataset.lf) : groupPressSheet(gid); }, 520);
 });
 $("#slist").addEventListener("pointermove", e => { if (Math.hypot(e.clientX - PRESS.x, e.clientY - PRESS.y) > 10) clearTimeout(PRESS.tm); });
 for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("#slist").addEventListener(ev, () => clearTimeout(PRESS.tm));
 $("#slist").addEventListener("contextmenu", e => { if (e.target.closest("[data-open]")) e.preventDefault(); });
 $("#slist").addEventListener("click", e => {
   if (PRESS.fired) { PRESS.fired = false; e.preventDefault(); return; }
+  const gm = e.target.closest("[data-gmenu]");  // a group's ⋯
+  if (gm) { groupPressSheet(gm.dataset.gmenu); return; }
+  const fm = e.target.closest("[data-lfmenu]");  // a linked folder's ⋯
+  if (fm) { folderPressSheet(fm.dataset.lfmenu); return; }
   const mu = e.target.closest("[data-muted]");
   if (mu) { mutedSheet(mu.dataset.muted); return; }
   const hm = e.target.closest("[data-home]");  // a group's name: its home page (the chevron folds it)

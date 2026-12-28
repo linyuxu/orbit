@@ -5931,6 +5931,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertEqual(page.locator(f"#slist .subrows [data-sub='{deep['id']}']").count(), 1, name)  # (its own subgroup, shut)
                 page.locator(f"#slist [data-sub='{sub['id']}'] .chv").click()
                 page.wait_for_function(f"() => !document.querySelector('#slist [data-open={json.dumps(inner)}]')", timeout=3000)
+                page.locator(f"#slist [data-sub='{sub['id']}'] [data-gmenu]").click()  # (a subgroup's ⋯: its menu)
+                page.locator(".asheet .arow", has_text="New session here").click(); page.wait_for_selector("#nf-cwd")
+                self.assertEqual(page.evaluate("chipsValue(document.querySelector('.psheet').parentNode, 'group')"), sub["id"], name)
+                page.evaluate("closeSheets(); 0"); page.wait_for_timeout(300)
                 page.locator(f"#slist [data-sub='{sub['id']}'] .nm").click()
                 page.wait_for_function("() => GROUP_PAGES.size > 0", timeout=3000)
             finally:
@@ -6046,6 +6050,18 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                     page.locator(f"#slist [data-lf='{gid}:api']").click()
                     page.wait_for_function(f"() => !document.querySelector('#slist [data-open={json.dumps(made['in v2'])}]')", timeout=3000)
                     self.assertEqual(page.locator(f"#slist [data-open='{made['at the top']}']").count(), 1, name)
+                    # its ⋯: New session here, in its folder and in it; a folder's ⋯: in that folder
+                    page.locator(f"#slist [data-gmenu='{gid}']").click()
+                    page.locator(".asheet .arow", has_text="New session here").click()
+                    page.wait_for_selector("#nf-cwd")
+                    self.assertEqual(page.locator("#nf-cwd").input_value(), root.replace(os.path.expanduser("~"), "~"), name)
+                    self.assertEqual(page.evaluate("chipsValue(document.querySelector('.psheet').parentNode, 'group')"), gid, name)
+                    page.evaluate("closeSheets(); 0"); page.wait_for_timeout(300)
+                    page.locator(f"#slist [data-lfmenu='{gid}:api']").click()
+                    page.locator(".asheet .arow", has_text="New session here").click()
+                    page.wait_for_selector("#nf-cwd")
+                    self.assertEqual(page.locator("#nf-cwd").input_value(), (root + "/api").replace(os.path.expanduser("~"), "~"), name)
+                    page.evaluate("closeSheets(); 0")
                 finally:
                     page.evaluate("localStorage.clear()"); ctx.close()
         finally:

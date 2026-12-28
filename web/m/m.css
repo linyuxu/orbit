@@ -765,6 +765,9 @@ body.vcall #conv { padding-bottom:calc(var(--callfoot, 290px) - var(--callorb, 1
 .frow.grow .chv { flex:none; margin-left:8px; color:var(--ink-3); display:flex; }
 .frow.grow.fold .chv { transition:transform .2s var(--ease); }
 .frow.grow.fold.open .chv { transform:rotate(90deg); }  /* (a subgroup open in place: its chevron down, as a group's head) */
+#slist .gmore { flex:none; width:34px; height:30px; margin:-6px -6px -6px 4px; display:grid; place-items:center; color:var(--ink-3); border-radius:8px; }  /* (a group's ⋯: its menu) */
+#slist .gmore:active { background:var(--hover); }
+#slist .shead .gmore { margin-left:2px; margin-right:-10px; }
 #slist .subrows { margin-left:22px; box-shadow:inset 1px 0 0 var(--line); }  /* (its rows a step in, a hairline down their side) */
 .glist .frow { display:flex; align-items:center; width:100%; min-height:44px; padding:0 var(--pad, 16px); border:0; background:none; font:inherit; color:inherit; text-align:left; gap:0; }
 .glist .frow .fi { flex:none; width:24px; display:flex; justify-content:center; color:var(--ink-3); margin-right:10px; }

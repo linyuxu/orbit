@@ -53,12 +53,12 @@ const modeChipsHtml = (harness, mode) => chipsHtml("mode", modesForM(harness).ma
 /* Fork to… (preset {fork: sid}): the same sheet, started from the session forked (its machine, folder, agent, group,
    mode); the server makes it (orbit/desk/forkto.py): the same machine and folder continue the conversation (another
    agent: a hand-over), another machine or folder a hand-over there. */
-async function newSession(preset) {
+async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | {group, machine, cwd} (a group's or a folder's New session here)
   const src = preset && preset.fork ? S.sessions.get(preset.fork) : null;
   try { const d = await api("GET", "/api/harnesses"); if (d.harnesses && d.harnesses.length) S.harnesses = d.harnesses; } catch (e) { if (e instanceof NotPaired) return; }
   const last = LS.get("lastNew", { cwd: "~/", harness: "claude", mode: "acceptEdits", cwdOn: {} });
   const ups = (S.machines || []).filter(m => m.ok);
-  let machine = src && src.remote && ups.some(m => m.name === src.remote) ? src.remote : "";
+  let machine = src && src.remote && ups.some(m => m.name === src.remote) ? src.remote : !src && preset.machine && ups.some(m => m.name === preset.machine) ? preset.machine : "";
   const homeTilde = p => p.replace(/^\/(?:private\/)?(?:home\/[^/]+|Users\/[^/]+|root)(?=\/|$)/, "~");
   const onIt = (s, m) => !s.fleet && (m ? s.remote === m : !s.remote);
   const folderOf = s => homeTilde(s.remote ? s.cwd.replace(/^\/@[^/]+/, "") : s.cwd);
@@ -69,7 +69,7 @@ async function newSession(preset) {
   const firstHarness = m => { const o = harnessOpts(m); return (o.find(x => x.value === (src ? src.harness : last.harness)) || o[0]).value; };
   // Groups: the chosen machine's (a session is in a group of its own machine), the last one used there first
   const groupsOn = m => S.groups.filter(g => (g.remote || "") === m);
-  const groupFor = m => (groupsOn(m).find(g => g.id === (src ? src.group : last.group)) || groupsOn(m)[0] || {}).id || "";
+  const groupFor = m => (groupsOn(m).find(g => g.id === (src ? src.group : preset.group || last.group)) || groupsOn(m).find(g => g.id === last.group) || groupsOn(m)[0] || {}).id || "";
   // Model (a list: the harness's models, its own default first) and effort (its levels), as the Mac's dialog
   const hOf = id => (S.harnesses || []).find(x => x.id === id) || {};
   const modelSel = (h, v) => { const ms = hOf(h).models || [], dflt = hOf(h).default_seen ? `Default · ${hOf(h).default_seen} (last run)` : "Default (the agent's own setting)";
@@ -85,7 +85,7 @@ async function newSession(preset) {
     body: (src ? `<div class="opt fnote">Same machine and folder: it continues the conversation (another agent: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it, it reads them, checks the working tree, reports and waits.</div>` : "") +
       (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: machineLabel("") }, ...ups.map(m => ({ value: m.name, label: machineLabel(m.name) }))], machine)}</div>` : "") +
       `<div class="field"><div class="flabel">Name <span class="opt">optional</span></div><input id="nf-name" class="tinput" autocapitalize="sentences" enterkeyhint="next" placeholder="From the folder (or rename it later)" value="${src ? esc(`${src.name} (fork)`) : ""}"></div>` +
-      `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(src ? folderOf(src) : lastOn(machine))}">` +
+      `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(src ? folderOf(src) : preset.cwd || lastOn(machine))}">` +
       `<div class="sugg" id="nf-sugg"></div></div>` +
       `<div class="field"><div class="flabel">Agent</div><div id="nf-h">${chipsHtml("harness", harnessOpts(machine), firstHarness(machine))}</div></div>` +
       `<div class="field"><div class="flabel">Model</div><div id="nf-model-box">${modelSel(firstHarness(machine), startModel(firstHarness(machine)))}</div></div>` +
@@ -151,7 +151,7 @@ async function newSession(preset) {
     modesNow(); modelsNow();
   });
 }
-$("#newbtn").addEventListener("click", newSession);
+$("#newbtn").addEventListener("click", () => newSession());
 
 /* ===================================================================== Settings: this server, the others, Desktop layout */
 function serverName() {
