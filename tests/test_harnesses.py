@@ -972,6 +972,16 @@ class AcpTest(HarnessCases, unittest.TestCase):
         f = self.store / "messages.log"
         return [m for m in (json.loads(l) for l in f.read_text().splitlines()) if m.get("method") == method]
 
+    def test_a_bare_tool_id_is_named_by_its_kind(self):
+        """Grok titles a tool call with its id (read_file, run_terminal_command): the step is named by ACP's kind, as
+        the other harnesses' are; a title of the agent's own words stays."""
+        from orbit.drivers.acp import _tool_name
+        self.assertEqual(_tool_name({"title": "read_file", "kind": "read"}), "Read")
+        self.assertEqual(_tool_name({"title": "run_terminal_command", "kind": "execute"}), "Bash")
+        self.assertEqual(_tool_name({"title": "Reading a.txt", "kind": "read"}), "Reading a.txt")
+        self.assertEqual(_tool_name({"title": "x_keyword_search", "kind": "other"}), "x_keyword_search")
+        self.assertEqual(_tool_name({"kind": "fetch"}), "WebFetch")
+
     def test_listed_with_models(self):
         super().test_listed_with_models()
         h = {x["id"]: x for x in self.req("GET", "/api/harnesses")[1]["harnesses"]}

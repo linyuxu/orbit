@@ -8,6 +8,10 @@ Entries are a JSON list in ~/.orbit/acp-agents.json ($ORBIT_ACP_AGENTS: another 
       "models": ["gemini-2.5-pro"], "modes": {"plan": "plan", "acceptEdits": "auto_edit", "bypassPermissions": "yolo"}}]
 
 id names the harness (a built-in's id is refused); modes maps Orbit's modes to the agent's mode ids (session/set_mode).
+Grok (`grok agent stdio`, signed in once with `grok login`; its --model goes before stdio, hence the sh):
+
+    {"id": "grok", "label": "Grok", "command": ["sh", "-c", "exec grok agent \"$@\" stdio", "grok"],
+     "model_flag": "--model", "models": ["grok-4.6", "grok-4.5"]}
 
 The protocol, on the shared engine (process.py), one long-lived process per session:
 - start: `initialize` (protocolVersion 1, no fs or terminal offered), then `session/load` for the linked conversation
@@ -43,6 +47,20 @@ OPEN_WAIT = 60.0  # seconds the agent has to answer initialize and open its sess
 ORBIT_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
 ALLOW, REJECT = ("allow_once", "allow_always"), ("reject_once", "reject_always")
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+
+
+# ACP's tool kinds, named as the other harnesses' steps are (their icons, their summaries): used when the agent's own
+# title is a bare tool id (Grok: read_file, run_terminal_command), not a sentence of its own (Gemini's).
+KIND_NAMES = {"read": "Read", "edit": "Edit", "delete": "Delete", "move": "Move", "search": "Grep", "execute": "Bash",
+              "fetch": "WebFetch", "think": "Think"}
+_BARE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+
+
+def _tool_name(u: dict) -> str:
+    title, kind = str(u.get("title") or ""), str(u.get("kind") or "")
+    if kind in KIND_NAMES and (not title or _BARE.fullmatch(title)):
+        return KIND_NAMES[kind]
+    return title or kind or "tool"
 
 
 def config_path() -> Path:
@@ -349,7 +367,7 @@ class AcpDriver(ProcessDriver):
             return
         self._flush()
         locs = [x.get("path") for x in u.get("locations") or [] if isinstance(x, dict) and x.get("path")]
-        step = {"id": tid, "name": str(u.get("title") or u.get("kind") or "tool"),
+        step = {"id": tid, "name": _tool_name(u),
                 "summary": tool_summary(u.get("rawInput") or {}) or (locs[0] if locs else "")}
         self._thinking = False
         self.tool_started(step)
