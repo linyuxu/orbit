@@ -8,10 +8,8 @@ Entries are a JSON list in ~/.orbit/acp-agents.json ($ORBIT_ACP_AGENTS: another 
       "models": ["gemini-2.5-pro"], "modes": {"plan": "plan", "acceptEdits": "auto_edit", "bypassPermissions": "yolo"}}]
 
 id names the harness (a built-in's id is refused); modes maps Orbit's modes to the agent's mode ids (session/set_mode).
-Grok (`grok agent stdio`, signed in once with `grok login`; its --model goes before stdio, hence the sh):
-
-    {"id": "grok", "label": "Grok", "command": ["sh", "-c", "exec grok agent \"$@\" stdio", "grok"],
-     "model_flag": "--model", "models": ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]}
+Known ACP agents come without an entry when their program is installed (PRESETS: Grok, `grok agent stdio`, signed in
+once with `grok login`); an entry of the same id replaces the preset.
 
 The protocol, on the shared engine (process.py), one long-lived process per session:
 - start: `initialize` (protocolVersion 1, no fs or terminal offered), then `session/load` for the linked conversation
@@ -63,6 +61,12 @@ def _tool_name(u: dict) -> str:
     return title or kind or "tool"
 
 
+# ACP agents offered without an entry when their program is on PATH ("detect"); an entry with the same id wins.
+# Grok: its --model goes before `stdio` (Orbit puts the model flag last), hence the sh.
+PRESETS = [{"id": "grok", "label": "Grok", "detect": "grok", "command": ["sh", "-c", 'exec grok agent "$@" stdio', "grok"],
+            "model_flag": "--model", "models": ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]}]
+
+
 def config_path() -> Path:
     v = os.environ.get("ORBIT_ACP_AGENTS", "").strip()
     if v:
@@ -77,7 +81,7 @@ def entries(builtin: set[str] = frozenset()) -> list[dict]:
     try:
         raw = json.loads(p.read_text())
     except FileNotFoundError:
-        return []
+        raw = []
     except (OSError, ValueError) as e:
         print(f"orbit: {p}: {e}", file=sys.stderr, flush=True)
         return []
@@ -102,6 +106,11 @@ def entries(builtin: set[str] = frozenset()) -> list[dict]:
                   if isinstance(m, (str, dict))]
         out.append({"id": hid, "label": str(e.get("label") or hid), "command": list(cmd),
                     "model_flag": str(e.get("model_flag") or ""), "models": models, "modes": modes})
+    import shutil
+    for pre in PRESETS:
+        if pre["id"] not in seen and pre["id"] not in builtin and shutil.which(pre["detect"]):
+            out.append({"id": pre["id"], "label": pre["label"], "command": list(pre["command"]), "model_flag": pre["model_flag"],
+                        "models": [{"value": m, "label": m} for m in pre["models"]], "modes": {}})
     return out
 
 

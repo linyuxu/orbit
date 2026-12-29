@@ -299,7 +299,7 @@ body.embed #callbtn, body.embed .callst { display:none; }
 body.touch .pillbtn { height:36px; padding:0 16px; font-size:14px; }
 #voiceorb .vctl { display:flex; gap:10px; }
 /* What the voice sees (voice-core.js camPreview): bottom right, over everything, small. */
-#vcampre { position:fixed; top:56px; right:16px; width:240px; height:180px; border-radius:12px; overflow:hidden; z-index:60;
+#vcampre { position:fixed; top:56px; right:16px; width:360px; height:270px; border-radius:12px; overflow:hidden; z-index:60;
   background:#000; box-shadow:0 4px 18px rgba(0,0,0,.22); touch-action:none; cursor:grab;
   transition:width .22s ease, height .22s ease, left .22s ease, top .22s ease; }
 #vcampre.dragging { transition:none; cursor:grabbing; }

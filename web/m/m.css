@@ -640,7 +640,7 @@ body.kb .edta { padding-bottom:12px; }
 .vcctl:has(#vcflip:not([hidden])) .vcb { width:56px; }
 .vcctl:has(#vcflip:not([hidden])) .vcb .disc { width:52px; height:52px; }
 /* What the voice sees (voice-core.js camPreview): top right, above the conversation; a tap flips the camera. */
-#vcampre { position:fixed; top:calc(env(safe-area-inset-top) + 56px); right:12px; width:144px; height:192px; border-radius:14px;
+#vcampre { position:fixed; top:calc(env(safe-area-inset-top) + 56px); right:12px; width:216px; height:288px; border-radius:14px;
   overflow:hidden; z-index:60; background:#000; box-shadow:0 4px 16px rgba(0,0,0,.25); touch-action:none;
   transition:width .22s ease, height .22s ease, left .22s ease, top .22s ease; }
 #vcampre.dragging { transition:none; }

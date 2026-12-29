@@ -289,7 +289,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         log("camera off", [:])
     }
 
-    /// The self-view, as a video call app has it: 144×192 at the top right at first; dragged anywhere, it stays there
+    /// The self-view, as a video call app has it: 216×288 at the top right at first; dragged anywhere, it stays there
     /// (kept); a tap, or its ⤢, makes it big with the camera's flip on it; a tap again, or ⤡, small where it was.
     private var previewBig = false
     private var smallFrame: CGRect?
@@ -319,7 +319,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         preview = v
         previewBig = false
         let d = UserDefaults.standard
-        let safe = host.safeAreaInsets, size = CGSize(width: 144, height: 192)
+        let safe = host.safeAreaInsets, size = CGSize(width: 216, height: 288)
         var origin = CGPoint(x: host.bounds.width - size.width - 12, y: safe.top + 56)
         if let x = d.object(forKey: "orbit.camX") as? Double, let y = d.object(forKey: "orbit.camY") as? Double {
             origin = CGPoint(x: x * host.bounds.width, y: y * host.bounds.height)

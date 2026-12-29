@@ -972,6 +972,29 @@ class AcpTest(HarnessCases, unittest.TestCase):
         f = self.store / "messages.log"
         return [m for m in (json.loads(l) for l in f.read_text().splitlines()) if m.get("method") == method]
 
+    def test_grok_comes_when_installed(self):
+        """A known ACP agent (Grok) is a harness without an entry when its program is on PATH; none without it; an
+        entry of its id replaces the preset."""
+        import tempfile
+        from orbit.drivers import acp
+        with tempfile.TemporaryDirectory() as d:
+            cfg, bin_ = Path(d, "agents.json"), Path(d, "bin")
+            bin_.mkdir()
+            old = {k: os.environ.get(k) for k in ("ORBIT_ACP_AGENTS", "PATH")}
+            try:
+                os.environ["ORBIT_ACP_AGENTS"], os.environ["PATH"] = str(cfg), str(bin_)
+                self.assertNotIn("grok", [e["id"] for e in acp.entries()])
+                g = bin_ / "grok"; g.write_text("#!/bin/sh\n"); g.chmod(0o755)
+                e = next(e for e in acp.entries() if e["id"] == "grok")
+                self.assertEqual((e["label"], e["command"][:2], e["model_flag"], e["models"][0]["value"]),
+                                 ("Grok", ["sh", "-c"], "--model", "grok-4.7"))
+                cfg.write_text(json.dumps([{"id": "grok", "label": "My Grok", "command": ["grok", "agent", "stdio"]}]))
+                self.assertEqual([(e["id"], e["label"]) for e in acp.entries() if e["id"] == "grok"], [("grok", "My Grok")])
+            finally:
+                for k, v in old.items():
+                    if v is None: os.environ.pop(k, None)
+                    else: os.environ[k] = v
+
     def test_a_bare_tool_id_is_named_by_its_kind(self):
         """Grok titles a tool call with its id (read_file, run_terminal_command): the step is named by ACP's kind, as
         the other harnesses' are; a title of the agent's own words stays."""
