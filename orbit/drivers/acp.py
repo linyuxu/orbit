@@ -11,7 +11,7 @@ id names the harness (a built-in's id is refused); modes maps Orbit's modes to t
 Grok (`grok agent stdio`, signed in once with `grok login`; its --model goes before stdio, hence the sh):
 
     {"id": "grok", "label": "Grok", "command": ["sh", "-c", "exec grok agent \"$@\" stdio", "grok"],
-     "model_flag": "--model", "models": ["grok-4.6", "grok-4.5"]}
+     "model_flag": "--model", "models": ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]}
 
 The protocol, on the shared engine (process.py), one long-lived process per session:
 - start: `initialize` (protocolVersion 1, no fs or terminal offered), then `session/load` for the linked conversation
@@ -345,6 +345,8 @@ class AcpDriver(ProcessDriver):
             if u.get("status") in ("completed", "failed"):
                 self._tool_end(u)
         elif kind == "tool_call_update":
+            if u.get("kind"):  # (Grok says the call's kind only here, after its tool_call: its step named by it now)
+                self._tool_kind(u)
             if u.get("status") in ("completed", "failed"):
                 self._tool_end(u)
         elif kind == "plan":
@@ -373,6 +375,16 @@ class AcpDriver(ProcessDriver):
         self.tool_started(step)
         if self._card is not None:
             self._card["steps"].append({**step, "kind": "tool", "done": False, "error": False})
+
+    def _tool_kind(self, u: dict) -> None:
+        tid = str(u.get("toolCallId") or "")
+        for s in (self._card or {}).get("steps", []):
+            if s["id"] == tid and s.get("kind") == "tool":
+                name = _tool_name({"title": s["name"], "kind": u.get("kind")})
+                if name != s["name"]:
+                    s["name"] = name
+                    self.emit(DriverEvent("tool_update", {"id": tid, "name": name}))
+                return
 
     def _tool_end(self, u: dict) -> None:
         tid = str(u.get("toolCallId") or "")

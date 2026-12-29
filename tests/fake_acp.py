@@ -61,7 +61,14 @@ def prompt(rid, text):
     text = "\n".join(lines).strip()
     log("inputs.log", {"conv": state["sid"], "text": text})
     last = text.split("\n")[-1]
-    if last == "slow":
+    if last == "grok":  # (Grok's way: a tool_call titled by its id, no kind; the kind in its first update)
+        update({"sessionUpdate": "tool_call", "toolCallId": "t-g", "title": "read_file", "rawInput": {"target_file": "a.txt"}})
+        update({"sessionUpdate": "tool_call_update", "toolCallId": "t-g", "kind": "read", "title": "Read `a.txt`",
+                "locations": [{"path": "a.txt"}]})
+        update({"sessionUpdate": "tool_call_update", "toolCallId": "t-g", "status": "completed"})
+        say("read it")
+        done(rid)
+    elif last == "slow":
         say("Working on it")
         tool("t-slow", "Bash", "execute", {"command": "sleep 100"}, "in_progress")
         state["slow"] = rid
@@ -111,7 +118,7 @@ for line in sys.stdin:
         text = " ".join(x.get("text", "") for x in p.get("prompt") or [])
         lines = text.split("\n")
         body = "\n".join(lines[1:] if lines and lines[0].startswith("[orbit] ") else lines).strip()
-        if body.split("\n")[-1] in ("slow", "fail", "die", "perm", "edit", "think", "refuse"):
+        if body.split("\n")[-1] in ("slow", "fail", "die", "perm", "edit", "think", "refuse", "grok"):
             prompt(rid, text)
         else:
             log("inputs.log", {"conv": state["sid"], "text": body})

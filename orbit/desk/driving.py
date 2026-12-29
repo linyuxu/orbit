@@ -194,6 +194,10 @@ class Driving:
                     c["live"] = ""
                 c["steps"].append({**d, "kind": "tool", "done": False, "error": False, "t0": d.get("t0") or time.time()})
                 c["state"] = "running"
+            elif ev.kind == "tool_update":  # a step's name known after it started (an ACP agent's kind)
+                for st in c["steps"]:
+                    if st["id"] == d["id"] and d.get("name"):
+                        st["name"] = d["name"]
             elif ev.kind == "tool_end":
                 for st in c["steps"]:
                     if st["id"] == d["id"]:

@@ -981,6 +981,10 @@ class AcpTest(HarnessCases, unittest.TestCase):
         self.assertEqual(_tool_name({"title": "Reading a.txt", "kind": "read"}), "Reading a.txt")
         self.assertEqual(_tool_name({"title": "x_keyword_search", "kind": "other"}), "x_keyword_search")
         self.assertEqual(_tool_name({"kind": "fetch"}), "WebFetch")
+        s = self.new_session("grokish")  # (the kind only in the call's first update: the step renamed then)
+        self.send(s["id"], "grok")
+        c = self.wait_card(s["id"], 1, ("completed",))
+        self.assertEqual([(st["name"], st["done"]) for st in c["steps"] if st["kind"] == "tool"], [("Read", True)])
 
     def test_listed_with_models(self):
         super().test_listed_with_models()
