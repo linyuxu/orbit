@@ -272,6 +272,22 @@ class SessionsTest(test_skeleton.SkeletonTest):
             self.assertEqual((step()["result"], step()["error"], info()["agents"]), (
                 "The parser now also handles tabs.", False, 0))
 
+    def test_a_subagent_resumed_and_waited_for_is_done(self):
+        """A message (SendMessage) that waits for the subagent it resumed: its report comes back in that call's
+        result. The step is done with that report at once, not left running in the background forever."""
+        sid = self.req("POST", "/api/sessions", {"cwd": self.work})[1]["id"]
+        cards = lambda: self.req("GET", f"/api/sessions/{sid}/cards")[1]["cards"]
+        info = lambda: next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == sid)
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "bgagent please"})
+        self.wait_card(sid, 1, "completed")
+        self._wait(lambda: next(st for st in cards()[0]["steps"] if st.get("agent"))["done"])
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "resumeinline please"})
+        self.wait_card(sid, 2, "completed")
+        st = next(st for st in cards()[1]["steps"] if st["name"] == "SendMessage")
+        self.assertEqual((st.get("agent"), st["done"], bool(st.get("background")), st.get("result")),
+                         ("Explore", True, False, "Tabs work now too."))
+        self.assertEqual(info()["agents"], 0)
+
     def _wait(self, ok, secs=10):
         end = time.time() + secs
         while time.time() < end:

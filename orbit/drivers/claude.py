@@ -67,6 +67,18 @@ def _launched(tool_result: dict, extra: Any = None) -> bool:
     return _result_text(tool_result.get("content")).lstrip().startswith(ASYNC_LAUNCH)
 
 
+def _inline_report(tool_result: dict, extra: Any = None) -> str:
+    """A message (SendMessage) that resumed a subagent and waited for it: its report came back in the call's own
+    result (toolUseResult.inlineHandback), not later in a task notification. "" when it runs on in the background."""
+    h = extra.get("inlineHandback") if isinstance(extra, dict) else None
+    if isinstance(h, dict):
+        said = "".join(str(x.get("text") or "") for x in (h.get("content") or []) if isinstance(x, dict))
+        if said.strip():
+            return said
+    text = _result_text(tool_result.get("content"))
+    return text if "final report follows" in text[:300] else ""
+
+
 NOTE_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
 OUTPUT_RE = re.compile(r"Output is being written to: (\S+?\.output)")
 
@@ -519,10 +531,11 @@ class ClaudeDriver(ProcessDriver):
                             continue
                         ev = {"id": tid, "error": bool(b.get("is_error"))}
                         task = _bg_task(msg.get("tool_use_result")) if tid not in self.agent_calls else ""
-                        if tid in self.agent_calls and (_launched(b, msg.get("tool_use_result")) or tid in self.resume_calls):
+                        inline = _inline_report(b, msg.get("tool_use_result")) if tid in self.resume_calls else ""
+                        if tid in self.agent_calls and not inline and (_launched(b, msg.get("tool_use_result")) or tid in self.resume_calls):
                             ev["background"] = True  # it runs on; its report comes in a task notification
-                        elif tid in self.agent_calls:  # a subagent's report
-                            ev["result"] = _result_text(b.get("content"))[:20000]
+                        elif tid in self.agent_calls:  # a subagent's report (a resumed one's, when it waited for it)
+                            ev["result"] = (inline or _result_text(b.get("content")))[:20000]
                         elif task:  # a command running on in the background: it ends in a task notification
                             out = OUTPUT_RE.search(_result_text(b.get("content")))
                             ev.update(background=True, task=task, output=out.group(1) if out else "")

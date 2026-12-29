@@ -180,6 +180,22 @@ def resume_agent(tid, agent="x1", what="Find the parser"):
     return work
 
 
+INLINE_REPORT = "Tabs work now too."
+
+
+def resume_inline(tid, agent="x1", what="Find the parser"):
+    """SendMessage that waits for the subagent (Claude Code 2.1.3xx): task_started names this call, its report comes
+    back in the call's own result (toolUseResult.inlineHandback), no task notification later."""
+    assistant([{"type": "tool_use", "id": tid, "name": "SendMessage", "input": {"to": agent, "message": "Tabs too?"}}])
+    out({"type": "system", "subtype": "task_started", "task_id": agent, "tool_use_id": tid, "description": what,
+         "subagent_type": "Explore", "task_type": "local_agent", "prompt": "Tabs too?", "session_id": sid})
+    c = [{"type": "tool_result", "tool_use_id": tid, "content": '{"success":true,"message":"Resumed agent. Its final report follows this JSON, framed by the harness."}\n' + INLINE_REPORT}]
+    res = {"success": True, "message": "Resumed agent. Its final report is not in this message.",
+           "inlineHandback": {"displayName": agent, "content": [{"type": "text", "text": INLINE_REPORT}]}}
+    out({"type": "user", "message": {"role": "user", "content": c}, "parent_tool_use_id": None, "tool_use_result": res})
+    log({"type": "user", "message": {"role": "user", "content": c}, "toolUseResult": res})
+
+
 def bg_command(tid, task="bc1", what="Run the suite"):
     """A Bash call run in the background: its result names its task and output file at once; returns its run."""
     assistant([{"type": "tool_use", "id": tid, "name": "Bash",
@@ -329,6 +345,8 @@ def _handle(text, n):
         later = subagent(tid + "s", background=True)
     if text.startswith("resumeagent"):
         later = resume_agent(tid + "m")
+    if text.startswith("resumeinline"):
+        resume_inline(tid + "i")
     if text.startswith("wake"):
         later = subagent(tid + "s", background=True, wakes=True)
     if text.startswith("bgcmd"):

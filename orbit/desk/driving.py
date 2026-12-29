@@ -203,8 +203,9 @@ class Driving:
                             if d.get("task"):  # (a command: its task, and where its output goes)
                                 st["task"], st["output"], st["t0"] = d["task"], d.get("output", ""), st.get("t0") or time.time()
                             continue
-                        if "result" in d:  # a subagent's report
+                        if "result" in d:  # a subagent's report (a resumed one's that came back in the call: not in the background)
                             st["result"] = d["result"]
+                            st.pop("background", None)
                         for x in st.get("sub", []):
                             x["done"] = True
                 if not any(st["kind"] == "tool" and not st["done"] and not st.get("background") for st in c["steps"]):
