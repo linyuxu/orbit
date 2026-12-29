@@ -844,6 +844,24 @@ class OrbitServeTest(Base):
         self.assertTrue(until(lambda: not alive(pid) and not alive(hs), 10))
         self.assertIn("No Orbit Server runs", self.stop_cli()[1])
 
+    def test_a_subagent_step_with_its_report_is_done_after_a_hand_off(self):
+        """A subagent step an older server left "at work" though its report came (a resumed one, before it knew the
+        report can come in the call): the next server takes it as done."""
+        one, port = self.serve()
+        sid, pid = self.running(port)
+        code, out = self.stop_cli()
+        self.assertEqual((code, one.wait(10)), (0, 0), out)
+        f = self.state / "handoff" / f"{sid}.json"
+        h = json.loads(f.read_text())
+        h["cards"][0]["steps"].append({"id": "toolu_x", "kind": "tool", "name": "SendMessage", "agent": "web-fetch",
+                                       "summary": "Fetch a page", "done": False, "background": True, "resumed": True,
+                                       "error": False, "sub": [], "result": "Its report."})
+        f.write_text(json.dumps(h))
+        two, port2 = self.serve()
+        st = next(x for x in self.card(port2, sid, 1, ("completed",))["steps"] if x["id"] == "toolu_x")
+        self.assertEqual((st["done"], st.get("background")), (True, None))
+        self.stop_cli("--agents"); two.wait(10)
+
     def test_orbit_stop_in_direct_mode_says_the_agents_end(self):
         self.env["ORBIT_HARNESS_SERVER"] = "0"
         one, port = self.serve()

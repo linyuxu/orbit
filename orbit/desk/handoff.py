@@ -157,6 +157,11 @@ class Handoff:
                 continue  # (its process, if any, is ended with the unattached ones)
             with self.lock:
                 s.cards = [c for c in h.get("cards") or [] if isinstance(c, dict)]
+                for c in s.cards:  # (a subagent step that has its report is done: one left "at work" by an older server)
+                    for st in c.get("steps") or []:
+                        if st.get("agent") and st.get("result") and not st.get("done"):
+                            st["done"] = True
+                            st.pop("background", None)
                 s.loaded, s.pending = True, []
                 from orbit.desk.desk import place_notes
                 place_notes(s)  # (notes numbered by an earlier count: by time)
