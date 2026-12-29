@@ -221,7 +221,7 @@ class LiveTest(test_skeleton.SkeletonTest):
             log("d", datetime(2026, 10, 30).timestamp(), [{"ms": 0, "stage": "create"}, {"ms": 600000, "stage": "ended", "usage": {"active_seconds": 600}}])
             log("e", now - 60, [{"ms": 0, "stage": "create"}, {"ms": 200, "stage": "create_failed"}])  # (never made: free)
             u = usage.summary(Path(d), {}, now=now)
-            self.assertEqual(u["month"], {"calls": 3, "active_s": 450, "standby_s": 300, "cost": round(450 / 60 * .05 + 300 / 60 * .02, 4), "estimated": True})
+            self.assertEqual(u["month"], {"calls": 3, "active_s": 450, "standby_s": 300, "video_s": 0, "cost": round(450 / 60 * .05 + 300 / 60 * .02, 4), "estimated": True})
             self.assertNotIn("budget", u)
             b = usage.summary(Path(d), {"live_budget": 10.0, "live_budget_at": now - 2000}, now=now)["budget"]  # (calls b and c since)
             self.assertEqual((b["spent"], b["left"]), (0.125, 9.875))
@@ -898,6 +898,28 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.req("POST", path, {"op": "instruct", "clear": True})
         self.assertTrue(wait(lambda: any("no longer apply" in e["content"] for e in self.fake.got("session.instructions.append")), 5))
         self.assertIn('"voice_op"', Path(self.state, "live", self.desk.live.call.id + ".jsonl").read_text())
+
+    def test_the_camera_shown_to_the_call(self):
+        """gpt-live-1.2 video: the page's camera on, then off: the call is told each (no announcement), off with the
+        guide's instruction; the same state twice tells nothing; the minutes shown count at the video rate."""
+        from orbit.services.live import usage
+        s, r = self.start_call("Cam")
+        call = r["call"]
+        self.assertEqual(self.req("POST", "/api/live/video", {"call": call, "on": True, "kind": "camera"})[1], {"call": call, "video": True})
+        self.req("POST", "/api/live/video", {"call": call, "on": True, "kind": "camera"})  # (no change)
+        self.assertTrue(wait(lambda: [e for e in self.fake.got("session.thinking.append") if e["event_id"].startswith("video_")], 5))
+        vids = [e for e in self.fake.got("session.thinking.append") if e["event_id"].startswith("video_")]
+        self.assertEqual(len(vids), 1)
+        self.assertIn("sharing the camera", vids[0]["content"])
+        self.assertIsNone(vids[0]["delegation_id"])
+        time.sleep(1.1)  # (a call under a second is one never made: usage leaves it out)
+        self.req("POST", "/api/live/video", {"call": call, "on": False})
+        ins = self.fake.wait_got("session.instructions.append")
+        self.assertTrue(any("no live view" in e["content"] for e in ins), ins)
+        self.assertEqual(self.req("POST", "/api/live/video", {"call": "call-nope", "on": True})[0], 404)
+        c = next(x for x in usage.calls(Path(self.state)) if x["call"] == call)
+        self.assertGreater(c["video_s"], 1)
+        self.assertGreater(usage.cost(60, 0, 60), usage.cost(60, 0))
 
     def test_voice_say_and_its_request_stays_quiet(self):
         """voice say: commentary for the delegation the running request came from; that request's end is then told

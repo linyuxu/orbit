@@ -1239,6 +1239,11 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                     return self._json({"keys": keys.edit_keys(self.desk.state_dir, name, str(b["op"]), str(b.get("id") or ""),
                                                               b.get("value"), b.get("label"), to if isinstance(to, int) else None)})
                 return self._json({"keys": keys.set_key(self.desk.state_dir, name, b.get("value"))})
+            if p == "/api/live/video":  # the page shows the call its camera or screen, or stops (voice-core.js voiceCamera)
+                try:
+                    return self._json(self.desk.live.video(str(b.get("call") or ""), b.get("on") is True, str(b.get("kind") or "")))
+                except KeyError:
+                    return self._json({"error": "no such call"}, 404)
             if p == "/api/live/hangup":  # a session's agent asked to end the call with it (orbit-agent hangup)
                 return self._json(self.desk.live.hang_up_for(str(b.get("sid") or "")))
             if p == "/api/live/switch":  # the call goes on with another session (hot), or a new call with it (cold)

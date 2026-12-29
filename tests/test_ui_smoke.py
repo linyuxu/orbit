@@ -4296,6 +4296,61 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual([(x["what"], x["how"]) for x in chimes], [("start", "audio")], name)
             page.unroute("**/api/log")
 
+    def test_a_call_shows_the_camera(self):
+        """gpt-live-1.2: the call's offer carries a video slot (H.264) with no camera; Video puts the camera's track in
+        it (no new offer) and tells the server, the preview shows it; Stop takes it out. gpt-live-1.1: no slot, no
+        button. (A canvas stands in for the camera and the microphone; a local peer answers the offer.)"""
+        sid = self.new_session("camera call")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("""() => {
+              const cv = document.createElement('canvas'); cv.width = 64; cv.height = 48;
+              setInterval(() => { const g = cv.getContext('2d'); g.fillStyle = '#' + Math.floor(Math.random() * 4095).toString(16).padStart(3, '0'); g.fillRect(0, 0, 64, 48); }, 50);
+              Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: async c => {
+                if (c.video) return cv.captureStream(10);
+                const ac = new AudioContext(), d = ac.createMediaStreamDestination(); ac.createOscillator().connect(d); return d.stream; } });
+              window.__api = api; window.__video = []; window.__offers = [];
+              api = async (m, p, b) => {
+                if (p === '/api/live/start') {
+                  __offers.push(b.sdp);
+                  const peer = new RTCPeerConnection(); await peer.setRemoteDescription({ type: 'offer', sdp: b.sdp });
+                  await peer.setLocalDescription(await peer.createAnswer()); window.__peer = peer;
+                  return { call: 'call-v1', sdp: peer.localDescription.sdp, chime: false };
+                }
+                if (p === '/api/live/video') { __video.push(b); return {}; }
+                if (p === '/api/live/stop') return {};
+                return __api(m, p, b);
+              }; }""")
+            page.evaluate("S.settings.live_provider = 'openai'; S.settings.live_model = 'gpt-live-1.2'; 0")
+            page.evaluate(f"switchTo({json.dumps(sid)}); startCall({json.dumps(sid)}); 0")
+            page.wait_for_function("VOICE.call === 'call-v1' && !VOICE.starting", timeout=8000)
+            offer = page.evaluate("__offers[0]")
+            self.assertIn("m=video", offer, name)
+            self.assertIn("H264", offer, name)
+            page.evaluate("setVoicePhase('listening'); renderCallBtn(); 0")
+            cam = page.locator("#voiceorb .vcam")
+            self.assertTrue(cam.is_visible(), name)
+            page.evaluate("voiceCamera('camera'); 0")
+            page.wait_for_function("!!VOICE.cam && !!VOICE.video.sender.track", timeout=5000)
+            self.assertEqual(page.evaluate("__offers.length"), 1, name)  # (no new offer)
+            self.assertEqual(page.evaluate("__video"), [{"call": "call-v1", "on": True, "kind": "camera"}], name)
+            self.assertTrue(page.locator("#vcampre").is_visible(), name)
+            self.assertIn("Stop", cam.inner_text(), name)
+            cam.click()
+            page.wait_for_function("!VOICE.cam && !VOICE.video.sender.track", timeout=5000)
+            self.assertEqual(page.evaluate("__video.at(-1)"), {"call": "call-v1", "on": False, "kind": ""}, name)
+            self.assertEqual(page.locator("#vcampre").count(), 0, name)
+            page.evaluate("hangUp(); 0")
+            page.wait_for_function("VOICE.phase === 'idle' || VOICE.phase === 'ended'", timeout=4000)
+            page.wait_for_function("VOICE.phase === 'idle'", timeout=6000)
+            page.evaluate("S.settings.live_model = 'gpt-live-1.1'; 0")
+            page.evaluate(f"startCall({json.dumps(sid)}); 0")
+            page.wait_for_function("VOICE.call === 'call-v1' && !VOICE.starting", timeout=8000)
+            self.assertNotIn("m=video", page.evaluate("__offers.at(-1)"), name)
+            page.evaluate("setVoicePhase('listening'); renderCallBtn(); 0")
+            self.assertFalse(cam.is_visible(), name)
+            page.evaluate("hangUp(); api = __api; 0")
+
     def test_a_call_in_the_ios_app_is_the_apps(self):
         """In the Orbit app for iOS (window.OrbitNative.call) the call's media is the app's (native WebRTC under CallKit,
         so it goes on in the background): the page asks the app for the offer, posts it to /api/live/start, hands the

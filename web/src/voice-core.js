@@ -7,7 +7,7 @@
    made, errors); the data channel gives a quicker copy of the captions. Here: that state (VOICE), the phase, the
    captions, the sound level (METER), the gyroscope's drawing, start and hang-up. The page fills in VOICE_UI (how it
    draws and speaks) and provides api(method, path, body, {keepalive}). Nothing here touches the page at load. */
-const VOICE = { call: null, sid: null, phase: "idle", starting: false, pc: null, mic: null, dc: null, caps: new Map(), endTm: 0, spTm: 0, typing: false, muted: false,
+const VOICE = { call: null, sid: null, phase: "idle", starting: false, pc: null, mic: null, dc: null, video: null, cam: null, camKind: "", facing: "environment", caps: new Map(), endTm: 0, spTm: 0, typing: false, muted: false,
                 away: null };  // away: a call another page or device holds ({call, sid, phase}): one at a time, everywhere
 const VOICE_WORD = { connecting: "Connecting…", listening: "Listening", speaking: "Speaking", standby: "Standby", ended: "Call ended" };
 const VOICE_UI = {
@@ -423,6 +423,10 @@ window.__orbitNative = ev => {  // (the app → this page)
   }
   else if (ev.t === "dc" && APPCALL.pc) APPCALL.pc._dc(ev.data);
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
+  else if (ev.t === "camera") {  // (the app stopped its camera: the app left the front; or a tap on its preview flipped it)
+    if (!ev.on) camOff(true, true);
+    else { VOICE.facing = ev.front ? "user" : "environment"; VOICE_UI.render(); }
+  }
   else if (ev.t === "adopt") nativeAdopt(ev);
   else if (ev.t === "route") { APPCALL.route = ev.out || ""; if (typeof ev.speaker === "boolean") APPCALL.speaker = ev.speaker; VOICE_UI.render(); }
   else if (ev.t === "log") api("POST", "/api/log", { ...ev, t: undefined, kind: "app call", call: VOICE.call || "",
@@ -567,7 +571,7 @@ class NativePC extends EventTarget {
   async createOffer() {
     const s = (typeof S !== "undefined" && S.sessions instanceof Map && S.sessions.get(this.sid)) || {};
     const r = await nativeReq("offer", { base: location.origin, token: typeof TOKEN !== "undefined" ? TOKEN : "", name: s.name || "Orbit", sid: this.sid, speaker: APPCALL.speaker,
-                                         relay: this.relay, ...(await appChimes()) });
+                                         relay: this.relay, video: VOICE.video === "native", ...(await appChimes()) });
     return { type: "offer", sdp: r.sdp };
   }
   async setLocalDescription(d) { this.localDescription = d; }
@@ -644,6 +648,8 @@ async function startCall(sid, opts = {}) {
       if (VOICE.pc === pc) chimeIfReady();
     });
     for (const t of VOICE.mic.getAudioTracks()) pc.addTrack(t, VOICE.mic);
+    // (the camera stays off until asked; the iOS app's call: the app's own slot, when this build of the app has one)
+    VOICE.video = relay || !voiceVideoModel() ? null : native ? (window.OrbitNative && window.OrbitNative.video ? "native" : null) : videoSlot(pc);
     const dc = VOICE.dc = pc.createDataChannel("oai-events");  // before the offer (it receives only what the call allows)
     dc.addEventListener("message", e => { try { voiceChannelEvent(JSON.parse(e.data)); } catch {} });
     await pc.setLocalDescription(await pc.createOffer());
@@ -671,6 +677,7 @@ async function startCall(sid, opts = {}) {
    starts with the carry (the last call's latest turns go into its startup input). */
 async function transferCall(tr) {
   VOICE.transferring = true;
+  camOff();  // (the next call's connection has its own video slot: the camera starts again when asked)
   try { if (VOICE.dc) VOICE.dc.close(); } catch {}
   try { if (VOICE.pc) VOICE.pc.close(); } catch {}
   VOICE.dc = VOICE.pc = null; VOICE.call = null; voiceAudio.srcObject = null;
@@ -709,6 +716,7 @@ async function hangUp() {
   finally { endMedia(); VOICE_UI.render(); }
 }
 function endMedia() {
+  camOff();
   if (VOICE.mic) for (const t of VOICE.mic.getTracks()) t.stop();
   try { if (VOICE.dc) VOICE.dc.close(); } catch {}
   try { if (VOICE.pc) VOICE.pc.close(); } catch {}
@@ -716,6 +724,105 @@ function endMedia() {
   VOICE.mic = VOICE.dc = VOICE.pc = null;
   meterStop();
   syncAwake();
+}
+/* ===================================================================== video (gpt-live-1.2)
+   The camera or the screen, shown to GPT Live while the call goes on. The offer carries a video slot with no track
+   (a sendonly transceiver, H.264 first: the Live API takes H.264); a tap puts the camera's track in it
+   (replaceTrack: no new offer) and Stop takes it out. Billed $0.02 a minute more, only while something is shared.
+   The server tells the call (POST /api/live/video), so the voice knows whether its view is live. A preview shows
+   what is shared (on a phone a tap on it flips the camera). */
+const voiceVideoModel = () => {
+  const st = typeof S !== "undefined" && S.settings ? S.settings : {};
+  return (st.live_provider || "openai") === "openai" && (st.live_model || "gpt-live-1.2") === "gpt-live-1.2";
+};
+function videoSlot(pc) {
+  if (!pc.addTransceiver) return null;
+  try {
+    const tr = pc.addTransceiver("video", { direction: "sendonly" });
+    try {  // H.264 first (the API's codec), the rest kept as the browser has them
+      const caps = (window.RTCRtpSender && RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video")) || null;
+      if (caps && tr.setCodecPreferences) {
+        const h = caps.codecs.filter(c => /h264/i.test(c.mimeType));
+        if (h.length) tr.setCodecPreferences([...h, ...caps.codecs.filter(c => !/h264/i.test(c.mimeType))]);
+      }
+    } catch {}
+    return tr;
+  } catch { return null; }
+}
+const voiceVideoCan = () => voiceLive() && !!VOICE.video && (VOICE.video === "native" || !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+const voiceScreenCan = () => voiceVideoCan() && !!navigator.mediaDevices.getDisplayMedia && !document.body.classList.contains("touch");
+/* kind: "camera" | "screen" | false (stop). Call it from the tap itself (the camera's request needs the gesture). */
+async function voiceCamera(kind = VOICE.cam ? false : "camera") {
+  if (!kind) { camOff(true); return; }
+  if (!voiceVideoCan()) { VOICE_UI.toast(VOICE.video ? "The camera needs a call on" : "Video needs a call with gpt-live-1.2 (Settings → Voice), started after choosing it"); return; }
+  if (VOICE.video === "native") {  // (the iOS app's camera, its preview on top: a tap on it flips the camera)
+    try { await nativeReq("camera", { on: true, front: VOICE.facing === "user" }); }
+    catch (e) { VOICE_UI.toast(e && e.name === "NotAllowedError" ? "Orbit may not use the camera: allow it in Settings → Orbit" : "No camera: " + (e && e.message || e)); return; }
+    const was = VOICE.cam;
+    VOICE.cam = "native"; VOICE.camKind = "camera";
+    if (!was) camTell(true, "camera");
+    VOICE_UI.render();
+    return;
+  }
+  let st;
+  try {
+    st = kind === "screen" ? await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 5 } }, audio: false })
+      : await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: VOICE.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15 } } });
+  } catch (e) {
+    VOICE_UI.toast(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? `Orbit may not use the ${kind === "screen" ? "screen" : "camera"}: allow it in the system's privacy settings` : `No ${kind}: ${e && (e.message || e.name) || e}`);
+    return;
+  }
+  const t = st.getVideoTracks()[0];
+  if (!t || !voiceLive() || !VOICE.video) { st.getTracks().forEach(x => x.stop()); return; }
+  try { await VOICE.video.sender.replaceTrack(t); }
+  catch (e) { st.getTracks().forEach(x => x.stop()); VOICE_UI.toast("The video could not start: " + (e.message || e)); return; }
+  const was = VOICE.cam;
+  VOICE.cam = st; VOICE.camKind = kind;
+  if (was) was.getTracks().forEach(x => x.stop());
+  t.addEventListener("ended", () => { if (VOICE.cam === st) camOff(true); });  // (the system's own Stop sharing)
+  camPreview();
+  if (!was) camTell(true, kind);
+  VOICE_UI.render();
+}
+/* A phone: the other camera (front ⇄ back), the call's video going on. */
+function voiceFlip() {
+  VOICE.facing = VOICE.facing === "user" ? "environment" : "user";
+  if (!VOICE.cam || VOICE.camKind !== "camera") return;
+  if (VOICE.cam === "native") { voiceCamera("camera"); return; }
+  VOICE.cam.getTracks().forEach(x => x.stop());  // (iOS gives one camera at a time)
+  voiceCamera("camera");
+}
+function camOff(tell = false, fromApp = false) {
+  const st = VOICE.cam; if (!st) return;
+  VOICE.cam = null; VOICE.camKind = "";
+  if (st === "native") {
+    if (!fromApp) nativeSay("camera", { on: false });
+    if (tell) camTell(false);
+    VOICE_UI.render();
+    return;
+  }
+  try { if (VOICE.video && VOICE.pc && VOICE.pc.connectionState !== "closed") VOICE.video.sender.replaceTrack(null).catch(() => {}); } catch {}
+  st.getTracks().forEach(x => x.stop());
+  camPreview();
+  if (tell) camTell(false);
+  VOICE_UI.render();
+}
+function camTell(on, kind = "") {
+  if (VOICE.call) api("POST", "/api/live/video", { call: VOICE.call, on, kind }).catch(() => {});
+}
+function camPreview() {
+  let v = document.getElementById("vcampre");
+  if (!VOICE.cam) { if (v) { v.srcObject = null; v.remove(); } return; }
+  if (!v) {
+    v = document.createElement("video");
+    v.id = "vcampre"; v.muted = true; v.autoplay = true; v.playsInline = true; v.setAttribute("playsinline", "");
+    v.title = "What the voice sees";
+    v.addEventListener("click", () => { if (VOICE.camKind === "camera" && document.body.classList.contains("touch")) voiceFlip(); });
+    document.body.appendChild(v);
+  }
+  v.classList.toggle("mirror", VOICE.camKind === "camera" && VOICE.facing === "user");
+  if (v.srcObject !== VOICE.cam) v.srcObject = VOICE.cam;
+  v.play().catch(() => {});
 }
 /* The page closing hangs up (the request outlives the page). */
 addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended" && !nativeCall()) api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });

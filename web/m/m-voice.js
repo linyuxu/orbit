@@ -86,6 +86,14 @@ function renderVoice() {
   m.querySelector(".lbl").textContent = VC.micLost ? "Mic" : VOICE.muted ? "Unmute" : "Mute";
   m.setAttribute("aria-label", VC.micLost ? "Turn the microphone back on" : VOICE.muted ? "Unmute the microphone" : "Mute the microphone");
   m.setAttribute("aria-pressed", String(VOICE.muted));
+  const cm = $("#vccam");  // (gpt-live-1.2: the camera shown to the voice; a tap on its preview flips it)
+  cm.hidden = !voiceVideoCan();
+  if (!cm.hidden) {
+    cm.classList.toggle("on", !!VOICE.cam);
+    cm.querySelector(".disc").innerHTML = I(VOICE.cam ? "videooff" : "video", 24);
+    cm.querySelector(".lbl").textContent = VOICE.cam ? "Stop video" : "Video";
+    cm.setAttribute("aria-label", VOICE.cam ? "Stop showing the camera" : "Show the camera ($0.02 a minute more)");
+  }
   const sp = $("#vcspk");  // (the iOS app's call: the speaker, or the receiver as a phone call has it)
   sp.hidden = !nativeCall();
   if (!sp.hidden) {
@@ -158,6 +166,7 @@ $("#callbtn").addEventListener("click", () => {
 $("#vctype").addEventListener("click", () => { VOICE.typing = true; renderVoice(); inputEd.focus(); });
 $("#vcend").addEventListener("click", () => hangUp());
 $("#vcspk").addEventListener("click", () => appSpeaker(!APPCALL.speaker));
+$("#vccam").addEventListener("click", () => voiceCamera());
 $("#vcmute").addEventListener("click", () => {
   if (VC.micLost) { micAgain(); return; }
   if (!VOICE.mic) return;

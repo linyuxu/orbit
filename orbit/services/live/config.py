@@ -40,7 +40,7 @@ LANGUAGES = {"auto": "", "zh": "Mandarin Chinese (Simplified)", "en": "English",
              "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
 WAKE = (0.3, 0.5, 0.7)  # vad_threshold: wakes on quieter speech · normal · needs clear speech
 PROMPT_MAX = 4000  # characters of the user's own instructions (the API allows 16 384 tokens in all)
-RATES = {"active": 0.05, "standby": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1, 1.1 and 1.2; 1.2 with video: 0.07)
+RATES = {"active": 0.05, "standby": 0.02, "video": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1, 1.1 and 1.2; video, 1.2 only: 0.02 more while shown)
 
 DEFAULTS: dict[str, Any] = {
     "live_provider": "openai",  # whose voice model: openai (GPT Live) | gemini (Gemini Live, a Gemini API key)

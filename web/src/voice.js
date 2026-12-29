@@ -57,6 +57,11 @@ function renderCallBtn() {
   eb.innerHTML = `${I("hangup", 14)}<span>End</span>`;
   mb.innerHTML = VOICE.muted ? `${I("mic", 13)}<span>Unmute</span>` : `${I("micoff", 13)}<span>Mute</span>`;
   mb.setAttribute("aria-pressed", String(!!VOICE.muted));
+  const cb = ob.querySelector(".vcam");  // (gpt-live-1.2: show it the camera or the screen)
+  cb.hidden = !voiceVideoCan();
+  cb.innerHTML = VOICE.cam ? `${I("videooff", 13)}<span>Stop ${VOICE.camKind === "screen" ? "screen" : "camera"}</span>` : `${I("video", 13)}<span>Video</span>`;
+  cb.setAttribute("aria-pressed", String(!!VOICE.cam));
+  cb.title = VOICE.cam ? "Stop showing it (the call goes on)" : "Show the voice your camera or your screen ($0.02 a minute more while shown)";
   mb.title = VOICE.muted ? "Unmute the microphone (⌘⇧A)" : "Mute the microphone (⌘⇧A): the call goes on, it hears nothing";
   renderCallPill(name);
   // the state under the input: only the session in the call (after "切到 X" it moves there; another device's too)
@@ -90,6 +95,8 @@ $("#callpill").addEventListener("click", () => {
   const s = S.sessions.get(VOICE.sid), here = VOICE.sid === S.current && !S.file;
   menu([
     { label: VOICE.muted ? "Unmute the microphone" : "Mute the microphone", key: "⌘⇧A", run: () => voiceMute() },
+    ...(VOICE.cam ? [{ label: `Stop showing the ${VOICE.camKind === "screen" ? "screen" : "camera"}`, run: () => voiceCamera(false) }]
+      : voiceVideoCan() ? [{ label: "Show the camera", run: () => voiceCamera("camera") }, ...(voiceScreenCan() ? [{ label: "Show the screen", run: () => voiceCamera("screen") }] : [])] : []),
     ...(here && !VOICE.typing ? [] : [{ label: here ? "Show the voice" : `Go to ${s ? s.name : "the call's session"}`, run: () => {
       VOICE.typing = false; if (!here) switchTo(VOICE.sid); else renderCallBtn(); } }]),
     { sep: true },
@@ -99,6 +106,11 @@ $("#callpill").addEventListener("click", () => {
 $("#voiceorb .vtype").innerHTML = I("keyboard", 15);
 $("#voiceorb .vmute").addEventListener("mousedown", e => e.preventDefault());
 $("#voiceorb .vmute").addEventListener("click", () => voiceMute());
+$("#voiceorb .vcam").addEventListener("mousedown", e => e.preventDefault());
+$("#voiceorb .vcam").addEventListener("click", e => {
+  if (VOICE.cam || !voiceScreenCan()) { voiceCamera(); return; }
+  menu([{ label: "Show the camera", run: () => voiceCamera("camera") }, { label: "Show the screen", run: () => voiceCamera("screen") }], { anchor: e.currentTarget });
+});
 $("#voiceorb .vend").addEventListener("mousedown", e => e.preventDefault());
 $("#voiceorb .vend").addEventListener("click", () => hangUp());
 $("#voiceorb .vtype").addEventListener("click", () => { VOICE.typing = true; renderCallBtn(); input.focus(); });

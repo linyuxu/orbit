@@ -869,6 +869,7 @@ class Call:
         self.seg_seq = 0  # the fragment seq the bound session's part of the call began after: a switch starts the next
         self.switches = 0
         self.instr_tokens = 0  # instructions appended in this call (voice ops, handovers)
+        self.video_on, self.video_n, self.video_retell = "", 0, False  # what is shown ("camera" | "screen" | ""): video()
         self.pending_switch: dict | None = None  # the voice asked "switch to X?": {mode, cand, asked, did, choices?}
         self.switch_done_at = 0.0
         self.carry = ""  # the call's turns before the switch: they go with the first request to the bound session
@@ -1266,6 +1267,12 @@ class Call:
             self._set_phase("standby")
         elif typ == "session.resumed":
             self._set_phase("listening")
+            with self.lock:
+                retell, self.video_retell = self.video_retell, False
+                self.video_n += retell
+                n, kind = self.video_n, self.video_on
+            if retell:  # (the camera started or stopped in standby: said again now it listens)
+                self._video_tell(n, bool(kind), "the screen" if kind == "screen" else "the camera")
         elif typ == "session.usage.updated":
             r = (ev.get("context_window") or {}).get("usage_ratio")
             with self.lock:
@@ -1512,6 +1519,35 @@ class Call:
                 self.instr_tokens += n_tok
         self.log("voice_op", op=op, events=[e["event_id"] for e in evs], tokens=n_tok)
         return {"call": self.id, "appends": len(evs)}
+
+    # The camera or the screen (gpt-live-1.2's video, the page's track: voice-core.js voiceCamera): GPT Live sees the
+    # frames itself; told when it starts and stops, as the guide's browser sample does (no announcement of it), so
+    # it neither describes an old view as live nor misses that it has one. A change in standby is told again when
+    # the call wakes (session.resumed).
+    def video(self, on: bool, kind: str = "camera") -> dict:
+        what = "the screen" if kind == "screen" else "the camera"
+        with self.lock:
+            if bool(self.video_on) == on:
+                return {"call": self.id, "video": on}
+            self.video_on = kind if on else ""
+            self.video_n += 1
+            n, self.video_retell = self.video_n, self.phase == "standby"
+        self.log("video", on=on, kind=kind)
+        self._video_tell(n, on, what)
+        return {"call": self.id, "video": on}
+
+    def _video_tell(self, n: int, on: bool, what: str) -> None:
+        if on:
+            self._send({"type": "session.thinking.append", "event_id": f"video_{n}", "delegation_id": None,
+                        "content": f"The caller is sharing {what}. Don't announce this change."})
+            return
+        self._send({"type": "session.thinking.append", "event_id": f"video_{n}", "delegation_id": None,
+                    "content": f"The caller stopped sharing {what}. The last view may be out of date."})
+        ins = (f"{what[0].upper()}{what[1:]} is off. Treat earlier images as history. If asked what's visible now, "
+               "say you have no live view. Don't announce this change.")
+        self._send({"type": "session.instructions.append", "event_id": f"videoi_{n}", "delegation_id": None, "content": ins})
+        with self.lock:
+            self.instr_tokens += est_tokens(ins)
 
     def transcript(self, since: int = 0) -> dict:
         with self.lock:
@@ -2500,6 +2536,12 @@ class Live:
         if c is None or (call and c.id != call):
             raise KeyError(call or "call")
         return c.hang_up()
+
+    def video(self, call: str, on: bool, kind: str = "camera") -> dict:
+        c = self.call
+        if c is None or c.ended or (call and c.id != call):
+            raise KeyError(call or "call")
+        return c.video(on, "screen" if kind == "screen" else "camera")
 
     def voice_op_for(self, sid: str, op: str, b: dict) -> dict:
         """A voice op of a session's agent: into this server's call with that session, else out as an event for the
