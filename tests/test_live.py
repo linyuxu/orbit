@@ -1495,11 +1495,20 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertIn(f"Sentence number {int(last_said) + 1} about", det["content"])
 
     def test_empty_delegation_sends_nothing(self):
+        """A delegation with no words of the user's sends no request. The user said nothing since the last request
+        (gpt-live-1.2 delegates again by itself after a result): told silently, never "ask them to say it again"
+        (it said "I didn't catch that" to someone it had heard)."""
         s, _ = self.start_call("Empty")
-        self.fake.emit(delegation("del_e", 500, "ee1"))
-        com = wait(lambda: self.commentary("del_e"))
-        self.assertIn("no words", com[0]["content"])
-        self.assertEqual(self.cards(s["id"]), [])
+        thinking = lambda did: [e for e in self.fake.got("session.thinking.append") if e["delegation_id"] == did and e["content"]]
+        self.fake.emit(delegation("del_e", 500, "ee1"))  # (nothing said at all)
+        self.assertTrue(wait(lambda: thinking("del_e"), 5))
+        self.assertIn("Don't ask them to repeat", thinking("del_e")[0]["content"])
+        self.fake.emit(t_in("check the build", 1000, 1600, "ee2"), delegation("del_w", 1700, "ee3"))
+        self.assertTrue(wait(lambda: len(self.cards(s["id"])) == 1, 8))
+        self.fake.emit(delegation("del_again", 4000, "ee4"))  # (the voice again, nothing new from the user)
+        self.assertTrue(wait(lambda: thinking("del_again"), 5))
+        self.assertEqual(self.commentary("del_e") + self.commentary("del_again"), [])
+        self.assertEqual(len(self.cards(s["id"])), 1)
 
     # ------------------------------------------------------------------ the sideband
     def test_reattach_after_a_drop_and_replay_dedupe(self):

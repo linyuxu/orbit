@@ -871,6 +871,7 @@ class Call:
         self.seg_seq = 0  # the fragment seq the bound session's part of the call began after: a switch starts the next
         self.switches = 0
         self.instr_tokens = 0  # instructions appended in this call (voice ops, handovers)
+        self.words_sent_at = 0.0  # when the user's words last went as a request (a delegation with none since: the voice's own)
         self.video_on, self.video_n, self.video_retell = "", 0, False  # what is shown ("camera" | "screen" | ""): video()
         self.pending_switch: dict | None = None  # the voice asked "switch to X?": {mode, cand, asked, did, choices?}
         self.switch_done_at = 0.0
@@ -1382,6 +1383,10 @@ class Call:
             words, keys_ = assemble(self.frags, upto, self.cut_ms, self.used)
             self.used.update(keys_)
             self.cut_ms = max(self.cut_ms, upto)
+            # (no words: did the user speak since the last request went? If not, the voice delegated by itself)
+            spoke = self.last_user > self.words_sent_at
+            if words:
+                self.words_sent_at = time.time()
             if upto > d["offset"] or joined:
                 self.log("turn_waited", delegation=did, offset_ms=d["offset"], to_ms=upto, joined=joined,
                          ms_waited=int((time.time() - d["at"]) * 1000))
@@ -1406,9 +1411,18 @@ class Call:
         if words:
             self.live.hear(self.sid, words, self.live_id or self.id, did)  # (the user's own words: relay's proof)
         if not words:
-            self.log("delegation_empty", delegation=did)
-            self._send({"type": "session.commentary.append", "event_id": f"empty_{did}", "delegation_id": did,
-                        "content": "Orbit heard no words for that request, so nothing was sent. Ask the user to say it again."})
+            # The user said nothing since the last request: the voice delegated again by itself (gpt-live-1.2 does,
+            # after a result or a status line: a retry, a follow-up). Asking the user to say it again was wrong:
+            # it said "I didn't catch that" to someone it had heard. Told silently that nothing new went.
+            self.log("delegation_empty", delegation=did, spoke=spoke)
+            if spoke:
+                self._send({"type": "session.commentary.append", "event_id": f"empty_{did}", "delegation_id": did,
+                            "content": "Orbit heard no words for that request, so nothing was sent. Ask the user to say it again."})
+            else:
+                self._send({"type": "session.thinking.append", "event_id": f"empty_{did}", "delegation_id": did,
+                            "content": "Nothing was sent for this: the user has said nothing new since the last request, "
+                                       "which already has their words. Don't ask them to repeat anything; its result "
+                                       "comes when it is ready."})
             with self.lock:
                 d.update(done=True, how="none")
             return
