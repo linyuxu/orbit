@@ -713,12 +713,7 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                 return self._json({"error": "no such group"}, 404)
             if not info["exists"]:
                 return self._json({"error": "no page"}, 404)
-            data = Path(info["path"]).read_bytes()
-            js = json.dumps(self.desk.group_page_data(m.group(1)), ensure_ascii=False).replace("</", "<\\/")
-            inject = f"<script>window.ORBIT_DATA = {js};</script>".encode()
-            hm = re.search(rb"<head[^>]*>", data[:4096], re.I)
-            data = data[:hm.end()] + inject + data[hm.end():] if hm else inject + data
-            return self._show_page(data, {"source": info["path"], "title": info["title"]})
+            return self._show_page(Path(info["path"]).read_bytes(), {"source": info["path"], "title": info["title"]})
         m = re.fullmatch(r"/show/(\w+)", p)
         if m:
             target = self.desk.show_path(m.group(1))
@@ -1666,12 +1661,6 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest|link)", p)
             if m and self.desk.federation:  # one of another machine's groups: changed there
                 return self._remote_group(m.group(1), m.group(2), b)
-            m = re.fullmatch(r"/api/groups/([\w-]+)/pagedata", p)
-            if m:  # one key of the group's page's data (home.json) set, the others kept: {key, value} (null: removed)
-                try:
-                    return self._json(self.desk.group_page_set(m.group(1), str(b.get("key") or ""), b.get("value")))
-                except KeyError:
-                    return self._json({"error": "no such group"}, 404)
             m = re.fullmatch(r"/api/groups/([\w-]+)/(style|home|pin|unpin|link)", p)
             if m:  # a group's look, its home page's widgets, what is pinned to it, the folder it is linked to
                 gid, action = m.groups()

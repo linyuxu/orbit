@@ -37,8 +37,7 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
 
     def test_a_groups_own_page(self):
         """A group's page (its tab beside Home): <folder>/.orbit/home.html when linked, else in the vault; served
-        sandboxed, its data (home.json beside it, a key per session, merged) handed in as window.ORBIT_DATA, its time
-        the latest of the two; `orbit-agent home` prints where it is, replaces it, sets one key of its data."""
+        sandboxed; `orbit-agent home` prints where it is and replaces it."""
         import os, subprocess, sys, tempfile, time, urllib.request
         root = os.path.realpath(tempfile.mkdtemp())
         g, h = self.make("Physics"), self.make("Loose")
@@ -58,18 +57,12 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         info = self.req("GET", f"/api/groups/{g}/page")[1]
         self.assertEqual((info["exists"], info["title"]), (True, "Betsy's physics"))
         time.sleep(0.05)
-        r = cli("--data", "mechanics", '{"done": 3, "of": 12}')  # (each session its own key of home.json, merged)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(cli("--data", "optics", inp='{"done": 1}').returncode, 0)
-        self.assertEqual(cli("--data", "junk", "not json").returncode, 1)
-        self.assertEqual(json.load(open(f"{root}/.orbit/home.json")), {"mechanics": {"done": 3, "of": 12}, "optics": {"done": 1}})
-        self.assertGreater(self.req("GET", f"/api/groups/{g}/page")[1]["mtime"], info["mtime"])  # (its data changed: a new version)
-        cli("--data", "optics", "null")  # (removed)
+        r = cli("-", inp="<html><head><title>Betsy's physics</title></head><body><div id=p>3 of 12</div></body></html>")
+        self.assertGreater(self.req("GET", f"/api/groups/{g}/page")[1]["mtime"], info["mtime"])  # (rewritten: a new version)
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}/grouppage/{g}")) as resp:
             body = resp.read().decode()
             self.assertIn("sandbox allow-scripts", resp.headers["Content-Security-Policy"])
-        self.assertIn('window.ORBIT_DATA = {"mechanics": {"done": 3, "of": 12}}', body)
-        self.assertLess(body.index("ORBIT_DATA"), body.index("<div id=p>"))
+        self.assertIn("<div id=p>3 of 12</div>", body)
 
     def test_a_group_linked_to_a_folder(self):
         """Linked to a folder, a group's sessions are made in it or under it and never move in or out; it has no
