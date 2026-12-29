@@ -24,7 +24,7 @@ const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic)$/i;
 const quotePath = p => /[\s"']/.test(p) ? `"${p.replace(/"/g, '\\"')}"` : p;
 const mdPath = p => /[\s()<>]/.test(p) ? `<${p}>` : p;
 const mdLink = p => `${IMG_RE.test(p) ? "!" : ""}[${basename(p).replace(/[\[\]]/g, "")}](${mdPath(p)})`;
-function fileRef(p) {
+function atPath(p) {  // (not fileRef: markdown.js's names a file in an answer; one global would replace the other)
   const s = cur(), cwd = s && s.cwd ? s.cwd.replace(/\/$/, "") : "";
   let r = cwd && p.startsWith(cwd + "/") ? p.slice(cwd.length + 1) : p;
   if (r === p && s && s.remote) r = r.replace(new RegExp(`^/@${s.remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=/)`), "");  // (that machine's own path)
@@ -34,7 +34,7 @@ function insertPaths(paths) {
   if (!paths.length || !S.current) return;
   const v = input.value, at = document.activeElement === input ? input.selectionStart : v.length;
   const before = v.slice(0, at), after = v.slice(at);
-  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(p => IMG_RE.test(p) ? mdLink(p) : fileRef(p)).join(" ") + (/^\s/.test(after) ? "" : " ");
+  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(p => IMG_RE.test(p) ? mdLink(p) : atPath(p)).join(" ") + (/^\s/.test(after) ? "" : " ");
   input.focus();
   input.insertAt(ins, at);
   updateSend(); saveDraft();

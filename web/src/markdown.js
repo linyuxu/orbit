@@ -34,10 +34,31 @@ md.renderer.rules.code_inline = (tokens, idx) => {
    right-click offers a tab of its own or the editor of ⌘, (builddoc/ui.md). `how`: "side" · "tab" · "editor". */
 async function resolveFileRef(text, cwd) {
   const r = fileRef(text); if (!r) return null;
-  let d = null;
-  try { d = await api("GET", `/api/resolve?ref=${encodeURIComponent(r.ref)}&cwd=${encodeURIComponent(cwd || "")}`); } catch {}
-  if (!d || !d.path) { toast(`No file ${r.ref} in this session's repo or the repos next to it`); return null; }
+  const ask = async ref => { try { return await api("GET", `/api/resolve?ref=${encodeURIComponent(ref)}&cwd=${encodeURIComponent(cwd || "")}`); } catch { return null; } };
+  let d = await ask(r.ref);
+  if (!(d && d.path)) {  // a bare name (acp-agents.json): its full path, said elsewhere in this conversation (~/.orbit/acp-agents.json)
+    const full = fullPathSaid(r.ref);
+    if (full) d = await ask(full);
+  }
+  if (!d || !d.path) {
+    toast(`No file ${r.ref} in this session's repo, the repos next to it, or a path named in this conversation`);
+    for (const el of document.querySelectorAll("code.fref")) if (el.dataset.fref === text) { el.classList.remove("fref"); el.removeAttribute("title"); }  // (a link no more)
+    return null;
+  }
   return { path: d.path, root: d.root || null, line: r.line };
+}
+/* A path ending in /name in this conversation's requests and answers (the latest first): ~/x/name, /abs/name, a/b/name. */
+function fullPathSaid(name) {
+  if (name.includes("/")) return "";
+  const s = typeof cur === "function" ? cur() : null, cards = s && S.cards.get(s.id) || [];
+  const re = new RegExp("(?:~|\\.{0,2})?/?(?:[\\w@+.-]+/)+" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w.-])", "g");
+  for (const c of [...cards].reverse()) {
+    for (const t of [c.answer, c.text, ...(c.steps || []).map(x => x.text)]) {
+      const m = String(t || "").match(re);
+      if (m) return m[m.length - 1];
+    }
+  }
+  return "";
 }
 async function openFileRef(text, cwd, how = "side") {
   const r = await resolveFileRef(text, cwd); if (!r) return;

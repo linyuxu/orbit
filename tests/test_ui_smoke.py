@@ -6321,6 +6321,34 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             self.req("POST", f"/api/sessions/{s1['id']}/close")
 
+    def test_a_file_named_in_an_answer_opens(self):
+        """A file an answer names in code opens beside the conversation: found in the session's repo, or named in full
+        elsewhere in the conversation (`~/…/x.json` earlier, `x.json` later); a name found nowhere says so and is a link
+        no more. (Every such link said "No file undefined" once attach.js had a fileRef of its own.)"""
+        s = self.new_session("file refs")
+        sid, cwd = s["id"], s["cwd"]
+        Path(cwd, "a.py").write_text("print(1)\n")
+        far = Path(self.state, "elsewhere", "agents-x.json"); far.parent.mkdir(exist_ok=True); far.write_text("{}\n")
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"""() => {{ const cs = S.cards.get({json.dumps(sid)}) || []; S.cards.set({json.dumps(sid)}, cs);
+              cs.push({{ id: 998, text: 'where?', answer: 'It lives in `{far}`.', steps: [], state: 'completed' }});
+              const d = document.createElement('div'); d.className = 'card'; d.id = 'card-999';
+              d.innerHTML = '<div class="ans md">' + renderMd('See `a.py`, `agents-x.json` and `zz-nowhere.json`.') + '</div>';
+              document.querySelector('#cards').appendChild(d); }}""")
+            page.locator("#card-999 code", has_text="a.py").click()
+            page.wait_for_function("() => (sideEntry() || {list: []}).list.some(x => x.path && x.path.endsWith('/a.py'))", timeout=5000)
+            page.locator("#card-999 code", has_text="agents-x.json").click()
+            page.wait_for_function(f"() => (sideEntry() || {{list: []}}).list.some(x => x.path === {json.dumps(str(far.resolve()))} || x.path === {json.dumps(str(far))})", timeout=5000)
+            nowhere = page.locator("#card-999 code", has_text="zz-nowhere.json")
+            self.assertIn("fref", nowhere.get_attribute("class"), name)
+            nowhere.click()
+            page.wait_for_function("() => !document.querySelector('#card-999 code.fref[data-fref=\"zz-nowhere.json\"]')", timeout=5000)
+            self.assertIn("No file zz-nowhere.json", page.inner_text("#toast"), name)
+            self.assertNotIn("undefined", page.inner_text("#toast"), name)
+            page.evaluate("document.querySelector('#card-999').remove(); while (sideEntry() && sideEntry().list.length) closeSide(sideEntry().i); 0")
+
     def test_a_handle_opens_the_shell(self):
         """The shell hidden and a session in front: a handle at the main pane's foot shows it; shown, the handle stays
         on the shell's edge and hides it. The side panel's, at the main pane's right edge, the same."""
