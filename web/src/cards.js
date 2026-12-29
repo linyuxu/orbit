@@ -210,7 +210,19 @@ document.addEventListener("click", e => {
 /* A turn the agent took by itself (kind "auto": a background task finished and woke it; no request started it):
    not the user's words, so no bubble and nothing to edit, resend or link to; a quiet line on the left says so and what
    woke it ("On its own · after a background agent finished", then the task). Its work and answer show as a request's. */
+/* A request whose turn ended with no reply while the agent went on in a turn of its own right after (a message sent
+   mid-turn ended it: N, then N.501): that turn is the request's continuation, shown as such under it. */
+function continuesFrom(c) {
+  if (!c || c.kind !== "auto") return null;
+  const p = (S.cards.get(c.sid) || []).find(x => x.id === Math.floor(c.id) && x.kind !== "auto" && x.kind !== "note");
+  return p && p.state === "completed" && !(p.answer || "").trim() ? p : null;
+}
+const continuedBy = c => (S.cards.get(c.sid) || []).find(x => x.kind === "auto" && Math.floor(x.id) === c.id && x.id > c.id && continuesFrom(x) === c);
 function autoReqHtml(c) {
+  const from = continuesFrom(c);
+  if (from) return `<div class="req auto cont"><div class="autoreq" title="The agent went on with request #${from.id} here (a message sent while it ran ended its turn)">` +
+    `<div class="ahead">↳ <span class="lbl">Continues #${from.id}</span><span class="when">${dayTime(c.time)}</span></div></div>` +
+    (c.steers || []).map(x => `<div class="steer" title="Sent while this turn ran: it joined it${x.time ? " · " + dayTime(x.time) : ""}"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("") + `</div>`;
   const a = c.auto || {}, why = a.why || "", what = a.what || (c.text !== "On its own" && !why ? c.text : "");
   const tip = `The agent took this turn by itself: no request started it${why ? ` (${why})` : ""}. Its steps, subagents and answer are below.`;
   return `<div class="req auto"><div class="autoreq" title="${esc(tip)}">` +
@@ -256,6 +268,8 @@ function cardHtml0(c) {
    2026-12-09 Misc 1 #128) says so, so it is not taken for an answer that did not show. */
 function noReply(c, body) {
   if (c.state !== "completed" || body || (c.followups || []).length || c.kind === "auto") return "";
+  const next = continuedBy(c);
+  if (next) return `<div class="noreply cont">Continued below (#${next.id}): a message sent while it ran ended this turn, and the agent went on.</div>`;
   const did = (c.steps || []).some(s => s.kind === "tool");
   return `<div class="noreply">Ended without a reply${did ? ": the steps above are all it did" : ""}. Ask “what came of it?” for one.</div>`;
 }
@@ -471,6 +485,7 @@ function upsertCard(c) {
   if (i >= 0) { if ((list[i].rev || 0) > (c.rev || 0)) return; list[i] = c; }
   else { list.push(c); list.sort((a, b) => a.id - b.id); }
   renderCard(c);
+  if (c.kind === "auto") { const p = list.find(x => x.id === Math.floor(c.id)); if (p && p !== c) renderCard(p); }  // (its "continued below")
   if (c.sid === S.current) renderAgentBar();
 }
 /* A session's cards while they load: the card events that come meanwhile, kept to go over what the load brings. */

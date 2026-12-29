@@ -2,6 +2,8 @@
 /* A request that finished with no reply says so (cards.js noReply, the desktop's). */
 function noReply(c, body) {
   if (c.state !== "completed" || body || (c.followups || []).length || c.kind === "auto") return "";
+  const next = continuedBy(c);
+  if (next) return `<div class="noreply cont">Continued below (#${next.id}): a message sent while it ran ended this turn, and the agent went on.</div>`;
   const did = (c.steps || []).some(s => s.kind === "tool");
   return `<div class="noreply">Ended without a reply${did ? ": the steps above are all it did" : ""}. Ask “what came of it?” for one.</div>`;
 }
@@ -134,7 +136,19 @@ function noteHtml(c) {
 }
 /* A turn the agent took by itself (kind "auto": a background task finished and woke it): not the user's words, so no
    bubble, nothing to copy, resend or withdraw; a quiet line says so and what woke it (the desktop's autoReqHtml). */
+/* A request whose turn a mid-turn message ended with no reply, the agent going on in a turn of its own right after
+   (N, then N.501): that turn shows as its continuation (the desktop's continuesFrom). */
+function continuesFrom(c) {
+  if (!c || c.kind !== "auto") return null;
+  const p = (S.cards.get(c.sid) || []).find(x => x.id === Math.floor(c.id) && x.kind !== "auto" && x.kind !== "note");
+  return p && p.state === "completed" && !(p.answer || "").trim() ? p : null;
+}
+const continuedBy = c => (S.cards.get(c.sid) || []).find(x => x.kind === "auto" && Math.floor(x.id) === c.id && x.id > c.id && continuesFrom(x) === c);
 function autoReqHtml(c) {
+  const from = continuesFrom(c);
+  if (from) return `<div class="req auto cont"><div class="autoreq"><div class="ahead">↳ <span class="lbl">Continues #${from.id}</span>` +
+    `<span class="when">${esc(dayTime(c.time))}</span></div></div>` +
+    (c.steers || []).map(x => `<div class="steer"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("") + `</div>`;
   const a = c.auto || {}, why = a.why || "", what = a.what || (c.text !== "On its own" && !why ? c.text : "");
   return `<div class="req auto"><div class="autoreq"><div class="ahead">${I("bell", 13)}<span class="lbl">On its own</span>` +
     `${why ? `<span class="why">· ${esc(why)}</span>` : ""}</div>` +  // (the time beside the task: the reason stays whole)

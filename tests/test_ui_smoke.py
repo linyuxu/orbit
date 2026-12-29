@@ -6349,6 +6349,40 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertNotIn("undefined", page.inner_text("#toast"), name)
             page.evaluate("document.querySelector('#card-999').remove(); while (sideEntry() && sideEntry().list.length) closeSide(sideEntry().i); 0")
 
+    def test_a_turn_a_steer_ended_continues_under_its_request(self):
+        """A request whose turn a mid-turn message ended with no reply, the agent going on in a turn of its own (N, then
+        N.501): that turn shows as its continuation ("↳ Continues #N", close under it) and the request says "Continued
+        below", not "Ended without a reply"; a turn of its own after a request that did answer stays "On its own".
+        The phone the same."""
+        sid = self.new_session("continued")["id"]
+        cards = [{"id": 5, "sid": sid, "text": "check the disks", "state": "completed", "answer": "", "steps": [], "steers": [{"text": "and who reads", "time": 1}], "time": 100, "rev": 1},
+                 {"id": 5.501, "sid": sid, "kind": "auto", "text": "On its own", "state": "completed", "answer": "The SSD does the reading.", "steps": [], "time": 101, "rev": 1},
+                 {"id": 6, "sid": sid, "text": "thanks", "state": "completed", "answer": "ok", "steps": [], "time": 200, "rev": 1},
+                 {"id": 6.501, "sid": sid, "kind": "auto", "text": "On its own", "state": "completed", "answer": "A job ended.", "steps": [], "time": 201, "rev": 1}]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+            page.evaluate(f"for (const c of {json.dumps(cards)}) upsertCard(c); 0")
+            page.wait_for_timeout(200)
+            self.assertIn("Continued below (#5.501)", page.inner_text("#card-5"), name)
+            self.assertNotIn("Ended without a reply", page.inner_text("#card-5"), name)
+            self.assertIn("Continues #5", page.inner_text("[id='card-5.501']"), name)
+            self.assertIn("On its own", page.inner_text("[id='card-6.501']"), name)
+            gap = page.evaluate("document.querySelector(\"[id='card-5.501']\").getBoundingClientRect().top - document.querySelector('#card-5').getBoundingClientRect().bottom")
+            self.assertLess(gap, 20, name)
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function(f"() => S.sessions && S.sessions.has({json.dumps(sid)})", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0"); page.wait_for_timeout(500)
+                page.evaluate(f"for (const c of {json.dumps(cards)}) upsertCard(c); 0"); page.wait_for_timeout(200)
+                self.assertIn("Continued below", page.inner_text("#cards"), name)
+                self.assertIn("Continues #5", page.inner_text("#cards"), name)
+            finally:
+                ctx.close()
+
     def test_a_handle_opens_the_shell(self):
         """The shell hidden and a session in front: a handle at the main pane's foot shows it; shown, the handle stays
         on the shell's edge and hides it. The side panel's, at the main pane's right edge, the same."""

@@ -22,6 +22,8 @@
 .req:hover .meta { opacity:1; }
 /* A turn the agent took by itself (cards.js autoReqHtml): not a bubble (not the user's words), a quiet line on the left */
 .req.auto { align-items:stretch; }
+.card:has(+ .card > .req.auto.cont) { margin-bottom:12px; }  /* (a request's continuation: close under it) */
+.noreply.cont { background:none; padding:2px 0; color:var(--ink-3); }
 .req.auto .steer { align-self:flex-end; }
 .autoreq { display:flex; flex-direction:column; gap:2px; padding:1px 0 1px 12px; border-left:2px solid color-mix(in srgb, var(--run) 40%, var(--line)); }
 .autoreq .ahead { display:flex; align-items:center; gap:6px; min-height:20px; font-size:calc(12px * var(--ui-k)); color:var(--ink-3); }

@@ -152,7 +152,10 @@ function upsertCard(c) {
   const i = list.findIndex(x => x.id === c.id);
   if (i >= 0) { if ((list[i].rev || 0) > (c.rev || 0)) return; list[i] = c; }
   else { list.push(c); list.sort((a, b) => a.id - b.id); }
-  if (c.sid === S.current) { renderCard(c); renderAgentBar(); }
+  if (c.sid === S.current) {
+    renderCard(c); renderAgentBar();
+    if (c.kind === "auto") { const p = list.find(x => x.id === Math.floor(c.id)); if (p && p !== c) renderCard(p); }  // (its "continued below")
+  }
 }
 
 /* ===================================================================== the scroll rule (ui.md "Conversation scroll")
