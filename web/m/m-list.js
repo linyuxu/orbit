@@ -150,6 +150,21 @@ function mWidgetHtml(gid, w, page) {
   }
   return "";
 }
+/* A group's own page (home.html): whether it is there and when it changed, asked as its group page shows, then every
+   4 s while one shows; a change draws that group page again (the new version loads). */
+const GPAGE = new Map(), GPAGE_ASK = new Set();
+async function mGpageCheck(gid, page) {
+  if (GPAGE_ASK.has(gid)) return;
+  GPAGE_ASK.add(gid);
+  try {
+    const d = await api("GET", `/api/groups/${encodeURIComponent(gid)}/page`);
+    const old = GPAGE.get(gid), now = { exists: !!d.exists, mtime: d.mtime || 0, title: d.title || "Page" };
+    GPAGE.set(gid, now);
+    if (!old || old.exists !== now.exists || old.mtime !== now.mtime || old.title !== now.title) page.refresh();
+  } catch (e) { if (!GPAGE.has(gid)) GPAGE.set(gid, { exists: false }); }
+  finally { GPAGE_ASK.delete(gid); }
+}
+setInterval(() => { if (document.hidden) return; for (const p of GROUP_PAGES) if (p.body && p.body.isConnected) mGpageCheck(p.gid, p); }, 4000);
 function groupPage(gid) {
   const page = makePage({ title: groupName(gid) });
   page.gid = gid;
@@ -160,9 +175,22 @@ function groupPage(gid) {
     const all = [...S.sessions.values()].filter(s => !s.fleet && groupSubtree(gid).includes(s.group)), w = all.filter(isMoving).length;
     const head = `<div class="hhead${g.cover ? " cover" : ""}" style="${g.color ? `--gc:${esc(g.color)};` : ""}${g.cover ? `--cover:url('${esc(withToken("/api/raw?path=" + encodeURIComponent(g.cover)))}')` : ""}">` +
       `<div class="htitle">${groupIcon(g, 26)}<h1>${esc(g.name)}</h1></div><div class="hsum">${all.length} session${all.length === 1 ? "" : "s"}${w ? ` · ${w} working` : ""}${groupKids(gid).length ? ` · ${groupKids(gid).length} subgroup${groupKids(gid).length === 1 ? "" : "s"}` : ""}</div></div>`;
+    // the group's own page (home.html, its sessions write it): a tab beside Home, shown first when there is one
+    const pg = GPAGE.get(gid);
+    if (pg === undefined) mGpageCheck(gid, page);
+    const view = pg && pg.exists ? (LS.get("homeView", {})[gid] || "page") : "home";
+    const tabs = pg && pg.exists ? `<div class="htabs"><button type="button" data-htab="home" class="${view === "home" ? "on" : ""}">Home</button>` +
+      `<button type="button" data-htab="page" class="${view === "page" ? "on" : ""}">${esc(pg.title)}</button></div>` : "";
+    if (view === "page") {
+      const f = page.body.querySelector("iframe.gpage");
+      if (f && f.dataset.v === String(pg.mtime)) return;  // (the same version: not loaded again on every refresh)
+      page.body.innerHTML = head + tabs + `<iframe class="gpage" data-v="${pg.mtime}" title="${esc(pg.title)}" sandbox="allow-scripts allow-popups allow-forms" ` +
+        `src="${esc(withToken(`/grouppage/${encodeURIComponent(gid)}?v=${pg.mtime}`))}"></iframe>`;
+      return;
+    }
     const ws = (g.home && Array.isArray(g.home.widgets) ? g.home.widgets : M_HOME).filter(x => !x.hidden);
     const body = ws.map(x => mWidgetHtml(gid, x, page)).join("");
-    page.body.innerHTML = head + (body || emptyBox("Nothing here yet", "Its sessions and tabs show here. Start a session in it with <b>+</b> on the Groups list."));
+    page.body.innerHTML = head + tabs + (body || emptyBox("Nothing here yet", "Its sessions and tabs show here. Start a session in it with <b>+</b> on the Groups list."));
   };
   page.body.addEventListener("click", async e => {
     const cb = e.target.closest("input[data-task]");
@@ -174,6 +202,8 @@ function groupPage(gid) {
       catch (err) { if (!(err instanceof NotPaired)) toast(err.message); MD_FILES.delete(path); }
       page.refresh(); return;
     }
+    const ht = e.target.closest("[data-htab]");
+    if (ht) { const v = LS.get("homeView", {}); v[gid] = ht.dataset.htab; LS.set("homeView", v); page.refresh(); return; }
     const src = e.target.closest("[data-src]"); if (src) { const m = /orbit:\/\/session\/([^#)]+)/.exec(src.dataset.src); if (m && S.sessions.has(m[1])) openSession(m[1]); return; }
     const o = e.target.closest("[data-open]"); if (o) { openSession(o.dataset.open); return; }
     const ft = e.target.closest("[data-ftab]"); if (ft) { openFtab(ft.dataset.ftab); return; }

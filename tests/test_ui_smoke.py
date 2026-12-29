@@ -6416,6 +6416,22 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.locator("#xbody iframe.gpage").count(), 0, name)  # (Home chosen: kept)
             page.locator("#xbody .htabs [data-htab=page]").click()
             page.wait_for_selector("#xbody iframe.gpage", timeout=3000)
+        for name, b in self.browsers.items():  # the phone: the same two tabs on the group's page
+            Path(root, ".orbit", "home.html").write_text("<html><head><title>Progress</title></head><body><h1 id=t>p1</h1></body></html>")
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            pg = ctx.new_page()
+            try:
+                pg.goto(f"http://127.0.0.1:{self.port}/m/")
+                pg.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                pg.evaluate(f"openGroupPage({json.dumps(gid)}); 0")
+                pg.wait_for_selector("iframe.gpage", timeout=6000)
+                self.assertEqual(pg.locator(".htabs button.on").inner_text().strip(), "Progress", name)
+                self.assertIn("p1", pg.frame_locator("iframe.gpage").locator("#t").inner_text(), name)
+                pg.locator(".htabs [data-htab=home]").click()
+                pg.wait_for_timeout(300)
+                self.assertEqual(pg.locator("iframe.gpage").count(), 0, name)
+            finally:
+                ctx.close()
 
     def test_a_handle_opens_the_shell(self):
         """The shell hidden and a session in front: a handle at the main pane's foot shows it; shown, the handle stays
