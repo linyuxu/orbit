@@ -199,11 +199,21 @@ def cmd_home(a: argparse.Namespace) -> None:
     info = call("GET", f"/api/groups/{gid}/page")
     path = info["path"]
     name = next((p for g, p in group_paths(d.get("groups", [])) if g["id"] == gid), gid)
+    if a.data:  # your part of the page's data: home.json's key, merged by Orbit (the others' parts kept)
+        raw = (sys.stdin.read() if a.file in ("", "-") else a.file).strip()
+        try:
+            value = json.loads(raw) if raw else None
+        except ValueError:
+            sys.exit("orbit-agent: --data takes JSON (a number, \"text\", {...}, [...]); none or null removes the key")
+        r = call("POST", f"/api/groups/{gid}/pagedata", {"key": a.data, "value": value})
+        print(f"{'removed' if value is None else 'set'} {a.data} in the data of {name}'s page ({r['path']}; keys: {', '.join(r['keys']) or 'none'})")
+        return
     if not a.file:
         print(path)
         print(f"(the page of {name}: {'there, ' + info.get('title', '') if info.get('exists') else 'not written yet'}; "
               "write HTML there, or `orbit-agent home FILE`; it shows in the group's home, a tab beside Home, "
-              "and reloads when it changes; it runs sandboxed: scripts yes, Orbit's API no)", file=sys.stderr)
+              "and reloads when it changes; its data: `orbit-agent home --data KEY JSON`, read as window.ORBIT_DATA; "
+              "it runs sandboxed: scripts yes, Orbit's API no)", file=sys.stderr)
         return
     html = sys.stdin.read() if a.file == "-" else open(os.path.expanduser(a.file), encoding="utf-8").read()
     if not html.strip():
@@ -977,7 +987,8 @@ def main(argv: list[str] | None = None) -> None:
     pn.set_defaults(func=cmd_pin)
 
     hm = sub.add_parser("home", help="your group's own page (HTML, a tab beside its Home): no FILE prints where it is; FILE or - replaces it")
-    hm.add_argument("file", nargs="?", default="", help="the page's HTML (a file, or - for stdin)")
+    hm.add_argument("file", nargs="?", default="", help="the page's HTML (a file, or - for stdin); with --data: the JSON value (or stdin)")
+    hm.add_argument("--data", default="", metavar="KEY", help="set your part of the page's data (home.json's KEY, e.g. physics) to the JSON given; the others' parts are kept; the page reads it as window.ORBIT_DATA")
     hm.add_argument("--group", default="", help="another group: its path (Work/Orbit), its name, or its id")
     hm.set_defaults(func=cmd_home)
 

@@ -289,7 +289,8 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   home as a tab beside Home, first when there is one (Home ⇄ the page: kept per group); it loads again when it changes.
   A linked group's is `<folder>/.orbit/home.html`, another's `Groups/<its path>/home.html` in the vault. A session
   writes it, or runs `orbit-agent home` (where it is) or `orbit-agent home FILE` (it becomes the page). Several
-  sessions each write their part as `home/<name>.json` beside it, and the page reads them all as `window.ORBIT_DATA`.
+  sessions keep their own parts of its data: `orbit-agent home --data physics '{"done": 3}'` sets one key of
+  `home.json` beside it (merged: the others' kept), and the page reads it all as `window.ORBIT_DATA`.
   It runs sandboxed: its scripts run, Orbit's API does not.
 - **While a request runs** the card streams the text as it is written and the model's thinking, and its steps stay
   open (Claude Code, `--include-partial-messages`); they fold when it ends.

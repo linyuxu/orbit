@@ -400,15 +400,32 @@ class Groups:
         return Path(root) / ".orbit" / "home.html" if root else self.group_folder(gid) / "home.html"
 
     def group_page_data(self, gid: str) -> dict:
-        """The JSON files beside the page (home/<name>.json: each session's part, so none overwrites another's), as
-        {name: its value}; the page reads them as window.ORBIT_DATA (sandboxed, it cannot fetch them)."""
-        out = {}
-        for f in sorted((self.group_page(gid).parent / "home").glob("*.json"))[:50]:
-            try:
-                out[f.stem] = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-        return out
+        """home.json beside the page: its data, {key: value}, one key per session that writes (group_page_set merges
+        one key in, so none overwrites another's); the page reads it as window.ORBIT_DATA (sandboxed, it cannot fetch)."""
+        try:
+            d = json.loads((self.group_page(gid).with_name("home.json")).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    def group_page_set(self, gid: str, key: str, value) -> dict:
+        """One key of home.json set (None: removed), the rest kept; written whole (never half)."""
+        self._group(gid)
+        key = str(key or "").strip()
+        if not key or len(key) > 64:
+            raise ValueError("a key: a name of at most 64 characters (yours: the subject, the session)")
+        p = self.group_page(gid).with_name("home.json")
+        with self.lock:
+            d = self.group_page_data(gid)
+            if value is None:
+                d.pop(key, None)
+            else:
+                d[key] = value
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(p.name + ".tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, p)
+        return {"path": str(p), "keys": sorted(d)}
 
     def group_page_info(self, gid: str) -> dict:
         """{path, exists, mtime (the page's or its data's, the latest), title (its <title>, else "Page")}."""
@@ -418,7 +435,8 @@ class Groups:
             st = p.stat()
         except OSError:
             return {"path": str(p), "exists": False, "mtime": 0, "title": ""}
-        mt = max([st.st_mtime] + [f.stat().st_mtime for f in (p.parent / "home").glob("*.json") if f.is_file()])
+        data = p.with_name("home.json")
+        mt = max(st.st_mtime, data.stat().st_mtime if data.is_file() else 0)
         try:
             head = p.open("rb").read(16384).decode("utf-8", "replace")
         except OSError:

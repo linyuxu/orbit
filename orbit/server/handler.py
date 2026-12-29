@@ -1666,6 +1666,12 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             m = re.fullmatch(r"/api/groups/([\w-]+~[\w-]+)/(style|home|pin|unpin|rename|move|delete|nest|link)", p)
             if m and self.desk.federation:  # one of another machine's groups: changed there
                 return self._remote_group(m.group(1), m.group(2), b)
+            m = re.fullmatch(r"/api/groups/([\w-]+)/pagedata", p)
+            if m:  # one key of the group's page's data (home.json) set, the others kept: {key, value} (null: removed)
+                try:
+                    return self._json(self.desk.group_page_set(m.group(1), str(b.get("key") or ""), b.get("value")))
+                except KeyError:
+                    return self._json({"error": "no such group"}, 404)
             m = re.fullmatch(r"/api/groups/([\w-]+)/(style|home|pin|unpin|link)", p)
             if m:  # a group's look, its home page's widgets, what is pinned to it, the folder it is linked to
                 gid, action = m.groups()
