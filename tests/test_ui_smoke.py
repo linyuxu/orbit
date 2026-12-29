@@ -4405,6 +4405,20 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 box = page.evaluate("(() => { const r = [...document.querySelectorAll('.vcctl .vcb')].filter(b => !b.hidden).map(b => b.getBoundingClientRect()); return [Math.min(...r.map(x => x.left)), Math.max(...r.map(x => x.right))]; })()")
                 self.assertGreaterEqual(box[0], 0, name); self.assertLessEqual(box[1], 390, name)
                 page.screenshot(path=f"/tmp/orbit-phone-flip-{name}.png")
+                # the app's small view tapped: the whole screen; the page see-through, its call buttons over it
+                page.evaluate("__orbitNative({ t: 'camera', on: true, big: true }); 0")
+                self.assertTrue(page.evaluate("document.body.classList.contains('camfull')"), name)
+                self.assertTrue(page.locator("#vcamctl .vcsize").is_visible() and page.locator("#vcend").is_visible(), name)
+                self.assertFalse(page.locator("#conv").is_visible(), name)
+                self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('#vconv')).backgroundColor"), "rgba(0, 0, 0, 0)", name)
+                self.assertNotIn("cameraView", page.evaluate("__msgs.map(m => m.op)"), name)  # (the app knows: it asked)
+                page.wait_for_timeout(300)  # (the buttons' discs fade to dark)
+                self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('#vcmute .disc')).backgroundColor"), "rgba(0, 0, 0, 0.42)", name)
+                page.screenshot(path=f"/tmp/orbit-phone-camfull-{name}.png")
+                page.tap("#vcamctl .vcsize")
+                self.assertFalse(page.evaluate("document.body.classList.contains('camfull')"), name)
+                self.assertEqual(page.evaluate("__msgs.filter(m => m.op === 'cameraView').at(-1)"), {"op": "cameraView", "big": False}, name)
+                self.assertTrue(page.locator("#conv").is_visible(), name)
             finally:
                 ctx.close()
 

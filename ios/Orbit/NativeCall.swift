@@ -4,6 +4,7 @@ import CallKit
 import Foundation
 import UIKit
 import WebRTC
+import WebKit
 
 struct CallError: LocalizedError {
     let name: String
@@ -241,6 +242,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
     private var camFront = false
     private var preview: RTCMTLVideoView?
     weak var host: UIView?  // (the page's view: the preview goes on it)
+    weak var web: WKWebView?  // (the page: full screen, the preview goes under it and it goes see-through)
 
     func camera(on: Bool, front: Bool, done: @escaping (Error?) -> Void) {
         guard on else { camOff(); done(nil); return }
@@ -278,6 +280,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     func camOff() {
         guard camTrack != nil || capturer != nil else { return }
+        if previewBig { setFull(false) }
         capturer?.stopCapture()
         videoTx?.sender.track = nil
         if let t = camTrack, let p = preview { t.remove(p) }
@@ -337,7 +340,8 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         guard let v = preview, let host else { return }
         let safe = host.safeAreaInsets
         let w = host.bounds.width - 24
-        let frame = previewBig ? CGRect(x: 12, y: safe.top + 56, width: w, height: min(w * 4 / 3, host.bounds.height * 0.55)) : (smallFrame ?? .zero)
+        _ = (safe, w)
+        let frame = previewBig ? host.bounds : (smallFrame ?? .zero)
         let b: CGFloat = previewBig ? 44 : 36, pad: CGFloat = previewBig ? 12 : 8
         let apply = {
             v.frame = frame
@@ -346,14 +350,29 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
             self.sizeBtn.layer.cornerRadius = b / 2
             self.flipBtn.layer.cornerRadius = b / 2
         }
-        flipBtn.isHidden = !previewBig
+        flipBtn.isHidden = true  // (full: the page's flip and shrink, over the video)
+        sizeBtn.isHidden = previewBig
         sizeBtn.setImage(UIImage(systemName: previewBig ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"), for: .normal)
         if animated { UIView.animate(withDuration: 0.22, animations: apply) } else { apply() }
     }
 
-    @objc private func togglePreviewSize() {
-        previewBig.toggle()
-        layoutPreview(animated: true)
+    @objc private func togglePreviewSize() {  // (the small view's tap or ⤢: the whole screen, the page told)
+        setFull(!previewBig)
+        emit(["t": "camera", "on": true, "big": previewBig])
+    }
+
+    /// The whole screen: the view under the page, which goes see-through (its call buttons float over the video);
+    /// back small: on top of the page again, where it was.
+    func setFull(_ on: Bool) {
+        guard let v = preview, let host else { return }
+        previewBig = on
+        v.removeFromSuperview()
+        if on, let web { host.insertSubview(v, belowSubview: web) } else { host.addSubview(v) }
+        web?.isOpaque = !on
+        web?.backgroundColor = on ? .clear : .systemBackground
+        web?.scrollView.backgroundColor = on ? .clear : .systemBackground
+        v.layer.cornerRadius = on ? 0 : 14
+        layoutPreview(animated: false)
     }
 
     @objc private func dragPreview(_ g: UIPanGestureRecognizer) {

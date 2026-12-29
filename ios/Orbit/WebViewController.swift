@@ -111,8 +111,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
                 if let err { self?.reply(id, error: err) } else { self?.reply(id, [:]) }
             }
         case "mute": call.mute(m["on"] as? Bool ?? false)
+        case "cameraView": call.setFull(m["big"] as? Bool ?? false)  // (the page's ⤡ or ⤢: the whole screen or small)
         case "camera":  // (gpt-live-1.2: the camera shown to the voice; its preview on this view)
             call.host = view
+            call.web = web
             call.camera(on: m["on"] as? Bool ?? false, front: m["front"] as? Bool ?? false) { [weak self] err in
                 if let err { self?.reply(id, error: err) } else { self?.reply(id, [:]) }
             }

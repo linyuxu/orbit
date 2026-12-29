@@ -425,6 +425,7 @@ window.__orbitNative = ev => {  // (the app → this page)
   else if (ev.t === "muted") { VOICE.muted = !!ev.on; VOICE_UI.render(); }
   else if (ev.t === "camera") {  // (the app stopped its camera: the app left the front; or a tap on its preview flipped it)
     if (!ev.on) camOff(true, true);
+    else if ("big" in ev) camFull(ev.big, true);  // (a tap on the app's small view: the whole screen)
     else { VOICE.facing = ev.front ? "user" : "environment"; VOICE_UI.render(); }
   }
   else if (ev.t === "adopt") nativeAdopt(ev);
@@ -795,6 +796,7 @@ function voiceFlip() {
 function camOff(tell = false, fromApp = false) {
   const st = VOICE.cam; if (!st) return;
   VOICE.cam = null; VOICE.camKind = "";
+  if (CAMPRE.big) camFull(false, true);  // (the app's view goes with its camera)
   if (st === "native") {
     if (!fromApp) nativeSay("camera", { on: false });
     if (tell) camTell(false);
@@ -814,9 +816,34 @@ function camTell(on, kind = "") {
    stays (kept, as a share of the screen); a tap, or its ⤢, makes it big, with the camera's flip on it (the call view's
    Flip too); a tap again, or ⤡, small again where it was. */
 const CAMPRE = { pos: LS.get("camPos", null), big: false };
+/* The phone's page: big is the whole screen (the video under the page, the page see-through but for the call's
+   buttons over it, and a flip and a shrink at its top right); the app's own camera the same, its view under the page.
+   The Mac and a tablet's desktop page: a big window. */
+const CAM_FULL = location.pathname.startsWith("/m");
+function camFull(on, fromApp = false) {
+  CAMPRE.big = !!on;
+  document.body.classList.toggle("camfull", CAMPRE.big);
+  let c = document.getElementById("vcamctl");
+  if (CAMPRE.big && !c) {
+    c = document.createElement("div"); c.id = "vcamctl";
+    c.innerHTML = `<button type="button" class="vcflip" aria-label="The other camera">${I("flip", 20)}</button>` +
+      `<button type="button" class="vcsize" aria-label="Back to the small window">${I("shrink", 18)}</button>`;
+    document.body.appendChild(c);
+    c.querySelector(".vcflip").addEventListener("click", () => voiceFlip());
+    c.querySelector(".vcsize").addEventListener("click", () => camFull(false));
+  }
+  if (c) { c.hidden = !CAMPRE.big; c.querySelector(".vcflip").hidden = VOICE.camKind !== "camera"; }
+  if (VOICE.cam === "native") { if (!fromApp) nativeSay("cameraView", { big: CAMPRE.big }); }
+  else camPreview();
+  VOICE_UI.render();
+}
 function camPreview() {
   let w = document.getElementById("vcampre");
-  if (!VOICE.cam || VOICE.cam === "native") { if (w) { const v = w.querySelector("video"); v.srcObject = null; w.remove(); } CAMPRE.big = false; return; }
+  if (!VOICE.cam || VOICE.cam === "native") {
+    if (w) { const v = w.querySelector("video"); v.srcObject = null; w.remove(); }
+    if (!VOICE.cam && CAMPRE.big) { CAMPRE.big = false; document.body.classList.remove("camfull"); const c = document.getElementById("vcamctl"); if (c) c.hidden = true; }
+    return;
+  }
   if (!w) {
     w = document.createElement("div");
     w.id = "vcampre"; w.title = "What the voice sees: tap to enlarge, drag to move it";
@@ -825,7 +852,7 @@ function camPreview() {
       `<button type="button" class="vcb2 vcsize" aria-label="Enlarge"></button>`;
     document.body.appendChild(w);
     w.querySelector(".vcflip").addEventListener("click", e => { e.stopPropagation(); voiceFlip(); });
-    w.querySelector(".vcsize").addEventListener("click", e => { e.stopPropagation(); CAMPRE.big = !CAMPRE.big; camPreview(); });
+    w.querySelector(".vcsize").addEventListener("click", e => { e.stopPropagation(); if (CAM_FULL) camFull(!CAMPRE.big); else { CAMPRE.big = !CAMPRE.big; camPreview(); } });
     let drag = null;
     w.addEventListener("pointerdown", e => {
       if (e.target.closest(".vcb2")) return;
@@ -845,7 +872,7 @@ function camPreview() {
       const d = drag; drag = null;
       if (!d) return;
       w.classList.remove("dragging");
-      if (!d.moved) { CAMPRE.big = !CAMPRE.big; camPreview(); return; }  // (a tap)
+      if (!d.moved) { if (CAM_FULL) camFull(!CAMPRE.big); else { CAMPRE.big = !CAMPRE.big; camPreview(); } return; }  // (a tap)
       const r = w.getBoundingClientRect();
       CAMPRE.pos = { x: r.left / innerWidth, y: r.top / innerHeight };
       LS.set("camPos", CAMPRE.pos);
@@ -855,11 +882,13 @@ function camPreview() {
     addEventListener("resize", () => { if (document.getElementById("vcampre")) camPreview(); });
   }
   const v = w.querySelector("video");
-  w.classList.toggle("big", CAMPRE.big);
-  if (CAMPRE.big) w.style.left = w.style.top = "";
+  w.classList.toggle("big", CAMPRE.big && !CAM_FULL);
+  w.classList.toggle("full", CAMPRE.big && CAM_FULL);
+  if (CAMPRE.big) w.style.left = w.style.top = w.style.right = w.style.bottom = "";
   else if (CAMPRE.pos) camPlace(w, CAMPRE.pos.x * innerWidth, CAMPRE.pos.y * innerHeight);
   else w.style.left = w.style.top = "";  // (top right: the stylesheet's)
-  w.querySelector(".vcflip").hidden = !(CAMPRE.big && VOICE.camKind === "camera");
+  w.querySelector(".vcflip").hidden = !(CAMPRE.big && !CAM_FULL && VOICE.camKind === "camera");
+  w.querySelector(".vcsize").hidden = CAMPRE.big && CAM_FULL;  // (full: the page's own buttons, #vcamctl)
   const sz = w.querySelector(".vcsize");
   sz.innerHTML = I(CAMPRE.big ? "shrink" : "expand", 16);
   sz.setAttribute("aria-label", CAMPRE.big ? "Back to the small window" : "Enlarge");
