@@ -10,7 +10,7 @@
    over its home; none of it is drawn behind what you read or write. */
 const HOME = "orbit:home";
 VIEWS[HOME] = { kind: "home", title: "Home", icon: "panel" };
-const H = { md: new Map(), editing: null, soon: 0, pins: new Map() };  // md: path → {text, hash, at}
+const H = { md: new Map(), editing: null, soon: 0, pins: new Map(), pages: new Map(), pageAsk: new Set() };  // pages: gid → its page's {exists, mtime, title, path}  // md: path → {text, hash, at}
 const HOME_EVENTS = new Set(["session", "closed", "groups", "schedules", "pin", "card", "layout", "note_append"]);
 const SPAN_LABEL = { 2: "A third", 3: "A half", 4: "Two thirds", 6: "The whole row" };
 const WIDGET_TITLE = { sessions: "Sessions", groups: "Subgroups", tabs: "Files and views", schedules: "Schedules", activity: "Lately", pins: "Pinned",
@@ -203,9 +203,36 @@ function renderHome() {
     (`<span class="hrz x" data-rz="x" title="Drag: its width"></span><span class="hrz y" data-rz="y" title="Drag: its height (double-click: as tall as what it shows)"></span><span class="hrz xy" data-rz="xy"></span>`) +
     `</section>`).join("");
   $("#xhead").innerHTML = ""; $("#xfoot").textContent = "";
-  $("#xbody").innerHTML = head + `<div class="hgrid">${grid}</div>`;
+  // The group's own page (home.html, written by its sessions): a second tab here, shown first when there is one
+  const pg = H.pages.get(gid);
+  if (pg === undefined) gpageCheck(gid);
+  const view = pg && pg.exists ? (LS.get("homeView", {})[gid] || "page") : "home";
+  const tabs = pg && pg.exists ? `<div class="htabs" role="tablist"><button role="tab" data-htab="home" class="${view === "home" ? "on" : ""}">${I("panel", 12)} Home</button>` +
+    `<button role="tab" data-htab="page" class="${view === "page" ? "on" : ""}" title="${esc(pg.path)} · written by the group's sessions (orbit-agent home)">${I("file", 12)} ${esc(pg.title)}</button></div>` : "";
+  if (view === "page") {
+    const f = $("#xbody iframe.gpage");
+    if (f && f.dataset.g === gid && f.dataset.v === String(pg.mtime) && !H.editing) return;  // (the same page: not loaded again)
+    $("#xbody").innerHTML = head + tabs + `<iframe class="gpage" data-g="${esc(gid)}" data-v="${pg.mtime}" title="${esc(pg.title)}" ` +
+      `sandbox="allow-scripts allow-popups allow-forms" src="/grouppage/${encodeURIComponent(gid)}?v=${pg.mtime}"></iframe>`;
+    return;
+  }
+  $("#xbody").innerHTML = head + tabs + `<div class="hgrid">${grid}</div>`;
   if (H.editing) mountHomeEditor();
 }
+/* The group's page: whether it is there and when it changed (its sessions rewrite it): asked as the home shows,
+   then every 4 s while it shows; a change draws it again (a new version of the page loads). */
+async function gpageCheck(gid) {
+  if (H.pageAsk.has(gid)) return;
+  H.pageAsk.add(gid);
+  try {
+    const d = await api("GET", `/api/groups/${encodeURIComponent(gid)}/page`);
+    const old = H.pages.get(gid), now = { exists: !!d.exists, mtime: d.mtime || 0, title: d.title || "Page", path: d.path || "" };
+    H.pages.set(gid, now);
+    if (!old || old.exists !== now.exists || old.mtime !== now.mtime || old.title !== now.title) { if (homeOn() && S.group === gid) renderHome(); }
+  } catch { if (!H.pages.has(gid)) H.pages.set(gid, { exists: false }); }
+  finally { H.pageAsk.delete(gid); }
+}
+setInterval(() => { if (homeOn() && !document.hidden && S.group) gpageCheck(S.group); }, 4000);
 function homeUnshown() { $("#xview").classList.remove("home"); if (H.editing) leaveHomeEditor(false); }
 
 /* ---------- Markdown widgets: edit in place */
@@ -446,6 +473,8 @@ $("#xview").addEventListener("click", e => {
   const done = () => { e.preventDefault(); e.stopPropagation(); };
   const cb = t.closest("input[data-task]");
   if (cb) { const w = homeWidgets(S.group).find(x => x.id === cb.closest(".hw").dataset.w); if (w) toggleTask(w.path, +cb.dataset.task, cb.checked); return; }
+  const ht = t.closest("[data-htab]");
+  if (ht) { done(); const v = LS.get("homeView", {}); v[S.group] = ht.dataset.htab; LS.set("homeView", v); renderHome(); return; }  // (Home ⇄ the group's page: kept per group)
   const o = t.closest("[data-hopen]"); if (o) { done(); switchTo(o.dataset.hopen); return; }
   const g = t.closest("[data-hgroup]"); if (g) { done(); openHome(g.dataset.hgroup); return; }
   const f = t.closest("[data-hfile]"); if (f) { done(); openFile(f.dataset.hfile); return; }

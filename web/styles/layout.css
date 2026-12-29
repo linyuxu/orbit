@@ -155,3 +155,12 @@ body.app #tabs { --drag-room:calc(84px * var(--ui-k)); }
 
 /* A pane's edge being dragged (left.js edgeDrag): a clear shield takes the mouse, frames under it untouched */
 .dragshield { position:fixed; inset:0; z-index:100000; background:transparent; }
+
+/* A group's home: Home ⇄ its own page (home.html, home.js), and that page filling the rest */
+#xview.home .htabs { display:flex; gap:4px; margin:10px 24px 0; border-bottom:1px solid var(--line); }
+#xview.home .htabs button { display:flex; align-items:center; gap:5px; padding:6px 12px; border-bottom:2px solid transparent; margin-bottom:-1px;
+  color:var(--ink-3); font-size:calc(12.5px * var(--ui-k)); }
+#xview.home .htabs button.on { color:var(--ink); border-bottom-color:var(--accent); }
+#xview.home .htabs button:hover { color:var(--ink); }
+#xview.home iframe.gpage { display:block; width:calc(100% - 48px); margin:12px 24px 24px; height:calc(100vh - 260px); min-height:420px;
+  border:1px solid var(--line); border-radius:10px; background:#fff; }

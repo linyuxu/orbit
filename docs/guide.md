@@ -285,6 +285,12 @@ saves over a file that has content: auto-save skips it and ⌘S asks.
   sessions staying in it. New group → Link to a folder makes one linked (its folder made when not there). Groups are
   unlinked unless linked. In Files its folder is a root of its own (a link mark; its sessions' folders inside it go
   into it), under This group when the group is in front.
+- **A group's own page**: HTML its sessions keep up to date (a course's progress, a dashboard), shown in the group's
+  home as a tab beside Home, first when there is one (Home ⇄ the page: kept per group); it loads again when it changes.
+  A linked group's is `<folder>/.orbit/home.html`, another's `Groups/<its path>/home.html` in the vault. A session
+  writes it, or runs `orbit-agent home` (where it is) or `orbit-agent home FILE` (it becomes the page). Several
+  sessions each write their part as `home/<name>.json` beside it, and the page reads them all as `window.ORBIT_DATA`.
+  It runs sandboxed: its scripts run, Orbit's API does not.
 - **While a request runs** the card streams the text as it is written and the model's thinking, and its steps stay
   open (Claude Code, `--include-partial-messages`); they fold when it ends.
 - **The Files tree** follows what is in front: the session's folder, or for a file outside it the vault (a note) or

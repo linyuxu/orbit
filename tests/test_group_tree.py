@@ -35,6 +35,38 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
         self.assertEqual(code, 200, g)
         return g["id"]
 
+    def test_a_groups_own_page(self):
+        """A group's page (its tab beside Home): <folder>/.orbit/home.html when linked, else in the vault; served
+        sandboxed, its sessions' JSON beside it handed in as window.ORBIT_DATA, its time the latest of them;
+        `orbit-agent home` prints where it is and replaces it."""
+        import os, subprocess, sys, tempfile, time, urllib.request
+        root = os.path.realpath(tempfile.mkdtemp())
+        g, h = self.make("Physics"), self.make("Loose")
+        self.assertEqual(self.req("POST", f"/api/groups/{g}/link", {"root": root})[0], 200)
+        code, info = self.req("GET", f"/api/groups/{g}/page")
+        self.assertEqual((code, info["path"], info["exists"]), (200, f"{root}/.orbit/home.html", False))
+        self.assertTrue(self.req("GET", f"/api/groups/{h}/page")[1]["path"].endswith("/Groups/Loose/home.html"))
+        self.assertEqual(self.req("GET", f"/api/groups/nope/page")[0], 404)
+        code, s = self.req("POST", "/api/sessions", {"cwd": root, "group": g}); self.assertEqual(code, 200, s)
+        env = {**os.environ, "ORBIT_PORT": str(self.port), "ORBIT_SESSION": s["id"]}
+        cli = lambda *a, inp=None: subprocess.run([sys.executable, "-m", "orbit.cli.agent", "home", *a], input=inp,
+                                                  capture_output=True, text=True, env=env, timeout=60)
+        r = cli()
+        self.assertEqual(r.stdout.strip(), f"{root}/.orbit/home.html", r.stderr)
+        r = cli("-", inp="<html><head><title>Betsy's physics</title></head><body><div id=p></div></body></html>")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        info = self.req("GET", f"/api/groups/{g}/page")[1]
+        self.assertEqual((info["exists"], info["title"]), (True, "Betsy's physics"))
+        os.makedirs(f"{root}/.orbit/home"); time.sleep(0.05)
+        with open(f"{root}/.orbit/home/mechanics.json", "w") as f:
+            json.dump({"done": 3, "of": 12}, f)
+        self.assertGreater(self.req("GET", f"/api/groups/{g}/page")[1]["mtime"], info["mtime"])  # (its data changed: a new version)
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}/grouppage/{g}")) as resp:
+            body = resp.read().decode()
+            self.assertIn("sandbox allow-scripts", resp.headers["Content-Security-Policy"])
+        self.assertIn('window.ORBIT_DATA = {"mechanics": {"done": 3, "of": 12}}', body)
+        self.assertLess(body.index("ORBIT_DATA"), body.index("<div id=p>"))
+
     def test_a_group_linked_to_a_folder(self):
         """Linked to a folder, a group's sessions are made in it or under it and never move in or out; it has no
         subgroups of its own (its folders are); linking needs all its sessions in the folder; unlinked, as before."""

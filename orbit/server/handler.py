@@ -701,6 +701,24 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             if not str(target).startswith(str(base) + os.sep):
                 return self._json({"error": "not found"}, 404)
             return self._file(target, cache=m.group(1) == "vendor")
+        m = re.fullmatch(r"/grouppage/([\w-]+(?:~[\w-]+)?)", p)
+        if m:  # a group's own page, sandboxed as an agent's page (scripts, no Orbit API); another machine's from there
+            fed = federation.split(m.group(1))
+            if fed and self.desk.federation:
+                st, data = self.desk.federation.raw(fed[0], f"/grouppage/{fed[1]}")
+                return self._show_page(data) if st == 200 else self._json({"error": "not found"}, 404)
+            try:
+                info = self.desk.group_page_info(m.group(1))
+            except KeyError:
+                return self._json({"error": "no such group"}, 404)
+            if not info["exists"]:
+                return self._json({"error": "no page"}, 404)
+            data = Path(info["path"]).read_bytes()
+            js = json.dumps(self.desk.group_page_data(m.group(1)), ensure_ascii=False).replace("</", "<\\/")
+            inject = f"<script>window.ORBIT_DATA = {js};</script>".encode()
+            hm = re.search(rb"<head[^>]*>", data[:4096], re.I)
+            data = data[:hm.end()] + inject + data[hm.end():] if hm else inject + data
+            return self._show_page(data, {"source": info["path"], "title": info["title"]})
         m = re.fullmatch(r"/show/(\w+)", p)
         if m:
             target = self.desk.show_path(m.group(1))
@@ -922,6 +940,15 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                                    "pushes": stats.pushes(self.desk, since, until)})
             return self._json(stats.requests(self.desk, since, until, q.get("machine") or "all", q.get("session") or "",
                                              q.get("group") or ""))
+        m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/page", p)
+        if m:  # a group's own page (its Page tab): where it is, whether it is there, when it last changed, its title
+            fed = federation.split(m.group(1))
+            if fed and self.desk.federation:
+                return self._json(*reversed(self.desk.federation.call(fed[0], "GET", f"/api/groups/{fed[1]}/page")))
+            try:
+                return self._json(self.desk.group_page_info(m.group(1)))
+            except KeyError:
+                return self._json({"error": "no such group"}, 404)
         m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/stats", p)
         if m:  # a group's home page: its sessions' requests (the Stats, Activity and Agent time widgets)
             from orbit.desk import stats

@@ -392,6 +392,40 @@ class Groups:
             g = self._group(g["parent"]) if g.get("parent") else None
         return notes.root() / "Groups" / Path(*names)
 
+    def group_page(self, gid: str) -> Path:
+        """A group's own page (its Page tab, beside Home): HTML its sessions write (progress, a dashboard: anything).
+        A group linked to a folder: <folder>/.orbit/home.html (it goes with the project); else <vault>/Groups/<its
+        path>/home.html."""
+        root = self.group_root(gid)
+        return Path(root) / ".orbit" / "home.html" if root else self.group_folder(gid) / "home.html"
+
+    def group_page_data(self, gid: str) -> dict:
+        """The JSON files beside the page (home/<name>.json: each session's part, so none overwrites another's), as
+        {name: its value}; the page reads them as window.ORBIT_DATA (sandboxed, it cannot fetch them)."""
+        out = {}
+        for f in sorted((self.group_page(gid).parent / "home").glob("*.json"))[:50]:
+            try:
+                out[f.stem] = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+        return out
+
+    def group_page_info(self, gid: str) -> dict:
+        """{path, exists, mtime (the page's or its data's, the latest), title (its <title>, else "Page")}."""
+        self._group(gid)  # (KeyError: no such group)
+        p = self.group_page(gid)
+        try:
+            st = p.stat()
+        except OSError:
+            return {"path": str(p), "exists": False, "mtime": 0, "title": ""}
+        mt = max([st.st_mtime] + [f.stat().st_mtime for f in (p.parent / "home").glob("*.json") if f.is_file()])
+        try:
+            head = p.open("rb").read(16384).decode("utf-8", "replace")
+        except OSError:
+            head = ""
+        m = re.search(r"<title[^>]*>([^<]{1,80})</title>", head, re.I)
+        return {"path": str(p), "exists": True, "mtime": mt, "title": (m.group(1).strip() if m else "") or "Page"}
+
     def pins_file(self, gid: str) -> Path:
         """The group's pins file (kept once made, so a renamed group keeps its pins)."""
         g = self._group(gid)

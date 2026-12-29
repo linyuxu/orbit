@@ -181,6 +181,41 @@ def cmd_pin(a: argparse.Namespace) -> None:
     print(f"pinned to the home of {next((p for g, p in group_paths(d.get('groups', [])) if g['id'] == gid), gid)} ({r['path']})")
 
 
+# ------------------------------------------------------------------ home: the group's own page
+def cmd_home(a: argparse.Namespace) -> None:
+    """The group's page (a tab beside its Home): HTML the group's sessions keep up to date (progress, a dashboard).
+    No FILE: where it is (write it there, any way you like); FILE or -: it becomes the page."""
+    d = call("GET", "/api/sessions")
+    mine = next((s for s in d.get("sessions", []) if s["id"] == me()), None)
+    if a.group:
+        g = find_group(d.get("groups", []), a.group)
+        if not g:
+            sys.exit(f"orbit-agent: no group {a.group!r} (orbit-agent groups)")
+        gid = g["id"]
+    elif mine and mine.get("group") and mine["group"] != "fleet":
+        gid = mine["group"]
+    else:
+        sys.exit("orbit-agent: which group? (--group G; a session outside Orbit or a Fleet helper has none of its own)")
+    info = call("GET", f"/api/groups/{gid}/page")
+    path = info["path"]
+    name = next((p for g, p in group_paths(d.get("groups", [])) if g["id"] == gid), gid)
+    if not a.file:
+        print(path)
+        print(f"(the page of {name}: {'there, ' + info.get('title', '') if info.get('exists') else 'not written yet'}; "
+              "write HTML there, or `orbit-agent home FILE`; it shows in the group's home, a tab beside Home, "
+              "and reloads when it changes; it runs sandboxed: scripts yes, Orbit's API no)", file=sys.stderr)
+        return
+    html = sys.stdin.read() if a.file == "-" else open(os.path.expanduser(a.file), encoding="utf-8").read()
+    if not html.strip():
+        sys.exit("orbit-agent: an empty page")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(html)
+    os.replace(tmp, path)  # (whole: the page never shows half written)
+    print(f"the page of {name} is updated ({path})")
+
+
 # ------------------------------------------------------------------ ctx
 def cmd_ctx(a: argparse.Namespace) -> None:
     c = call("GET", "/api/ctx")
@@ -940,6 +975,11 @@ def main(argv: list[str] | None = None) -> None:
     pn.add_argument("--file", help="pin this file's text")
     pn.add_argument("--group", default="", help="another group: its path (Work/Orbit), its name, or its id")
     pn.set_defaults(func=cmd_pin)
+
+    hm = sub.add_parser("home", help="your group's own page (HTML, a tab beside its Home): no FILE prints where it is; FILE or - replaces it")
+    hm.add_argument("file", nargs="?", default="", help="the page's HTML (a file, or - for stdin)")
+    hm.add_argument("--group", default="", help="another group: its path (Work/Orbit), its name, or its id")
+    hm.set_defaults(func=cmd_home)
 
     c = sub.add_parser("ctx", help="what the user is looking at")
     c.add_argument("--json", action="store_true")

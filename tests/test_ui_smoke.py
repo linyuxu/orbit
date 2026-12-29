@@ -6383,6 +6383,40 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_groups_page_is_a_tab_beside_home(self):
+        """A group with a page (home.html, its sessions write it): its home shows it first, in a tab beside Home, framed
+        sandboxed; a change to it loads the new version; Home brings the widgets back (kept per group). Without one:
+        no tabs, the widgets."""
+        import tempfile, os
+        root = os.path.realpath(tempfile.mkdtemp())
+        gid = self.group("Course")
+        self.assertEqual(self.req("POST", f"/api/groups/{gid}/link", {"root": root})[0], 200)
+        bare = self.group("Bare")
+        os.makedirs(f"{root}/.orbit")
+        for name, page in self.each():
+            Path(root, ".orbit", "home.html").write_text("<html><head><title>Progress</title></head><body><h1 id=t>v1</h1></body></html>")
+            self.open(page)
+            page.evaluate(f"openHome({json.dumps(bare)}); 0"); page.wait_for_timeout(600)
+            self.assertEqual(page.locator("#xbody .htabs").count(), 0, name)
+            page.evaluate(f"openHome({json.dumps(gid)}); 0")
+            page.wait_for_selector("#xbody iframe.gpage", timeout=5000)
+            self.assertEqual(page.locator("#xbody .htabs button.on").inner_text().strip(), "Progress", name)
+            self.assertIn("allow-scripts", page.get_attribute("#xbody iframe.gpage", "sandbox"))
+            v1 = page.get_attribute("#xbody iframe.gpage", "data-v")
+            self.assertIn("v1", page.frame_locator("#xbody iframe.gpage").locator("#t").inner_text(), name)
+            time.sleep(0.05)
+            Path(root, ".orbit", "home.html").write_text("<html><head><title>Progress</title></head><body><h1 id=t>v2</h1></body></html>")
+            page.wait_for_function(f"() => {{ const f = document.querySelector('#xbody iframe.gpage'); return f && f.dataset.v !== {json.dumps(v1)}; }}", timeout=9000)
+            page.wait_for_timeout(300)
+            self.assertIn("v2", page.frame_locator("#xbody iframe.gpage").locator("#t").inner_text(), name)
+            page.locator("#xbody .htabs [data-htab=home]").click()
+            page.wait_for_selector("#xbody .hgrid", timeout=3000)
+            self.assertEqual(page.locator("#xbody iframe.gpage").count(), 0, name)
+            page.evaluate(f"openHome({json.dumps(bare)}); openHome({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
+            self.assertEqual(page.locator("#xbody iframe.gpage").count(), 0, name)  # (Home chosen: kept)
+            page.locator("#xbody .htabs [data-htab=page]").click()
+            page.wait_for_selector("#xbody iframe.gpage", timeout=3000)
+
     def test_a_handle_opens_the_shell(self):
         """The shell hidden and a session in front: a handle at the main pane's foot shows it; shown, the handle stays
         on the shell's edge and hides it. The side panel's, at the main pane's right edge, the same."""
