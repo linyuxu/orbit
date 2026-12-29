@@ -38,6 +38,7 @@ VOICE_NAMES = tuple(v for v, _ in VOICES)
 # The language it speaks: "auto" follows the user; otherwise the instructions name the language.
 LANGUAGES = {"auto": "", "zh": "Mandarin Chinese (Simplified)", "en": "English", "ja": "Japanese", "ko": "Korean",
              "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
+EAGERNESS = ("low", "medium", "high")  # speech_eagerness: how soon it takes its turn after the user pauses
 WAKE = (0.3, 0.5, 0.7)  # vad_threshold: wakes on quieter speech · normal · needs clear speech
 PROMPT_MAX = 4000  # characters of the user's own instructions (the API allows 16 384 tokens in all)
 RATES = {"active": 0.05, "standby": 0.02, "video": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1, 1.1 and 1.2; video, 1.2 only: 0.02 more while shown)
@@ -52,6 +53,7 @@ DEFAULTS: dict[str, Any] = {
     "live_idle_s": 30,       # standby after this many seconds without speech either way; 0: never (always active)
     "live_hangup_min": 10,   # hang up after this many minutes with nothing said either way (a call left on by mistake costs $1.20 an hour in standby); 0: never
     "live_wake": 0.5,        # how clear speech must be to wake it from standby (vad_threshold)
+    "live_eagerness": "medium",  # how soon GPT Live answers when the user pauses (speech_eagerness): low waits longer (room to think) · medium · high
     "live_turn_pause": 1.5,  # seconds without words that end what the user says: a request waits for it (GPT Live hands over sooner)
     "live_ack": True,
     "live_switch_focus": False,  # a switch or transfer ("切到 X") brings X's conversation to the front on every screen        # say a short "on it" when a task starts (off: silent until there is something to say)
@@ -90,6 +92,8 @@ def check(k: str, v: Any) -> None:
         raise ValueError("live_hangup_min is 1–120 minutes, or 0 (never)")
     if k == "live_turn_pause" and not 0.5 <= v <= 5:
         raise ValueError("live_turn_pause is 0.5–5 seconds")
+    if k == "live_eagerness" and v not in EAGERNESS:
+        raise ValueError(f"live_eagerness is one of {', '.join(EAGERNESS)}")
     if k == "live_wake" and v not in WAKE:
         raise ValueError(f"live_wake is one of {', '.join(map(str, WAKE))}")
     if k == "live_chime_sound" and v not in CHIME_SOUNDS:

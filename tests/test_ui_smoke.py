@@ -5074,7 +5074,8 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
 
     def test_the_gpt_live_version_is_chosen_in_settings(self):
         """Settings → Voice: the GPT Live version right under the provider (the Mac's dialog, the phone's sheet), the
-        chosen one shown; choosing another sets live_model. Gemini chosen: no GPT Live version."""
+        chosen one shown; choosing another sets live_model; how soon it answers a pause (live_eagerness) the same.
+        Gemini chosen: neither."""
         try:
             for name, page in self.each():
                 self.open(page)
@@ -5082,6 +5083,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 rows = page.evaluate("[...document.querySelectorAll('.settings-modal .set-row .set-name, .settings-modal .set-row .set-label')].map(e => e.textContent.trim())")
                 self.assertIn("Model", rows, name)
                 self.assertEqual(rows.index("Model"), rows.index("Provider") + 1, name)
+                self.assertIn("Answers when you pause", rows, name)
                 page.evaluate("closeModal(); 0")
             for name, b in self.browsers.items():
                 ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
@@ -5096,11 +5098,14 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                     page.wait_for_function("() => S.settings.live_model === 'gpt-live-1.1'", timeout=5000)
                     self.assertEqual(self.req("GET", "/api/settings")[1]["live_model"], "gpt-live-1.1")
                     self.assertTrue(page.locator("#st-lmodel [data-lmodel='gpt-live-1.1'] .state.ok").count(), name)
+                    page.tap("#st-eager [data-eager='low']")
+                    page.wait_for_function("() => S.settings.live_eagerness === 'low'", timeout=5000)
+                    self.assertTrue(page.locator("#st-eager [data-eager='low'] .state.ok").count(), name)
                     page.tap("#st-voice [data-prov='gemini']")
                     page.wait_for_function("() => S.settings.live_provider === 'gemini'", timeout=5000)
                     self.assertFalse(page.locator("#st-lmodel").is_visible(), name)
                 finally:
-                    self.req("POST", "/api/settings", {"live_provider": "openai", "live_model": "gpt-live-1.2"})
+                    self.req("POST", "/api/settings", {"live_provider": "openai", "live_model": "gpt-live-1.2", "live_eagerness": "medium"})
                     ctx.close()
         finally:
             self.req("POST", "/api/settings", {"live_provider": "openai", "live_model": "gpt-live-1.2"})

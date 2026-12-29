@@ -171,6 +171,7 @@ async function settingsSheet() {
       `<div class="note">Their sessions and groups come through this server, a section each in Groups. Tap one to turn it off or remove it.</div>` +
       `<div class="sec">Voice calls</div><div class="list" id="st-voice"></div>` +
       `<div class="sec" id="st-lmodel-h">GPT Live version</div><div class="list" id="st-lmodel"></div>` +
+      `<div class="sec" id="st-eager-h">Answers when you pause</div><div class="list" id="st-eager"></div>` +
       `<div class="note">For every device (the Mac too); the next call uses it. Gemini Live: the Mac holds the call and this phone's audio goes through it (no lock-screen call); its key is the Mac's (Settings → Voice).</div>` +
       `<div class="sec">Layout</div><div class="list"><button class="lrow tap" id="st-desktop"><span class="ic">${I("monitor", 18)}</span>` +
       `<span class="tx"><span class="t1">Desktop layout</span><span class="t2">The Mac's page on this phone; open /m/ to come back</span></span><span class="go">${I("chev", 14)}</span></button></div>` +
@@ -187,6 +188,8 @@ const VOICE_PROVIDERS = [["openai", "GPT Live", "OpenAI · the app holds the cal
 /* GPT Live's version (live_model), under GPT Live when it is the one: the server's list (/api/live/options). */
 const LIVE_MODELS = [["gpt-live-1.2", "Newest · sees video: Video in a call shows it the camera ($0.02 a minute more)"],
                      ["gpt-live-1.1", "Audio only"], ["gpt-live-1", "The first"]];
+const LIVE_EAGER = [["low", "Patient", "Waits longer when you pause: room to think mid-sentence"],
+                    ["medium", "Normal", "The default"], ["high", "Quick", "Answers as soon as you pause"]];
 function drawVoiceProvider(w) {
   const box = $("#st-voice", w); if (!box) return;
   const cur = (S.settings && S.settings.live_provider) || "openai";
@@ -204,6 +207,20 @@ function drawVoiceProvider(w) {
       const lm = e.target.closest("[data-lmodel]");
       if (!lm || lm.dataset.lmodel === model) return;
       try { S.settings = await api("POST", "/api/settings", { live_model: lm.dataset.lmodel }); drawVoiceProvider(w); toast(`GPT Live: ${lm.dataset.lmodel} from the next call`); }
+      catch (err) { if (!(err instanceof NotPaired)) toast(err.message); }
+    };
+  }
+  const ebox = $("#st-eager", w), eh = $("#st-eager-h", w);
+  if (ebox) {  // (speech_eagerness: how soon GPT Live takes its turn when the user pauses)
+    const eg = (S.settings && S.settings.live_eagerness) || "medium";
+    ebox.hidden = eh.hidden = cur !== "openai";
+    ebox.innerHTML = LIVE_EAGER.map(([v, t1, t2]) => `<button class="lrow tap" data-eager="${v}"><span class="ic">${I("clock", 18)}</span>` +
+      `<span class="tx"><span class="t1">${t1}</span><span class="t2">${t2}</span></span>` +
+      `<span class="state ${eg === v ? "ok" : "dim"}">${eg === v ? I("check", 16) : ""}</span></button>`).join("");
+    ebox.onclick = async e => {
+      const r = e.target.closest("[data-eager]");
+      if (!r || r.dataset.eager === eg) return;
+      try { S.settings = await api("POST", "/api/settings", { live_eagerness: r.dataset.eager }); drawVoiceProvider(w); toast(`From the next call: ${r.querySelector(".t1").textContent}`); }
       catch (err) { if (!(err instanceof NotPaired)) toast(err.message); }
     };
   }

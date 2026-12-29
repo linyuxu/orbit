@@ -899,6 +899,21 @@ class LiveTest(test_skeleton.SkeletonTest):
         self.assertTrue(wait(lambda: any("no longer apply" in e["content"] for e in self.fake.got("session.instructions.append")), 5))
         self.assertIn('"voice_op"', Path(self.state, "live", self.desk.live.call.id + ".jsonl").read_text())
 
+    def test_answers_when_you_pause(self):
+        """live_eagerness: low or high goes into the session as speech_eagerness; medium (the API's default) leaves it
+        out, as before the setting; anything else is refused."""
+        self.assertEqual(self.req("POST", "/api/settings", {"live_eagerness": "eager"})[0], 400)
+        try:
+            self.assertEqual(self.req("POST", "/api/settings", {"live_eagerness": "low"})[0], 200)
+            s, r = self.start_call("Patient")
+            self.assertEqual(self.fake.bodies[-1]["session"]["speech_eagerness"], "low")
+            self.desk.live.call.hang_up()
+            self.req("POST", "/api/settings", {"live_eagerness": "medium"})
+            s, r = self.start_call("Normal")
+            self.assertNotIn("speech_eagerness", self.fake.bodies[-1]["session"])
+        finally:
+            self.req("POST", "/api/settings", {"live_eagerness": "medium"})
+
     def test_the_camera_shown_to_the_call(self):
         """gpt-live-1.2 video: the page's camera on, then off: the call is told each (no announcement), off with the
         guide's instruction; the same state twice tells nothing; the minutes shown count at the video rate."""

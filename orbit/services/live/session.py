@@ -674,6 +674,8 @@ def session_body(desk, s, sdp: str, model: str, cfg: dict | None = None) -> dict
             "audio": {"output": {"voice": cfg["live_voice"]}},
             "delegation": {"type": "client", "acknowledgement_delay_ms": ACK_DELAY_MS},
             "wake_policy": {"type": "speech", "vad_threshold": cfg["live_wake"]},
+            # (left out at medium, the API's default: a call is what it was before the setting)
+            **({"speech_eagerness": cfg["live_eagerness"]} if cfg.get("live_eagerness", "medium") != "medium" else {}),
             **({"idle_timeout_s": cfg["live_idle_s"]} if cfg["live_idle_s"] else {}),  # (left out: active until hang-up)
             "store": False,
             "client": {"data_channel": {"allowed_client_events": [],
