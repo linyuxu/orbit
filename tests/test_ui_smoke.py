@@ -5072,6 +5072,39 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.req("POST", "/api/settings", {"live_provider": "openai"})
                 ctx.close()
 
+    def test_the_gpt_live_version_is_chosen_in_settings(self):
+        """Settings → Voice: the GPT Live version right under the provider (the Mac's dialog, the phone's sheet), the
+        chosen one shown; choosing another sets live_model. Gemini chosen: no GPT Live version."""
+        try:
+            for name, page in self.each():
+                self.open(page)
+                page.evaluate("settingsDialog('voice'); 0"); page.wait_for_selector(".settings-modal .keyrec", timeout=5000)
+                rows = page.evaluate("[...document.querySelectorAll('.settings-modal .set-row .set-name, .settings-modal .set-row .set-label')].map(e => e.textContent.trim())")
+                self.assertIn("Model", rows, name)
+                self.assertEqual(rows.index("Model"), rows.index("Provider") + 1, name)
+                page.evaluate("closeModal(); 0")
+            for name, b in self.browsers.items():
+                ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+                page = ctx.new_page()
+                try:
+                    page.goto(f"http://127.0.0.1:{self.port}/m/")
+                    page.wait_for_function("() => typeof S !== 'undefined' && S.loaded && S.settings", timeout=15000)
+                    page.evaluate("settingsSheet(); 0")
+                    page.wait_for_selector("#st-lmodel [data-lmodel='gpt-live-1.1']", timeout=5000)
+                    self.assertTrue(page.locator("#st-lmodel [data-lmodel='gpt-live-1.2'] .state.ok").count(), name)
+                    page.tap("#st-lmodel [data-lmodel='gpt-live-1.1']")
+                    page.wait_for_function("() => S.settings.live_model === 'gpt-live-1.1'", timeout=5000)
+                    self.assertEqual(self.req("GET", "/api/settings")[1]["live_model"], "gpt-live-1.1")
+                    self.assertTrue(page.locator("#st-lmodel [data-lmodel='gpt-live-1.1'] .state.ok").count(), name)
+                    page.tap("#st-voice [data-prov='gemini']")
+                    page.wait_for_function("() => S.settings.live_provider === 'gemini'", timeout=5000)
+                    self.assertFalse(page.locator("#st-lmodel").is_visible(), name)
+                finally:
+                    self.req("POST", "/api/settings", {"live_provider": "openai", "live_model": "gpt-live-1.2"})
+                    ctx.close()
+        finally:
+            self.req("POST", "/api/settings", {"live_provider": "openai", "live_model": "gpt-live-1.2"})
+
     def test_gemini_call_in_the_ios_app_relays_natively(self):
         """With Gemini chosen, the iOS app (OrbitNative.relay) holds the call itself: the page's offer asks the app for a
         relay (no WebRTC), posts "relay" to /api/live/start, and hands the answer's call to the app; the page opens no

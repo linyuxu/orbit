@@ -226,6 +226,8 @@ function setRow(pane, label, desc = "", { stack = false } = {}) {
   pane.appendChild(row);
   return row.querySelector(".set-ctl");
 }
+/* GPT Live's versions in Settings → Voice (the server's list: /api/live/options models), each with what sets it apart. */
+const LIVE_MODEL_ABOUT = { "gpt-live-1.2": "newest, sees video", "gpt-live-1.1": "audio only", "gpt-live-1": "the first" };
 function setHeading(pane, text) {
   const h = document.createElement("div"); h.className = "set-sub"; h.textContent = text; pane.appendChild(h);
 }
@@ -482,6 +484,9 @@ async function settingsVoice(pane, keys) {
   keys.push(segmented(setRow(pane, "Provider", "Whose voice model. GPT Live: OpenAI ($0.05 a minute, $0.02 in standby; the phone's app holds the call itself). Gemini Live: Google (about $0.005 a minute heard, $0.018 spoken; a Gemini API key above). With Gemini this Mac holds the call and relays the audio. Dictation stays OpenAI's."), {
     value: gem ? "gemini" : "openai", onChange: v => put("live_provider", v).then(redraw),
     options: [{ value: "openai", label: "GPT Live", title: "OpenAI gpt-live" }, { value: "gemini", label: "Gemini Live", title: "Google gemini-4-live" }] }));
+  if (!gem) keys.push(dropdown(setRow(pane, "Model", "Which GPT Live. 1.2: the newest, and it can see (Video in a call shows it your camera or screen, $0.02 a minute more while shown). A change applies from the next call."), {
+    value: st().live_model || o.models[0], onChange: v => put("live_model", v),
+    options: o.models.map(m => ({ value: m, label: m + (LIVE_MODEL_ABOUT[m] ? ` · ${LIVE_MODEL_ABOUT[m]}` : "") })) }));
   if (gem) {
     keys.push(dropdown(setRow(pane, "Gemini model", "Gemini 4 Live is Google's latest."), {
       value: st().live_gemini_model || "gemini-4-live", onChange: v => put("live_gemini_model", v),
@@ -545,12 +550,9 @@ async function settingsVoice(pane, keys) {
   keys.push(segmented(setRow(pane, "Wake on", "How clear speech must be to wake it from standby. “Clear speech” ignores more background noise."), {
     value: String(st().live_wake ?? 0.5), onChange: v => put("live_wake", +v),
     options: [{ value: "0.3", label: "Quiet speech" }, { value: "0.5", label: "Normal" }, { value: "0.7", label: "Clear speech" }] }));
-  setHeading(pane, "Context and model");
+  setHeading(pane, "Context");
   toggleSwitch(setRow(pane, "Start with the session's recent work", "Its last three requests and answers, so you can ask about them right away."), {
     on: st().live_context !== false, label: "Start with the session's recent work", onChange: on => put("live_context", on) });
-  keys.push(segmented(setRow(pane, "Model", ""), {
-    value: st().live_model || o.models[0], onChange: v => put("live_model", v),
-    options: o.models.map(m => ({ value: m, label: m })) }));
   const ctl = setRow(pane, "Your instructions", "Added after Orbit's own: a manner, words to use or avoid, what to call you. They cannot turn off handing work to the agent.", { stack: true });
   ctl.innerHTML = `<textarea class="fin vprompt" rows="4" spellcheck="false" maxlength="${o.prompt_max}" placeholder="e.g. Keep it casual. Spell out file names. Call me by my first name."></textarea><div class="vcount set-desc"></div>`;
   const ta = ctl.querySelector("textarea"), cnt = ctl.querySelector(".vcount");
