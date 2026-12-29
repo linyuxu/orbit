@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-MODELS = ("gpt-live-1.1", "gpt-live-1")
+MODELS = ("gpt-live-1.2", "gpt-live-1.1", "gpt-live-1")
 PROVIDERS = ("openai", "gemini")  # GPT Live (WebRTC, the page or the app to OpenAI) · Gemini Live (services/live/gemini.py: the server holds it)
 GEMINI_MODELS = ("gemini-4-live", "gemini-3.8-live", "gemini-3.1-flash-live-preview")
 GEMINI_VOICES = ("Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr")  # (prebuilt; "": the model's own)
@@ -40,13 +40,13 @@ LANGUAGES = {"auto": "", "zh": "Mandarin Chinese (Simplified)", "en": "English",
              "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
 WAKE = (0.3, 0.5, 0.7)  # vad_threshold: wakes on quieter speech · normal · needs clear speech
 PROMPT_MAX = 4000  # characters of the user's own instructions (the API allows 16 384 tokens in all)
-RATES = {"active": 0.05, "standby": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1 and 1.1)
+RATES = {"active": 0.05, "standby": 0.02}  # USD a minute, billed by the second (OpenAI's price for gpt-live-1, 1.1 and 1.2; 1.2 with video: 0.07)
 
 DEFAULTS: dict[str, Any] = {
     "live_provider": "openai",  # whose voice model: openai (GPT Live) | gemini (Gemini Live, a Gemini API key)
     "live_gemini_model": "gemini-4-live",
     "live_gemini_voice": "",    # a prebuilt voice; "": the model's own
-    "live_model": "gpt-live-1.1",
+    "live_model": "gpt-live-1.2",
     "live_voice": "marin",
     "live_language": "auto",
     "live_idle_s": 30,       # standby after this many seconds without speech either way; 0: never (always active)

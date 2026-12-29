@@ -96,7 +96,7 @@ class LiveTest(test_skeleton.SkeletonTest):
         b = self.fake.bodies[0]
         self.assertEqual(b["transport"], {"type": "webrtc", "sdp": "v=0 offer"})
         se = b["session"]
-        self.assertEqual(se["model"], "gpt-live-1.1")
+        self.assertEqual(se["model"], "gpt-live-1.2")
         self.assertEqual(se["audio"], {"output": {"voice": "marin"}})
         self.assertEqual(se["delegation"], {"type": "client", "acknowledgement_delay_ms": 800})
         self.assertEqual(se["wake_policy"], {"type": "speech", "vad_threshold": 0.5})

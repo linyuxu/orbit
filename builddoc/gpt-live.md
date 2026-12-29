@@ -27,7 +27,7 @@ small stdlib one (RFC 6455 client, TLS through `ssl`) in `orbit/services/live/ws
 
 | Field | Value |
 |---|---|
-| `model` | `gpt-live-1.1` (the key has it; `gpt-live-1` as a setting) |
+| `model` | `gpt-live-1.2` (the key has it, 2026-12-28; `gpt-live-1.1`, `gpt-live-1` as a setting) |
 | `instructions` | §3 (≤ 16 384 tokens; only appendable later) |
 | `input` | the startup context (§4: ≤ 128 messages, ≤ 8 192 tokens) |
 | `audio.output.voice` | `marin` (a setting later) |
@@ -46,7 +46,7 @@ What the user may change (desk settings `live_*`, `orbit/services/live/config.py
 | Setting | Values | Goes to |
 |---|---|---|
 | `live_voice` | the 38 built-in voices (`marin`) | `audio.output.voice` |
-| `live_model` | `gpt-live-1.1`, `gpt-live-1` | `model` |
+| `live_model` | `gpt-live-1.2`, `gpt-live-1.1`, `gpt-live-1` | `model` |
 | `live_idle_s` | 5–60, or 0 (never) (30) | `idle_timeout_s` (left out for 0: active until hang-up) |
 | `live_wake` | 0.3, 0.5, 0.7 (0.5) | `wake_policy.vad_threshold` |
 | `live_turn_pause` | 0.5–5 s (1.5; the menu: 0.8 … 4) | Orbit's own (GPT Live has no such setting): how long a pause ends what the user says, so a request waits for it (§ Transcripts) |
