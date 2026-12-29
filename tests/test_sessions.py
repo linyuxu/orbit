@@ -640,18 +640,25 @@ class SessionsTest(test_skeleton.SkeletonTest):
         self.assertFalse(c["steered"])
         self.assertEqual((c["id"], c["text"], c["state"]), (2, "and then this", "queued"))  # its own request, next
 
-    def test_a_steer_while_compacting_waits_for_the_compaction(self):
-        """The CLI compacting the conversation: a steer goes as priority "next" ("now" aborted the compaction: the
-        card was cancelled and the CLI compacted again from scratch); the card says it is compacting."""
+    def test_a_steer_cuts_into_a_tool_never_into_the_model(self):
+        """A steer goes as priority "now" only while one of the turn's tools runs (a foreground command goes to the
+        background, the message is read at once). While the model works (a request, its thinking) or the CLI compacts,
+        "next": "now" aborted it (error_during_execution, the card cancelled, the turn again from the top)."""
         from orbit.drivers.claude import ClaudeDriver
         evs = []
         d = ClaudeDriver(session_id="x", cwd=self.work, model="", mode="default", emit=evs.append, resume=False)
-        self.assertEqual(json.loads(d.steer_line("a"))["priority"], "now")
+        prio = lambda: json.loads(d.steer_line("m"))["priority"]
+        d.handle({"type": "system", "subtype": "status", "status": "requesting"})
+        self.assertEqual(prio(), "next")  # (the model thinking)
+        d.handle({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tu1", "name": "Bash", "input": {"command": "sleep 9"}}]}})
+        self.assertEqual(prio(), "now")  # (a command running)
+        d.handle({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "ok"}]}})
+        self.assertEqual(prio(), "next")
+        d.handle({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "tu2", "name": "Bash", "input": {}}]}})
         d.handle({"type": "system", "subtype": "status", "status": "compacting"})
         d.handle({"type": "system", "subtype": "status", "status": "compacting"})  # (every 30 s while it lasts)
-        self.assertEqual(json.loads(d.steer_line("b"))["priority"], "next")
+        self.assertEqual(prio(), "next")
         d.handle({"type": "system", "subtype": "status", "status": None})
-        self.assertEqual(json.loads(d.steer_line("c"))["priority"], "now")
         self.assertEqual([e.data["detail"] for e in evs if e.kind == "activity"], ["Compacting the conversation", ""])
 
     def test_steer_joins_the_running_request(self):
@@ -767,7 +774,7 @@ class MessageOriginTest(test_skeleton.SkeletonTest):
     def test_who_a_message_is_from_and_steers_now(self):
         """Claude Code's user messages carry who they are from: the user's own words (typed, voice, aside, relayed)
         "human"; another session's "peer" with its permission class when it is the recipient's (else none: a peer of
-        another class is held by a recipient that runs without asking); a webhook's none. A steer goes "now"."""
+        another class is held by a recipient that runs without asking); a webhook's none. A steer carries its words."""
         from orbit.desk.requests import msg_origin
         from orbit.drivers.claude import ClaudeDriver
         a, b = self.new_session("origin a"), self.new_session("origin b")
@@ -794,7 +801,7 @@ class MessageOriginTest(test_skeleton.SkeletonTest):
         d.msg_origin = {"kind": "human"}
         req, steer = json.loads(d.request_line("hi")), json.loads(d.steer_line("also"))
         self.assertEqual((req["origin"], "priority" in req), ({"kind": "human"}, False))
-        self.assertEqual((steer["priority"], steer["message"]["content"][0]["text"]), ("now", "also"))
+        self.assertEqual((steer["priority"], steer["message"]["content"][0]["text"]), ("next", "also"))  # (no tool running: next)
 
 
 class TurnOfItsOwnTest(unittest.TestCase):

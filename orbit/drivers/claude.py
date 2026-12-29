@@ -278,6 +278,7 @@ class ClaudeDriver(ProcessDriver):
         self.resumed: dict[str, str] = {}  # a subagent resumed by a message: its Agent call → the call now showing it
         self.resume_calls: set[str] = set()  # the calls (SendMessage) that resumed a subagent
         self.compacting = False  # the CLI is compacting the conversation (system status "compacting")
+        self.tools_open: set[str] = set()  # the turn's own tool calls running now (a steer may cut into one, not into the model)
 
     # ------------------------------------------------------------------ process
     def program(self) -> list[str]:
@@ -331,11 +332,12 @@ class ClaudeDriver(ProcessDriver):
         return self._user(text)
 
     def steer_line(self, text: str) -> str:
-        """Mid-turn: the message joins the running turn now (priority "now": a command running in the foreground goes
-        to the background and the turn reads it at once, not when that step is done). While the conversation is being
-        compacted, "next": "now" aborts the compaction (the turn ends in error_during_execution, the CLI starts it
-        again and compacts from scratch: a minute or more each time); "next" joins the turn once it is done."""
-        return self._user(text, priority="next" if self.compacting else "now")
+        """Mid-turn: the message joins the running turn. While a tool runs, priority "now": a command in the foreground
+        goes to the background and the turn reads the message at once. Otherwise "next": "now" aborts what the model
+        is doing (its request, thinking for a minute; a compaction): the turn ends in error_during_execution, the card
+        cancelled, and the CLI starts it again from the top (a duplicate card, the thinking lost). "next" joins the
+        turn at its next step."""
+        return self._user(text, priority="now" if self.tools_open and not self.compacting else "next")
 
     def interrupt_line(self) -> str:
         return json.dumps({"type": "control_request", "request_id": uuid.uuid4().hex, "request": {"subtype": "interrupt"}})
@@ -492,6 +494,8 @@ class ClaudeDriver(ProcessDriver):
         if t == "assistant":
             m = msg.get("message") or {}
             parent = self._parent(msg.get("parent_tool_use_id"))
+            if not parent:  # (the turn's own calls: running from now until their results)
+                self.tools_open.update(str(b.get("id")) for b in m.get("content") or [] if b.get("type") == "tool_use")
             if parent:  # a subagent's turn: what it says and runs goes under its Agent step
                 for b in m.get("content") or []:
                     if b.get("type") == "text" and b.get("text", "").strip():
@@ -526,6 +530,7 @@ class ClaudeDriver(ProcessDriver):
                 for b in content:
                     if isinstance(b, dict) and b.get("type") == "tool_result":
                         tid = b.get("tool_use_id", "")
+                        self.tools_open.discard(tid)
                         if parent:
                             self.emit(DriverEvent("sub_tool_end", {"parent": parent, "id": tid, "error": bool(b.get("is_error"))}))
                             continue
@@ -548,6 +553,8 @@ class ClaudeDriver(ProcessDriver):
                                     self.bg_calls.pop(k)
                                     self.emit(DriverEvent("bg_done", {"id": k, "status": "killed"}))
         elif t == "system" and st == "status":
+            if msg.get("status") == "requesting":  # (a model request: no tool of the turn's runs now)
+                self.tools_open.clear()
             was, self.compacting = self.compacting, msg.get("status") == "compacting"
             if self.compacting != was:
                 self.emit(DriverEvent("activity", {"detail": "Compacting the conversation" if self.compacting else ""}))
@@ -564,6 +571,7 @@ class ClaudeDriver(ProcessDriver):
             self.emit(DriverEvent("activity", {"detail": str(msg["detail"])[:200]}))
         elif t == "result":
             self.compacting = False
+            self.tools_open.clear()
             text = msg.get("result")
             if not isinstance(text, str) or not text:
                 text = self.answer_so_far()
