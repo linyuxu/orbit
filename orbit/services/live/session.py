@@ -34,6 +34,7 @@ from orbit.services.live import ws as wsock
 
 IDLE_FILLERS = {"嗯", "啊", "呃", "哦", "噢", "唔", "哈", "诶", "欸", "额", "um", "uh", "uhm", "hmm", "hm", "mm", "mhm",
                 "ah", "oh", "er", "eh", "huh"}  # (alone, they say nothing: the idle clock goes on)
+CONT_WAIT_S = 6  # a card a steer ended with no answer: how long its continuation (an auto card) may take to start
 ACK_DELAY_MS = 800  # time to cancel the automatic spoken acknowledgement with an empty thinking append (§5)
 GRACE_S = 0.4  # after a delegation, late transcript fragments still join its request
 # GPT Live delegates on its own (no turn-detection setting) and often while the user is still talking: in 258 real
@@ -871,6 +872,7 @@ class Call:
         self.seg_seq = 0  # the fragment seq the bound session's part of the call began after: a switch starts the next
         self.switches = 0
         self.instr_tokens = 0  # instructions appended in this call (voice ops, handovers)
+        self.cont: dict[tuple, str] = {}  # (sid, card id) a steer ended empty → its delegation, for the continuation
         self.words_sent_at = 0.0  # when the user's words last went as a request (a delegation with none since: the voice's own)
         self.video_on, self.video_n, self.video_retell = "", 0, False  # what is shown ("camera" | "screen" | ""): video()
         self.pending_switch: dict | None = None  # the voice asked "switch to X?": {mode, cand, asked, did, choices?}
@@ -1847,6 +1849,11 @@ class Call:
                 continue
             key = (c.get("sid"), c["id"])
             with self.lock:
+                # (a turn a steer ended empty goes on in its continuation, 884 → 884.501: that card carries the result)
+                if key not in self.card_del and c.get("kind") == "auto":
+                    did = self.cont.pop((c.get("sid"), int(c["id"])), None)
+                    if did:
+                        self.card_del[key] = did
                 bound, mine = c.get("sid") == self.sid, key in self.card_del
                 if bound:
                     old = self.cache.get(c["id"])
@@ -1924,6 +1931,16 @@ class Call:
             st = c.get("state")
             if st not in FINAL or (st == "paused" and "retrying in" in (c.get("error") or "")):
                 return
+            # A steer that ends the turn (Claude Code takes a "now" message by ending the turn and starting another):
+            # the card done with no answer, the work going on in its continuation (an auto card after it). Not
+            # "done, its answer is only code": the continuation's end is the result (CONT_WAIT_S for it to start).
+            if (st == "completed" and not (c.get("answer") or "").strip() and c.get("steers")
+                    and not d.get("cont_waited") and not isinstance(c["id"], float)):
+                d["cont_waited"] = True
+                self.cont[(sid, int(c["id"]))] = did
+                self.log("result_waits", delegation=did, cid=c["id"])
+                self._later(CONT_WAIT_S, self._cont_late, sid, c, did)
+                return
             d["done"] = True
             other = self.names.get(sid, sid) if sid != self.sid else ""
         length = self.cfg["live_detail"]
@@ -1943,6 +1960,13 @@ class Call:
         evs.append({"type": "session.commentary.append", "event_id": f"result_{did}", "delegation_id": did,
                     "content": said})
         self._say(evs, {"delegation": did, "cid": c["id"], "sid": sid, "state": st, "finished": c.get("finished")})
+
+    def _cont_late(self, sid: str, c: dict, did: str) -> None:
+        """No continuation came for a card a steer ended empty: its own end is the result after all."""
+        with self.lock:
+            if self.cont.pop((sid, int(c["id"])), None) is None:
+                return
+        self._on_card(c, sid)
 
     def _talking(self) -> bool:
         return time.time() - self.last_user < USER_HOLD_S

@@ -636,6 +636,9 @@ body.kb .edta { padding-bottom:12px; }
 #callview:is(.call-standby, .call-ended) .vcst { color:var(--ink-3); }
 .vcctl { display:flex; justify-content:center; gap:40px; margin-top:14px; }
 .vcctl:has(#vcspk:not([hidden])), .vcctl:has(#vccam:not([hidden])) { gap:22px; }
+.vcctl:has(#vcflip:not([hidden])) { gap:6px; }  /* (six buttons on a phone's width: smaller) */
+.vcctl:has(#vcflip:not([hidden])) .vcb { width:56px; }
+.vcctl:has(#vcflip:not([hidden])) .vcb .disc { width:52px; height:52px; }
 /* What the voice sees (voice-core.js camPreview): top right, above the conversation; a tap flips the camera. */
 #vcampre { position:fixed; top:calc(env(safe-area-inset-top) + 56px); right:12px; width:96px; height:128px; object-fit:cover; border-radius:12px;
   z-index:60; background:#000; box-shadow:0 4px 16px rgba(0,0,0,.25); }

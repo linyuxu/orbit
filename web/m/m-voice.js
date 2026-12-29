@@ -94,6 +94,13 @@ function renderVoice() {
     cm.querySelector(".lbl").textContent = VOICE.cam ? "Stop video" : "Video";
     cm.setAttribute("aria-label", VOICE.cam ? "Stop showing the camera" : "Show the camera ($0.02 a minute more)");
   }
+  const fl = $("#vcflip");  // (the camera on: front ⇄ back, the call going on)
+  fl.hidden = !(VOICE.cam && VOICE.camKind === "camera");
+  if (!fl.hidden) {
+    fl.querySelector(".disc").innerHTML = I("flip", 24);
+    fl.querySelector(".lbl").textContent = VOICE.facing === "user" ? "Back" : "Front";
+    fl.setAttribute("aria-label", VOICE.facing === "user" ? "Use the back camera" : "Use the front camera");
+  }
   const sp = $("#vcspk");  // (the iOS app's call: the speaker, or the receiver as a phone call has it)
   sp.hidden = !nativeCall();
   if (!sp.hidden) {
@@ -167,6 +174,7 @@ $("#vctype").addEventListener("click", () => { VOICE.typing = true; renderVoice(
 $("#vcend").addEventListener("click", () => hangUp());
 $("#vcspk").addEventListener("click", () => appSpeaker(!APPCALL.speaker));
 $("#vccam").addEventListener("click", () => voiceCamera());
+$("#vcflip").addEventListener("click", () => voiceFlip());
 $("#vcmute").addEventListener("click", () => {
   if (VC.micLost) { micAgain(); return; }
   if (!VOICE.mic) return;

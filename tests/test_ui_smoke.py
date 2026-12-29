@@ -4351,6 +4351,45 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertFalse(cam.is_visible(), name)
             page.evaluate("hangUp(); api = __api; 0")
 
+    def test_phone_call_flips_the_camera(self):
+        """The phone's call view, the camera on: Flip shows, and switches front ⇄ back with the call going on (the
+        iOS app's camera: asked of the app); the buttons fit the phone's width."""
+        sid = self.new_session("flip call")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            ctx.add_init_script("""window.OrbitNative = { call: true, video: true, version: 4, app: 'ios' }; window.__msgs = [];
+              window.webkit = { messageHandlers: { orbit: { postMessage(m) { __msgs.push(m);
+                const more = m.op === 'offer' ? { sdp: 'v=0' } : {};
+                if (m.id) setTimeout(() => window.__orbitNative({ t: 'reply', id: m.id, ok: true, ...more }), 20); } } } };""")
+            page = ctx.new_page()
+            page.route("**/api/live/start", lambda route, req: route.fulfill(status=200, content_type="application/json",
+                       body=json.dumps({"call": "call-f1", "sdp": "v=0 answer", "chime": False})))
+            page.route("**/api/live/video", lambda route, req: route.fulfill(status=200, content_type="application/json", body="{}"))
+            page.route("**/api/live/stop", lambda route, req: route.fulfill(status=200, content_type="application/json", body="{}"))
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded && S.settings", timeout=15000)
+                page.evaluate(f"S.settings.live_provider = 'openai'; S.settings.live_model = 'gpt-live-1.2'; openSession({json.dumps(sid)}); 0")
+                page.wait_for_timeout(300)
+                page.evaluate(f"startCall({json.dumps(sid)}); 0")
+                page.wait_for_function("VOICE.call === 'call-f1' && !VOICE.starting", timeout=8000)
+                self.assertTrue(page.evaluate("__msgs.find(m => m.op === 'offer').video"), name)
+                page.evaluate("setVoicePhase('listening'); VOICE_UI.render(); 0")
+                self.assertFalse(page.locator("#vcflip").is_visible(), name)
+                page.tap("#vccam")
+                page.wait_for_function("VOICE.cam === 'native'", timeout=5000)
+                self.assertTrue(page.locator("#vcflip").is_visible(), name)
+                self.assertEqual(page.evaluate("__msgs.filter(m => m.op === 'camera').map(m => [m.on, m.front])"), [[True, False]], name)
+                page.tap("#vcflip")
+                page.wait_for_function("__msgs.filter(m => m.op === 'camera').length === 2", timeout=5000)
+                self.assertEqual(page.evaluate("__msgs.filter(m => m.op === 'camera').at(-1).front"), True, name)
+                page.wait_for_function("document.querySelector('#vcflip .lbl').textContent === 'Back'", timeout=3000)
+                box = page.evaluate("(() => { const r = [...document.querySelectorAll('.vcctl .vcb')].filter(b => !b.hidden).map(b => b.getBoundingClientRect()); return [Math.min(...r.map(x => x.left)), Math.max(...r.map(x => x.right))]; })()")
+                self.assertGreaterEqual(box[0], 0, name); self.assertLessEqual(box[1], 390, name)
+                page.screenshot(path=f"/tmp/orbit-phone-flip-{name}.png")
+            finally:
+                ctx.close()
+
     def test_a_call_in_the_ios_app_is_the_apps(self):
         """In the Orbit app for iOS (window.OrbitNative.call) the call's media is the app's (native WebRTC under CallKit,
         so it goes on in the background): the page asks the app for the offer, posts it to /api/live/start, hands the

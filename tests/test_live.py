@@ -1494,6 +1494,28 @@ class LiveTest(test_skeleton.SkeletonTest):
         last_said = re.findall(r"Sentence number (\d+)", com[0]["content"])[-1]
         self.assertIn(f"Sentence number {int(last_said) + 1} about", det["content"])
 
+    def test_a_steer_that_ends_the_turn_waits_for_its_continuation(self):
+        """Claude Code takes a mid-turn message by ending the turn (no answer) and going on in another: the voice is
+        not told "done" for the empty one; the continuation's answer is the result."""
+        s, _ = self.start_call("Steered")
+        self.fake.emit(t_in("check the build", 100, 600, "st1"), delegation("del_s", 700, "st2"))
+        self.assertTrue(wait(lambda: len(self.cards(s["id"])) == 1, 8))
+        call = self.desk.live.call
+        cid = self.cards(s["id"])[0]["id"]
+        wait(lambda: self.commentary("del_s"), 5)  # (the fake agent answers at once: that result is said)
+        with call.lock:
+            call.dels["del_s"]["done"] = False  # (as if it were still running)
+        call.said.discard((s["id"], cid))
+        n0 = len(self.commentary("del_s"))
+        call._on_card({"id": cid, "sid": s["id"], "state": "completed", "answer": "", "steers": [{"text": "x", "time": 1}]}, s["id"])
+        time.sleep(0.3)
+        self.assertEqual(len(self.commentary("del_s")), n0)  # (not "done" yet)
+        self.desk.broadcast({"t": "card", "card": {"id": cid + 0.501, "sid": s["id"], "kind": "auto", "state": "running", "answer": "", "steps": []}})
+        self.desk.broadcast({"t": "card", "card": {"id": cid + 0.501, "sid": s["id"], "kind": "auto", "state": "completed",
+                                                   "answer": "The build is green.", "steps": []}})
+        self.assertTrue(wait(lambda: len(self.commentary("del_s")) > n0, 5))
+        self.assertIn("The build is green", self.commentary("del_s")[-1]["content"])
+
     def test_empty_delegation_sends_nothing(self):
         """A delegation with no words of the user's sends no request. The user said nothing since the last request
         (gpt-live-1.2 delegates again by itself after a result): told silently, never "ask them to say it again"
