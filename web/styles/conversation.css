@@ -299,9 +299,17 @@ body.embed #callbtn, body.embed .callst { display:none; }
 body.touch .pillbtn { height:36px; padding:0 16px; font-size:14px; }
 #voiceorb .vctl { display:flex; gap:10px; }
 /* What the voice sees (voice-core.js camPreview): bottom right, over everything, small. */
-#vcampre { position:fixed; right:16px; bottom:44px; width:200px; max-height:150px; object-fit:cover; border-radius:10px; z-index:60;
-  background:#000; box-shadow:0 4px 18px rgba(0,0,0,.22); }
-#vcampre.mirror { transform:scaleX(-1); }
+#vcampre { position:fixed; top:56px; right:16px; width:240px; height:180px; border-radius:12px; overflow:hidden; z-index:60;
+  background:#000; box-shadow:0 4px 18px rgba(0,0,0,.22); touch-action:none; cursor:grab;
+  transition:width .22s ease, height .22s ease, left .22s ease, top .22s ease; }
+#vcampre.dragging { transition:none; cursor:grabbing; }
+#vcampre.big { width:min(720px, 60vw); height:calc(min(720px, 60vw) * 3 / 4); left:calc(50vw - min(360px, 30vw)) !important; top:56px !important; right:auto; cursor:pointer; }
+#vcampre video { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+#vcampre video.mirror { transform:scaleX(-1); }
+#vcampre .vcb2 { position:absolute; bottom:8px; width:32px; height:32px; border-radius:50%; display:grid; place-items:center;
+  background:rgba(0,0,0,.45); color:#fff; }
+#vcampre .vcsize { right:8px; } #vcampre .vcflip { right:46px; }
+#vcampre .vcb2[hidden] { display:none; }
 #voiceorb.muted .vmute { color:var(--err); border-color:var(--err); background:color-mix(in srgb, var(--err) 8%, transparent); }
 .callst.back { cursor:default; text-decoration:underline dotted; text-underline-offset:3px; }
 #voiceorb.muted .vorb { filter:saturate(.2) opacity(.7); }

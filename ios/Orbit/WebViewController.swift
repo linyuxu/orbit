@@ -7,6 +7,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     static let linkKey = "orbit.link"
     private var web: WKWebView!
     private let call = NativeCall.shared
+    private var pending: URL?       // the server being tried: the current one once its page comes
+    private var trying: WKNavigation?  // (its load: the page before may still report)
+    private var loaded = false      // a page is up (else `waiting` covers the empty view)
+    private var servers: ServersViewController?
+    private let waiting = UIStackView()
+    private let waitingFor = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -17,7 +23,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         cfg.websiteDataStore = .default()
         let ucc = WKUserContentController()
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""  // (each build its own: install.sh)
-        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, relay: true, version: 3, app: 'ios', build: '\(build)'};",
+        ucc.addUserScript(WKUserScript(source: "window.OrbitNative = {call: true, dictate: true, relay: true, servers: true, video: true, version: 4, app: 'ios', build: '\(build)'};",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(self, name: "orbit")
         cfg.userContentController = ucc
@@ -33,40 +39,56 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             self?.call.offerAdopt()  // (a call the Action button started while the page was away)
         }
         view.addSubview(web)
-        let lp = UILongPressGestureRecognizer(target: self, action: #selector(askLink))
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(threeFingers))
         lp.numberOfTouchesRequired = 3
         web.addGestureRecognizer(lp)
-        if let s = UserDefaults.standard.string(forKey: Self.linkKey), let u = URL(string: s) {
-            web.load(URLRequest(url: u))
-        } else {
-            DispatchQueue.main.async { self.askLink() }
-        }
+        addWaiting()
+        if let u = Servers.current { load(u) } else { DispatchQueue.main.async { self.showServers() } }
     }
 
     func pair(_ url: URL) {
-        UserDefaults.standard.set(url.absoluteString, forKey: Self.linkKey)
-        web.load(URLRequest(url: url))
+        if Servers.current == nil { Servers.keep(url) }  // (the first one: kept though it does not answer yet)
+        load(url)
     }
 
-    /// The link: pasted (the first start; a three-finger long press later, to change servers).
-    @objc private func askLink() {
-        guard presentedViewController == nil else { return }
-        let a = UIAlertController(title: "Orbit's iPhone link",
-                                  message: "On the Mac: Settings → Machines → iPhone…, copy the link (…/m/?token=…) and paste it here.",
-                                  preferredStyle: .alert)
-        a.addTextField { t in
-            t.placeholder = "https://…/m/?token=…"
-            t.text = UserDefaults.standard.string(forKey: Self.linkKey) ?? UIPasteboard.general.string.flatMap { $0.contains("/m/") ? $0 : nil }
-            t.keyboardType = .URL
-            t.autocapitalizationType = .none
-            t.autocorrectionType = .no
+    /// Open a server. The page there now stays until the new one's comes; none within 15 s: the servers, with why.
+    private func load(_ url: URL) {
+        pending = url
+        waitingFor.text = "Connecting to \(Servers.name(url))…"
+        trying = web.load(URLRequest(url: url, timeoutInterval: 15))
+    }
+
+    /// Before the first page: which server is awaited, and the way to another.
+    private func addWaiting() {
+        let sp = UIActivityIndicatorView(style: .medium); sp.startAnimating()
+        waitingFor.textColor = .secondaryLabel
+        let b = UIButton(configuration: .gray(), primaryAction: UIAction(title: "Change server…") { [weak self] _ in self?.showServers() })
+        for v in [sp, waitingFor, b] { waiting.addArrangedSubview(v) }
+        waiting.axis = .vertical; waiting.alignment = .center; waiting.spacing = 16
+        waiting.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(waiting)
+        NSLayoutConstraint.activate([waiting.centerXAnchor.constraint(equalTo: view.centerXAnchor), waiting.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+    }
+
+    @objc private func threeFingers(_ g: UIGestureRecognizer) { if g.state == .began { showServers() } }
+
+    /// The servers (Servers.swift): asked for (the page's Change server…), or because the one tried failed: why.
+    private func showServers(_ problem: String? = nil) {
+        if let v = servers, v.presentingViewController != nil { v.trying = nil; v.problem = problem; return }
+        let v = ServersViewController()
+        v.problem = problem
+        v.open = { [weak self] u in
+            guard let self else { return }
+            if self.call.live, let c = Servers.current, !Servers.same(c, u) { self.call.end() }  // (the call is with the server left)
+            self.pair(u)
         }
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Open", style: .default) { [weak self, weak a] _ in
-            let s = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if let u = URL(string: s), u.scheme?.hasPrefix("http") == true { self?.pair(u) } else { self?.askLink() }
-        })
-        present(a, animated: true)
+        let nav = UINavigationController(rootViewController: v)
+        nav.modalPresentationStyle = loaded ? .pageSheet : .fullScreen
+        v.closable(loaded)
+        servers = v
+        var top: UIViewController = self
+        while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
+        top.present(nav, animated: true)
     }
 
     // MARK: the page → the app
@@ -77,7 +99,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
         case "offer":
             call.setChimes(start: m["chimeStart"] as? String, end: m["chimeEnd"] as? String, off: m["chimeOff"] as? Bool ?? false)
             call.offer(base: m["base"] as? String ?? "", token: m["token"] as? String ?? "", name: m["name"] as? String ?? "Orbit",
-                       sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true, relay: m["relay"] as? Bool ?? false) { [weak self] r in
+                       sid: m["sid"] as? String ?? "", speaker: m["speaker"] as? Bool ?? true, relay: m["relay"] as? Bool ?? false,
+                       video: m["video"] as? Bool ?? false) { [weak self] r in
                 switch r {
                 case .success(let sdp): self?.reply(id, ["sdp": sdp])
                 case .failure(let e): self?.reply(id, error: e)
@@ -88,11 +111,17 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
                 if let err { self?.reply(id, error: err) } else { self?.reply(id, [:]) }
             }
         case "mute": call.mute(m["on"] as? Bool ?? false)
+        case "camera":  // (gpt-live-1.2: the camera shown to the voice; its preview on this view)
+            call.host = view
+            call.camera(on: m["on"] as? Bool ?? false, front: m["front"] as? Bool ?? false) { [weak self] err in
+                if let err { self?.reply(id, error: err) } else { self?.reply(id, [:]) }
+            }
         case "speaker": call.setSpeaker(m["on"] as? Bool ?? true)
         case "phase": call.setPhase(m["phase"] as? String ?? "")
         case "ready": call.pageReady = true; call.offerAdopt()
         case "close": call.closePeer()
         case "end": call.end()
+        case "servers": showServers()
         case "dictStart":  // (dictate.js: the app records, its sounds with it)
             do { try NativeDictate.shared.start(sound: m["sound"] as? Bool ?? true); reply(id) } catch { reply(id, error: error) }
         case "dictStop":
@@ -166,12 +195,31 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        let a = UIAlertController(title: "Orbit is not answering", message: error.localizedDescription, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Change link", style: .default) { [weak self] _ in self?.askLink() })
-        a.addAction(UIAlertAction(title: "Try again", style: .cancel) { [weak self] _ in
-            if let s = UserDefaults.standard.string(forKey: Self.linkKey), let u = URL(string: s) { self?.web.load(URLRequest(url: u)) }
-        })
-        present(a, animated: true)
+        let e = error as NSError
+        if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }  // (another load took its place, or refused below)
+        let u = pending ?? Servers.current, name = u.map(Servers.name) ?? "Orbit"
+        pending = nil
+        showServers("\(name) is not answering: \(error.localizedDescription) Is Tailscale on here, and that Mac awake? If the Mac was renamed, scan its code again.")
+    }
+
+    /// The address answers, but not with Orbit's page: it does not take this token (401), or its server is not running (502).
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard response.isForMainFrame, let h = response.response as? HTTPURLResponse, h.statusCode == 401 || h.statusCode >= 500 else { decisionHandler(.allow); return }
+        decisionHandler(.cancel)
+        let name = (pending ?? h.url).map(Servers.name) ?? "Orbit"
+        pending = nil
+        showServers(h.statusCode == 401 ? "\(name) does not take this link any more: scan its code again."
+                                        : "\(name) answers, but Orbit is not running there (HTTP \(h.statusCode)).")
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let u = pending {
+            guard navigation === trying else { return }
+            Servers.keep(u); pending = nil
+        }
+        loaded = true
+        waiting.isHidden = true
+        if let v = servers, v.trying != nil || v.isModalInPresentation { v.presentingViewController?.dismiss(animated: true); servers = nil }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { call.pageReady = false; webView.reload() }

@@ -89,6 +89,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.resignedAt = Date(); self?.wasActive = true
         }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.camTrack != nil else { return }  // (iOS stops the camera in the background: shown no more)
+            self.camOff()
+            self.emit(["t": "camera", "on": false])
+        }
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.wasActive = false; self.resignedAt = .distantPast
@@ -226,9 +231,155 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         }
     }
 
+    // MARK: video (gpt-live-1.2)
+    // The camera shown to GPT Live: its track goes in the offer's video slot (videoTx) when the page asks, out again
+    // when it stops or the app leaves the front. A preview on top of the page shows what is shown; a tap flips it.
+    private var videoTx: RTCRtpTransceiver?
+    private var capturer: RTCCameraVideoCapturer?
+    private var camSource: RTCVideoSource?
+    private var camTrack: RTCVideoTrack?
+    private var camFront = false
+    private var preview: RTCMTLVideoView?
+    weak var host: UIView?  // (the page's view: the preview goes on it)
+
+    func camera(on: Bool, front: Bool, done: @escaping (Error?) -> Void) {
+        guard on else { camOff(); done(nil); return }
+        guard let tx = videoTx, pc != nil else { done(CallError(name: "NoVideo", message: "this call has no video")); return }
+        AVCaptureDevice.requestAccess(for: .video) { ok in
+            DispatchQueue.main.async {
+                guard ok else { done(CallError(name: "NotAllowedError", message: "the camera is not allowed")); return }
+                let devs = RTCCameraVideoCapturer.captureDevices()
+                guard let dev = devs.first(where: { $0.position == (front ? .front : .back) }) ?? devs.first else {
+                    done(CallError(name: "NotFoundError", message: "no camera")); return
+                }
+                let fmts = RTCCameraVideoCapturer.supportedFormats(for: dev)
+                let width = { (f: AVCaptureDevice.Format) in Int(CMVideoFormatDescriptionGetDimensions(f.formatDescription).width) }
+                guard let fmt = fmts.min(by: { abs(width($0) - 1280) < abs(width($1) - 1280) }) else {
+                    done(CallError(name: "NotFoundError", message: "no camera format")); return
+                }
+                let fps = Int(min(15, fmt.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 15))
+                if self.camTrack == nil {
+                    let src = self.factory.videoSource()
+                    self.camSource = src
+                    self.capturer = RTCCameraVideoCapturer(delegate: src)
+                    let t = self.factory.videoTrack(with: src, trackId: "cam")
+                    self.camTrack = t
+                    tx.sender.track = t
+                    self.showPreview(t)
+                } else {
+                    self.capturer?.stopCapture()
+                }
+                self.camFront = dev.position == .front
+                self.log("camera on", ["front": self.camFront, "width": width(fmt), "fps": fps])
+                self.capturer?.startCapture(with: dev, format: fmt, fps: fps) { err in DispatchQueue.main.async { done(err) } }
+            }
+        }
+    }
+
+    func camOff() {
+        guard camTrack != nil || capturer != nil else { return }
+        capturer?.stopCapture()
+        videoTx?.sender.track = nil
+        if let t = camTrack, let p = preview { t.remove(p) }
+        preview?.removeFromSuperview()
+        preview = nil; capturer = nil; camTrack = nil; camSource = nil
+        log("camera off", [:])
+    }
+
+    /// The self-view, as a video call app has it: 144×192 at the top right at first; dragged anywhere, it stays there
+    /// (kept); a tap, or its ⤢, makes it big with the camera's flip on it; a tap again, or ⤡, small where it was.
+    private var previewBig = false
+    private var smallFrame: CGRect?
+    private let flipBtn = UIButton(type: .system)
+    private let sizeBtn = UIButton(type: .system)
+
+    private func showPreview(_ t: RTCVideoTrack) {
+        guard let host else { return }
+        let v = RTCMTLVideoView(frame: .zero)
+        v.videoContentMode = .scaleAspectFill
+        v.backgroundColor = .black
+        v.layer.cornerRadius = 14
+        v.clipsToBounds = true
+        host.addSubview(v)
+        for (b, sym, act) in [(flipBtn, "arrow.triangle.2.circlepath.camera", #selector(flipCamera)), (sizeBtn, "arrow.up.left.and.arrow.down.right", #selector(togglePreviewSize))] {
+            b.setImage(UIImage(systemName: sym), for: .normal)
+            b.tintColor = .white
+            b.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+            b.layer.cornerRadius = 18
+            b.removeTarget(nil, action: nil, for: .allEvents)
+            b.addTarget(self, action: act, for: .touchUpInside)
+            v.addSubview(b)
+        }
+        v.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(togglePreviewSize)))
+        v.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragPreview(_:))))
+        t.add(v)
+        preview = v
+        previewBig = false
+        let d = UserDefaults.standard
+        let safe = host.safeAreaInsets, size = CGSize(width: 144, height: 192)
+        var origin = CGPoint(x: host.bounds.width - size.width - 12, y: safe.top + 56)
+        if let x = d.object(forKey: "orbit.camX") as? Double, let y = d.object(forKey: "orbit.camY") as? Double {
+            origin = CGPoint(x: x * host.bounds.width, y: y * host.bounds.height)
+        }
+        smallFrame = clamp(CGRect(origin: origin, size: size), in: host)
+        layoutPreview(animated: false)
+    }
+
+    private func clamp(_ r: CGRect, in host: UIView) -> CGRect {
+        let m: CGFloat = 8, safe = host.safeAreaInsets
+        var r = r
+        r.origin.x = max(m, min(host.bounds.width - r.width - m, r.origin.x))
+        r.origin.y = max(safe.top + m, min(host.bounds.height - safe.bottom - r.height - m, r.origin.y))
+        return r
+    }
+
+    private func layoutPreview(animated: Bool) {
+        guard let v = preview, let host else { return }
+        let safe = host.safeAreaInsets
+        let w = host.bounds.width - 24
+        let frame = previewBig ? CGRect(x: 12, y: safe.top + 56, width: w, height: min(w * 4 / 3, host.bounds.height * 0.55)) : (smallFrame ?? .zero)
+        let b: CGFloat = previewBig ? 44 : 36, pad: CGFloat = previewBig ? 12 : 8
+        let apply = {
+            v.frame = frame
+            self.sizeBtn.frame = CGRect(x: frame.width - b - pad, y: frame.height - b - pad, width: b, height: b)
+            self.flipBtn.frame = CGRect(x: frame.width - 2 * b - pad - 8, y: frame.height - b - pad, width: b, height: b)
+            self.sizeBtn.layer.cornerRadius = b / 2
+            self.flipBtn.layer.cornerRadius = b / 2
+        }
+        flipBtn.isHidden = !previewBig
+        sizeBtn.setImage(UIImage(systemName: previewBig ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"), for: .normal)
+        if animated { UIView.animate(withDuration: 0.22, animations: apply) } else { apply() }
+    }
+
+    @objc private func togglePreviewSize() {
+        previewBig.toggle()
+        layoutPreview(animated: true)
+    }
+
+    @objc private func dragPreview(_ g: UIPanGestureRecognizer) {
+        guard let v = preview, let host, !previewBig else { return }
+        let d = g.translation(in: host)
+        g.setTranslation(.zero, in: host)
+        v.frame = v.frame.offsetBy(dx: d.x, dy: d.y)
+        if g.state == .ended || g.state == .cancelled {
+            let r = clamp(v.frame, in: host)
+            smallFrame = r
+            UIView.animate(withDuration: 0.15) { v.frame = r }
+            UserDefaults.standard.set(Double(r.origin.x / host.bounds.width), forKey: "orbit.camX")
+            UserDefaults.standard.set(Double(r.origin.y / host.bounds.height), forKey: "orbit.camY")
+        }
+    }
+
+    @objc private func flipCamera() {
+        camera(on: true, front: !camFront) { [weak self] err in
+            guard let self else { return }
+            self.emit(["t": "camera", "on": err == nil, "front": self.camFront])
+        }
+    }
+
     // MARK: the page's steps
     /// A new peer connection and its offer (ICE gathered: the server takes one SDP). The first one starts the CallKit call.
-    func offer(base: String, token: String, name: String, sid: String = "", speaker: Bool, relay: Bool = false, done: @escaping (Result<String, Error>) -> Void) {
+    func offer(base: String, token: String, name: String, sid: String = "", speaker: Bool, relay: Bool = false, video: Bool = false, done: @escaping (Result<String, Error>) -> Void) {
         self.base = base; self.token = token; ending = false; self.speaker = speaker
         let d = UserDefaults.standard  // (what a call started without the page needs: the server, the session)
         if !base.isEmpty { d.set(base, forKey: "orbit.base"); d.set(token, forKey: "orbit.token") }
@@ -258,6 +409,11 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
         t.isEnabled = !muted
         track = t
         pc.add(t, streamIds: ["mic"])
+        if video {  // (gpt-live-1.2: a video slot with no camera, H.264 among its codecs; camera() fills it, no new offer)
+            let ti = RTCRtpTransceiverInit()
+            ti.direction = .sendOnly
+            videoTx = pc.addTransceiver(of: .video, init: ti)
+        }
         let dcc = RTCDataChannelConfiguration()
         dc = pc.dataChannel(forLabel: "oai-events", configuration: dcc)
         dc?.delegate = self
@@ -330,6 +486,7 @@ final class NativeCall: NSObject, CXProviderDelegate, RTCPeerConnectionDelegate,
 
     /// The peer connection only (a transfer: the CallKit call and the audio go on into the next offer).
     func closePeer() {
+        camOff(); videoTx = nil
         relay?.stop(); relay = nil; relayMode = false
         dc?.delegate = nil
         dc?.close()

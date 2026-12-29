@@ -129,6 +129,8 @@ const ICONS = {
   panel: '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M9.75 2.75v10.5"/>',
   video: '<rect x="1.5" y="4" width="9.5" height="8" rx="1.6"/><path d="M11 7l3.5-2v6L11 9"/>',
   videooff: '<rect x="1.5" y="4" width="9.5" height="8" rx="1.6"/><path d="M11 7l3.5-2v6L11 9M1.5 2.5l12 11"/>',
+  expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4.5 4.5M2.5 13.5L7 9"/>',
+  shrink: '<path d="M13 7H9V3M3 9h4v4M9 7l4.5-4.5M7 9l-4.5 4.5"/>',
   flip: '<path d="M2.5 6.5a5.5 5.5 0 0 1 10-2M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M12.5 1.5v3h-3M3.5 14.5v-3h3"/>',
   mic: '<rect x="6" y="1.75" width="4" height="7.75" rx="2"/><path d="M3.75 7.75a4.25 4.25 0 0 0 8.5 0M8 12v2.25"/>',
 };

@@ -810,19 +810,68 @@ function camOff(tell = false, fromApp = false) {
 function camTell(on, kind = "") {
   if (VOICE.call) api("POST", "/api/live/video", { call: VOICE.call, on, kind }).catch(() => {});
 }
+/* What the voice sees, as a video call's self-view: a small window (top right at first) dragged anywhere, where it
+   stays (kept, as a share of the screen); a tap, or its ⤢, makes it big, with the camera's flip on it (the call view's
+   Flip too); a tap again, or ⤡, small again where it was. */
+const CAMPRE = { pos: LS.get("camPos", null), big: false };
 function camPreview() {
-  let v = document.getElementById("vcampre");
-  if (!VOICE.cam) { if (v) { v.srcObject = null; v.remove(); } return; }
-  if (!v) {
-    v = document.createElement("video");
-    v.id = "vcampre"; v.muted = true; v.autoplay = true; v.playsInline = true; v.setAttribute("playsinline", "");
-    v.title = "What the voice sees";
-    v.addEventListener("click", () => { if (VOICE.camKind === "camera" && document.body.classList.contains("touch")) voiceFlip(); });
-    document.body.appendChild(v);
+  let w = document.getElementById("vcampre");
+  if (!VOICE.cam || VOICE.cam === "native") { if (w) { const v = w.querySelector("video"); v.srcObject = null; w.remove(); } CAMPRE.big = false; return; }
+  if (!w) {
+    w = document.createElement("div");
+    w.id = "vcampre"; w.title = "What the voice sees: tap to enlarge, drag to move it";
+    w.innerHTML = `<video muted autoplay playsinline></video>` +
+      `<button type="button" class="vcb2 vcflip" aria-label="The other camera">${I("flip", 18)}</button>` +
+      `<button type="button" class="vcb2 vcsize" aria-label="Enlarge"></button>`;
+    document.body.appendChild(w);
+    w.querySelector(".vcflip").addEventListener("click", e => { e.stopPropagation(); voiceFlip(); });
+    w.querySelector(".vcsize").addEventListener("click", e => { e.stopPropagation(); CAMPRE.big = !CAMPRE.big; camPreview(); });
+    let drag = null;
+    w.addEventListener("pointerdown", e => {
+      if (e.target.closest(".vcb2")) return;
+      const r = w.getBoundingClientRect();
+      drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moved: false };
+      w.setPointerCapture(e.pointerId);
+    });
+    w.addEventListener("pointermove", e => {
+      if (!drag || CAMPRE.big) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+      drag.moved = true;
+      w.classList.add("dragging");
+      camPlace(w, drag.l + dx, drag.t + dy);
+    });
+    const up = () => {
+      const d = drag; drag = null;
+      if (!d) return;
+      w.classList.remove("dragging");
+      if (!d.moved) { CAMPRE.big = !CAMPRE.big; camPreview(); return; }  // (a tap)
+      const r = w.getBoundingClientRect();
+      CAMPRE.pos = { x: r.left / innerWidth, y: r.top / innerHeight };
+      LS.set("camPos", CAMPRE.pos);
+    };
+    w.addEventListener("pointerup", up);
+    w.addEventListener("pointercancel", () => { drag = null; w.classList.remove("dragging"); });
+    addEventListener("resize", () => { if (document.getElementById("vcampre")) camPreview(); });
   }
+  const v = w.querySelector("video");
+  w.classList.toggle("big", CAMPRE.big);
+  if (CAMPRE.big) w.style.left = w.style.top = "";
+  else if (CAMPRE.pos) camPlace(w, CAMPRE.pos.x * innerWidth, CAMPRE.pos.y * innerHeight);
+  else w.style.left = w.style.top = "";  // (top right: the stylesheet's)
+  w.querySelector(".vcflip").hidden = !(CAMPRE.big && VOICE.camKind === "camera");
+  const sz = w.querySelector(".vcsize");
+  sz.innerHTML = I(CAMPRE.big ? "shrink" : "expand", 16);
+  sz.setAttribute("aria-label", CAMPRE.big ? "Back to the small window" : "Enlarge");
   v.classList.toggle("mirror", VOICE.camKind === "camera" && VOICE.facing === "user");
   if (v.srcObject !== VOICE.cam) v.srcObject = VOICE.cam;
   v.play().catch(() => {});
+}
+function camPlace(w, x, y) {  // (within the screen, a margin kept)
+  const m = 8, ww = w.offsetWidth, hh = w.offsetHeight;
+  w.style.left = Math.max(m, Math.min(innerWidth - ww - m, x)) + "px";
+  w.style.top = Math.max(m, Math.min(innerHeight - hh - m, y)) + "px";
+  w.style.right = w.style.bottom = "auto";
 }
 /* The page closing hangs up (the request outlives the page). */
 addEventListener("pagehide", () => { if (VOICE.call && VOICE.phase !== "ended" && !nativeCall()) api("POST", "/api/live/stop", { call: VOICE.call }, { keepalive: true }).catch(() => {}); });
