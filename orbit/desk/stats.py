@@ -100,15 +100,25 @@ def subtree(desk, gid: str) -> set[str]:
     return ids
 
 
-def group(desk, gid: str, days: int) -> dict:
+def group(desk, gid: str, days: int, folder: str = "") -> dict:
     """The group's sessions ({id, name, harness, remote?}) and their requests of the last `days` days."""
     days = max(1, min(int(days), DAYS_MAX))
     now = time.time()
     since = now - days * 86400
+    if folder:
+        from orbit.machines.federation import split
+        fed = split(gid)
+        if fed and desk.federation:
+            from urllib.parse import urlencode
+            code, data = desk.federation.call(fed[0], "GET", f"/api/groups/{fed[1]}/stats?" + urlencode({"days": days, "folder": folder}))
+            if code != 200:
+                raise ValueError((data or {}).get("error", "folder stats unavailable"))
+            return data
+    root = str(desk.folder_path(gid, folder)) if folder else ""
     ids = subtree(desk, gid)
     sessions, recs, partial = [], [], []
     with desk.lock:
-        local = [s for s in desk.sessions.values() if s.group in ids and not s.fleet]
+        local = [s for s in desk.sessions.values() if s.group in ids and not s.fleet and (not root or desk.in_folder(s.cwd, root))]
     for s in local:
         try:
             rs = records(desk, s.id, since)
@@ -138,7 +148,7 @@ def group(desk, gid: str, days: int) -> dict:
     for r in recs:  # (the sender went into the edges; the page gets the five fields)
         del r[6:]
     return {"now": now, "since": since, "days": days, "sources": SOURCES, "sessions": sessions, "records": recs,
-            "partial": partial, "edges": edges}
+            "partial": partial, "edges": edges, "folder": folder}
 
 
 def collab(desk, ids: set[str], sessions: list[dict], recs: list[list], cut: float) -> list[dict]:

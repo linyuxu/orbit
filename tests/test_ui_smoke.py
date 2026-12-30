@@ -6139,6 +6139,120 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_linked_folder_tabs_are_scoped_to_each_directory(self):
+        """A linked directory behaves like a subgroup, including remote paths, reload and empty folders."""
+        import tempfile
+        root = os.path.realpath(tempfile.mkdtemp())
+        for d in ("mentor", "subjects/math", "empty"):
+            os.makedirs(f"{root}/{d}")
+        gid = self.group("Folder tab scope")
+        self.assertEqual(self.req("POST", f"/api/groups/{gid}/link", {"root": root})[0], 200)
+        made = {}
+        for title, path in (("root", root), ("mentor", root + "/mentor"), ("math", root + "/subjects/math")):
+            code, item = self.req("POST", "/api/sessions", {"group": gid, "cwd": path, "name": title})
+            self.assertEqual(code, 200, item)
+            made[title] = item["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("S.left.shown = true; S.left.byFolder = false; applyLeft(); setPanelTab('sessions'); 0")
+            page.wait_for_function(f"() => PROWS.some(r => r.k === 'g:lf:{gid}:empty')")
+            for title in ("mentor", "math", "root"):
+                page.evaluate(f"switchTo({json.dumps(made[title])}); 0")
+                self.assertEqual(page.locator("#tabs .tab[data-sid]").count(), 1, name)
+                self.assertEqual(page.locator("#tabs .tab[data-sid]").get_attribute("data-sid"), made[title], name)
+            page.locator(f".prow[data-k='g:{gid}']").click()
+            self.assertEqual(page.evaluate("tabIds()"), [made["root"]], name)
+            page.locator(f".prow[data-k='g:lf:{gid}:mentor'] .nm").click()
+            self.assertEqual(page.evaluate("tabIds()"), [made["mentor"]], name)
+            self.assertIn("mentor", page.inner_text("#grouppill"), name)
+            page.reload(); page.wait_for_function(READY)
+            self.assertEqual(page.evaluate("tabIds()"), [made["mentor"]], name)
+            page.evaluate("openHome(); 0")  # Start this window's history after reload.
+            page.evaluate(f"switchTo({json.dumps(made['math'])}); 0")
+            page.evaluate("histGo(-1); 0")
+            self.assertEqual(page.evaluate("tabIds()"), [made["mentor"]], name)
+            page.locator(f".prow[data-k='g:{gid}']").click()
+            self.assertEqual(page.locator("#xbody [data-hfolder]").count(), 3, name)
+            page.locator(f"#xbody [data-hfolder='{root}/empty']").click()
+            self.assertEqual(page.evaluate("tabIds()"), [], name)
+            self.assertEqual(page.evaluate("S.current"), None, name)
+            # Refreshing server data retains the selected empty directory.
+            page.evaluate("setSessions([...S.sessions.values()], S.groups); 0")
+            self.assertEqual(page.evaluate("tabIds()"), [], name)
+            # The same helper accepts the server's remote path representation.
+            self.assertTrue(page.evaluate("""() => {
+              const id = 'remote-folder-test', root = '/@remote/Users/example/project';
+              S.groups.push({id, link: {root}});
+              S.sessions.set('remote-test', {id: 'remote-test', group: id, cwd: root + '/child'});
+              selectGroupFolder(id, root + '/child');
+              return tabIds(id).join() === 'remote-test';
+            }"""), name)
+
+    def test_empty_folder_never_inherits_parent_statistics(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp()).resolve()
+        (root / "busy").mkdir()
+        (root / "empty").mkdir()
+        gid = self.group("Scoped statistics")
+        self.req("POST", f"/api/groups/{gid}/link", {"root": str(root)})
+        code, item = self.req("POST", "/api/sessions", {"group": gid, "cwd": str(root / "busy"), "name": "Busy child"})
+        sid = item["id"]
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": "one request in the busy folder"})
+        self.assertTrue(self.wait_card(sid, 1, ("completed",)))
+        for name, page in self.each():
+            self.open(page)
+            for old_server in (False, True):
+                if old_server:
+                    _, parent = self.req("GET", f"/api/groups/{gid}/stats")
+                    parent.pop("folder", None)
+                    page.route(f"**/api/groups/{gid}/stats?*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(parent)))
+                page.evaluate(f"HS.data.clear(); openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root / 'busy'))}}}); 0")
+                page.wait_for_function("() => document.querySelector('.kpis .kv')?.textContent === '1'")
+                page.evaluate(f"openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root / 'empty'))}}}); 0")
+                page.wait_for_function("() => document.querySelector('.kpis .kv')?.textContent === '0'")
+                self.assertEqual(page.evaluate("HS.data.get(homeScopeKey()).d.records.length"), 0, name)
+                self.assertEqual(page.evaluate("HS.data.get(homeScopeKey()).d.edges.length"), 0, name)
+                self.assertEqual(page.locator("svg.heat rect.hc:not(.s0)").count(), 0, name)
+
+    def test_folder_homepage_content_and_layout_are_independent(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp()).resolve()
+        (root / "mentor/sub").mkdir(parents=True)
+        (root / "other").mkdir()
+        gid = self.group("Independent homes")
+        self.req("POST", f"/api/groups/{gid}/link", {"root": str(root)})
+        made = {}
+        for title, folder in (("Parent session", ""), ("Mentor session", "mentor"), ("Other session", "other")):
+            code, item = self.req("POST", "/api/sessions", {"group": gid, "cwd": str(root / folder), "name": title})
+            self.assertEqual(code, 200, item)
+            made[title] = item["id"]
+        for name, page in self.each():
+            self.req("POST", f"/api/groups/{gid}/home", {"folder": "mentor", "widgets": None})
+            self.open(page)
+            page.evaluate(f"openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root / 'mentor'))}}}); 0")
+            self.assertEqual(page.inner_text("#xbody .htitle h1"), "mentor", name)
+            self.assertEqual(page.locator("#xbody [data-hopen]").first.get_attribute("data-hopen"), made["Mentor session"], name)
+            self.assertIn("Independent homes", page.inner_text("#xbody .hcrumbs"), name)
+            page.wait_for_function("() => document.querySelectorAll('#xbody [data-hfolder]').length === 2", timeout=8000)
+            page.evaluate("async () => { await saveHome(S.group, [{id: 'sessions', kind: 'sessions', span: 6, title: 'Mentor workspace'}]); }")
+            page.wait_for_function("() => document.querySelector('#xbody .hw .t')?.textContent === 'Mentor workspace'")
+            page.evaluate(f"openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root))}}}); 0")
+            self.assertNotIn("Mentor workspace", page.inner_text("#xbody"), name)
+            page.evaluate(f"openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root / 'other'))}}}); 0")
+            self.assertEqual(page.inner_text("#xbody .htitle h1"), "other", name)
+            self.assertNotIn("Mentor workspace", page.inner_text("#xbody"), name)
+            page.evaluate(f"openHome({json.dumps(gid)}, {{folder: {json.dumps(str(root / 'mentor'))}}}); 0")
+            page.reload(); page.wait_for_function(READY)
+            self.assertEqual(page.inner_text("#xbody .htitle h1"), "mentor", name)
+            page.wait_for_function("() => document.querySelector('#xbody .hw .t')?.textContent === 'Mentor workspace'")
+            (root / "mentor/.orbit").mkdir(exist_ok=True)
+            (root / "mentor/.orbit/home.html").write_text("<title>Mentor dashboard</title><h1>Mentor custom page</h1>")
+            page.evaluate("async () => { await gpageCheck(S.group); }")
+            page.wait_for_selector("#xbody iframe.gpage")
+            self.assertIn("folder=mentor", page.locator("#xbody iframe.gpage").get_attribute("src"), name)
+            page.frame_locator("#xbody iframe.gpage").get_by_text("Mentor custom page").wait_for()
+            (root / "mentor/.orbit/home.html").unlink()
+
     def test_a_group_linked_to_a_folder_shows_its_folders(self):
         """A group linked to a folder: its sessions in their folders, a tree of the folder's folders (those they work
         in, the folder's top ones), each folding; its menu says what it follows and makes a folder, not a subgroup.
@@ -6162,9 +6276,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                   .map(r => r.kind === 'lfolder' ? 'dir ' + r.rel + ' ' + r.depth : 'ses ' + S.sessions.get(r.sid).name + ' ' + r.depth)""")
                 self.assertEqual(rows, ["ses at the top 0", "dir api 1", "ses in api 1", "dir api/v2 2", "ses in v2 2", "dir docs 1", "dir web 1"], name)
                 self.assertTrue(page.locator(f".prow[data-k='g:{gid}'] .lnk").count(), name)
-                page.locator(f".prow[data-k='g:lf:{gid}:api']").click()  # (folds it)
+                page.locator(f".prow[data-k='g:lf:{gid}:api'] .fold").click()  # (the chevron folds it)
                 page.wait_for_function(f"() => !PROWS.some(r => r.k === 'g:lf:{gid}:api/v2')", timeout=3000)
-                page.locator(f".prow[data-k='g:lf:{gid}:api']").click()
+                page.locator(f".prow[data-k='g:lf:{gid}:api'] .fold").click()
                 page.locator(f".prow[data-k='g:{gid}']").click(button="right")
                 page.wait_for_selector(".menu .row"); labels = page.locator(".menu .row").all_inner_texts()
                 self.assertTrue(any("Settings" in x for x in labels) and any("New folder" in x for x in labels), (name, labels))
@@ -6385,7 +6499,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
 
     def test_a_groups_page_is_a_tab_beside_home(self):
         """A group with a page (home.html, its sessions write it): its home shows it first, in a tab beside Home, framed
-        sandboxed; a change to it loads the new version; Home brings the widgets back (kept per group). Without one:
+        sandboxed; a change to it loads the new version; Home brings the widgets back while it stays open (opened again: the page). Without one:
         no tabs, the widgets."""
         import tempfile, os
         root = os.path.realpath(tempfile.mkdtemp())
@@ -6412,10 +6526,10 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.locator("#xbody .htabs [data-htab=home]").click()
             page.wait_for_selector("#xbody .hgrid", timeout=3000)
             self.assertEqual(page.locator("#xbody iframe.gpage").count(), 0, name)
-            page.evaluate(f"openHome({json.dumps(bare)}); openHome({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
-            self.assertEqual(page.locator("#xbody iframe.gpage").count(), 0, name)  # (Home chosen: kept)
-            page.locator("#xbody .htabs [data-htab=page]").click()
-            page.wait_for_selector("#xbody iframe.gpage", timeout=3000)
+            btn = page.locator("#xbody .htabs [data-htab=home]")
+            self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('#xbody .htabs [data-htab=home]')).backgroundColor"), "rgba(0, 0, 0, 0)", name)  # (no browser button look)
+            page.evaluate(f"openHome({json.dumps(bare)}); openHome({json.dumps(gid)}); 0")
+            page.wait_for_selector("#xbody iframe.gpage", timeout=3000)  # (opened again: its page first)
         for name, b in self.browsers.items():  # the phone: the same two tabs on the group's page
             Path(root, ".orbit", "home.html").write_text("<html><head><title>Progress</title></head><body><h1 id=t>p1</h1></body></html>")
             ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")

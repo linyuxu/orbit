@@ -177,7 +177,12 @@ def cmd_pin(a: argparse.Namespace) -> None:
         gid = mine["group"]
     else:
         sys.exit("orbit-agent: which group? (--group G; a session outside Orbit or a Fleet helper has none of its own)")
-    r = call("POST", f"/api/groups/{gid}/pin", {"text": text, "by": mine["name"] if mine else "", "sid": me()})
+    g = next((x for x in d.get("groups", []) if x["id"] == gid), {})
+    root, cwd = (g.get("link") or {}).get("root", ""), (mine or {}).get("cwd", "")
+    folder = cwd[len(root) + 1:] if not a.group and root and cwd.startswith(root + "/") else ""
+    if folder and not g.get("folder_homes"):
+        sys.exit("orbit-agent: update Orbit on the group's machine for folder homepages")
+    r = call("POST", f"/api/groups/{gid}/pin", {"text": text, "by": mine["name"] if mine else "", "sid": me(), "folder": folder})
     print(f"pinned to the home of {next((p for g, p in group_paths(d.get('groups', [])) if g['id'] == gid), gid)} ({r['path']})")
 
 
@@ -196,7 +201,13 @@ def cmd_home(a: argparse.Namespace) -> None:
         gid = mine["group"]
     else:
         sys.exit("orbit-agent: which group? (--group G; a session outside Orbit or a Fleet helper has none of its own)")
-    info = call("GET", f"/api/groups/{gid}/page")
+    from urllib.parse import urlencode
+    g = next((x for x in d.get("groups", []) if x["id"] == gid), {})
+    root, cwd = (g.get("link") or {}).get("root", ""), (mine or {}).get("cwd", "")
+    folder = cwd[len(root) + 1:] if not a.group and root and cwd.startswith(root + "/") else ""
+    if folder and not g.get("folder_homes"):
+        sys.exit("orbit-agent: update Orbit on the group's machine for folder homepages")
+    info = call("GET", f"/api/groups/{gid}/page?" + urlencode({"folder": folder}))
     path = info["path"]
     name = next((p for g, p in group_paths(d.get("groups", [])) if g["id"] == gid), gid)
     if not a.file:

@@ -402,6 +402,11 @@ class Federation:
             out["parent"] = join(name, str(out["parent"]))
         if isinstance(out.get("link"), dict) and out["link"].get("root"):  # (its folder, as its sessions' are written)
             out["link"] = {**out["link"], "root": ours(name, str(out["link"]["root"]))}
+        if isinstance(out.get("folders"), dict):
+            out["folders"] = {rel: our_paths(name, data) for rel, data in out["folders"].items()}
+            for data in out["folders"].values():
+                if data.get("pins"):
+                    data["pins"] = ours(name, data["pins"])
         return out
 
     def _set_groups(self, name: str, groups: Any) -> None:

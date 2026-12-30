@@ -13,14 +13,33 @@ const hsOnPhone = () => typeof openHome !== "function";
 const hsOpenAttr = () => hsOnPhone() ? "data-open" : "data-hopen";  // (how a session opens on a click, on each)
 /* The numbers, fetched once a minute at most; when they come, `redraw` (else the Mac's home, if it shows the group). */
 function statsOf(gid, redraw) {
-  const c = HS.data.get(gid);
+  const folder = hsOnPhone() ? "" : homeFolder(gid), key = hsOnPhone() ? gid : homeScopeKey(gid);
+  const c = HS.data.get(key);
   if ((!c || Date.now() - c.at > HS_FRESH_MS) && !(c && c.loading)) {
-    HS.data.set(gid, { ...(c || {}), loading: true, at: (c && c.at) || 0 });
-    api("GET", `/api/groups/${encodeURIComponent(gid)}/stats?days=${HS_DAYS}`)
-      .then(d => HS.data.set(gid, { at: Date.now(), d }), e => HS.data.set(gid, { at: Date.now(), err: e.message }))
-      .then(() => redraw ? redraw() : (homeOn() && S.group === gid && renderHome()));
+    HS.data.set(key, { ...(c || {}), loading: true, at: (c && c.at) || 0 });
+    const scope = hsOnPhone() ? "" : groupViewFolder(gid);
+    api("GET", `/api/groups/${encodeURIComponent(gid)}/stats?days=${HS_DAYS}&folder=${encodeURIComponent(folder)}`)
+      .then(async d => {
+        if (folder && d.folder !== folder) {
+          // Older servers ignore folder queries. Filter using open AND closed session metadata.
+          const all = (await api("GET", "/api/sessions?closed=1")).sessions;
+          const byId = new Map([...S.sessions.values(), ...all].map(s => [s.id, s]));
+          const remap = new Map(), sessions = [];
+          d.sessions.forEach((s, i) => {
+            const meta = byId.get(s.id);
+            if (!meta) throw new Error("Session metadata is unavailable; folder statistics cannot be verified.");
+            if (inFolder(meta.cwd, scope)) { remap.set(i, sessions.length); sessions.push(s); }
+          });
+          const ids = new Set(sessions.map(s => s.id));
+          d = { ...d, sessions, folder,
+            records: d.records.filter(r => remap.has(r[0])).map(r => [remap.get(r[0]), ...r.slice(1)]),
+            edges: (d.edges || []).filter(e => ids.has(e.from.sid) || ids.has(e.to.sid)) };
+        }
+        HS.data.set(key, { at: Date.now(), d });
+      }).catch(e => HS.data.set(key, { at: Date.now(), err: e.message }))
+      .then(() => redraw ? redraw() : (homeOn() && homeScopeKey() === key && renderHome()));
   }
-  return HS.data.get(gid);
+  return HS.data.get(key);
 }
 const hsDay = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 const hsDayStart = (t, back = 0) => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime() / 1000; };

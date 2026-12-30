@@ -25,6 +25,7 @@ async function refreshTree(root, force = false, now = false) {  // now: the serv
   // (drawn outside the try: a drawing error is no failure of this folder's listing)
   if (S.left.shown && S.left.tab !== "sessions" && (panelRoot() === root || S.left.tab === "files")) renderLeft();
   else if (S.left.shown && S.left.tab === "sessions" && LINK_ASKED.has(root)) renderLeft();  // (a linked group's folders)
+  if (typeof homeSoon === "function" && homeOn() && groupOf(S.group)?.link?.root === root) homeSoon();
 }
 function buildIndex(files, emptyDirs = []) {
   const kids = new Map([["", { dirs: new Set(), files: [] }]]);
@@ -953,10 +954,10 @@ function openRow(r, { focus = true, pinned = false } = {}) {
     return;
   }
   if (r.kind === "group" && r.muted) { S.pcursor = r.k; renderLeft(); toast(mutedWord(r.gid)); return; }  // (muted: nothing in it opens)
-  if (r.kind === "group") { openHome(r.gid, { focus: false }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
+  if (r.kind === "group") { openHome(r.gid, { focus: false, folder: linkRoot(r.gid) }); S.pcursor = r.k; renderLeft(); return; }  // (a group itself: its home)
   if (r.kind === "newgroup") { newGroup("", r.m || ""); return; }
   if (r.kind === "machine" || r.kind === "dirgrp") { setFolded(r.gid, !r.shut); return; }  // (a machine's section, a folder: it folds)
-  if (r.kind === "lfolder") { if (r.fold) setFolded(r.fgid, !r.shut); else { S.pcursor = r.k; renderLeft(); } return; }  // (a linked group's folder)
+  if (r.kind === "lfolder") { openHome(r.gid, { focus: false, folder: r.path }); S.pcursor = r.k; renderLeft(); return; }  // (a linked group's folder)
   if (r.kind === "fleetgrp") return;  // not a group of tabs
   if (byMouse && S.filter) { FILTER_LATER.pending = true; FILTER_LATER.value = S.filter; }  // a click: the list stays as it is under the pointer (cleared once it leaves)
   else S.filter = "";
@@ -1293,7 +1294,7 @@ plist.addEventListener("mousedown", e => {
   const r = prow();
   if (!r) return;
   const mn = e.target.closest("[data-mnew]"); if (mn) { newGroup("", mn.dataset.mnew); return; }  // (a machine's +: a group there)
-  if (e.target.closest(".fold") && r.fold && r.gid) { plist.focus(); setFolded(r.gid, !r.shut); return; }
+  if (e.target.closest(".fold") && r.fold && r.gid) { plist.focus(); setFolded(r.fgid || r.gid, !r.shut); return; }
   const rs = e.target.closest("[data-resume]"); if (rs) { sessionAction(rs.dataset.resume, "resume"); return; }  // the chevron folds; the rest of the row opens the group
   if (r.kind === "pgrp") { plist.focus(); renderLeft(); return; }
   // A click opens the row and the keyboard stays in the panel (↑↓, ⏎, ⌥W… go on here); a double-click (or ⏎) goes

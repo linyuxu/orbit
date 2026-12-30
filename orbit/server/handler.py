@@ -705,12 +705,14 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
         if m:  # a group's own page, sandboxed as an agent's page (scripts, no Orbit API); another machine's from there
             fed = federation.split(m.group(1))
             if fed and self.desk.federation:
-                st, data = self.desk.federation.raw(fed[0], f"/grouppage/{fed[1]}")
+                st, data = self.desk.federation.raw(fed[0], f"/grouppage/{fed[1]}?" + urlencode({"folder": parse_qs(urlparse(self.path).query).get("folder", [""])[0]}))
                 return self._show_page(data) if st == 200 else self._json({"error": "not found"}, 404)
             try:
-                info = self.desk.group_page_info(m.group(1))
+                info = self.desk.group_page_info(m.group(1), parse_qs(urlparse(self.path).query).get("folder", [""])[0])
             except KeyError:
                 return self._json({"error": "no such group"}, 404)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
             if not info["exists"]:
                 return self._json({"error": "no page"}, 404)
             return self._show_page(Path(info["path"]).read_bytes(), {"source": info["path"], "title": info["title"]})
@@ -866,7 +868,7 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             qs = parse_qs(u.query)
             closed = qs.get("closed", ["0"])[0] == "1"
             if qs.get("local", ["0"])[0] == "1":  # another server asking: this machine's only (one hop, no loops)
-                return self._json({"sessions": self.desk.list(closed=closed), "groups": self.desk.groups, "modes": MODES})
+                return self._json({"sessions": self.desk.list(closed=closed), "groups": [{**g, "folder_homes": True} for g in self.desk.groups], "modes": MODES})
             return self._json({"sessions": self.desk.all_sessions(closed=closed), "groups": self.desk.all_groups(),
                                "modes": MODES, "machines": self.desk.federation.machines() if self.desk.federation else []})
         m = re.fullmatch(r"/api/sessions/(\w[\w-]*~[\w-]+)/(cards(?:/\d+(?:\.\d+)?)?|resume-command)", p)
@@ -939,15 +941,20 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
         if m:  # a group's own page (its Page tab): where it is, whether it is there, when it last changed, its title
             fed = federation.split(m.group(1))
             if fed and self.desk.federation:
-                return self._json(*reversed(self.desk.federation.call(fed[0], "GET", f"/api/groups/{fed[1]}/page")))
+                return self._json(*reversed(self.desk.federation.call(fed[0], "GET", f"/api/groups/{fed[1]}/page?" + urlencode({"folder": q.get("folder", "")}))))
             try:
-                return self._json(self.desk.group_page_info(m.group(1)))
+                return self._json(self.desk.group_page_info(m.group(1), q.get("folder", "")))
             except KeyError:
                 return self._json({"error": "no such group"}, 404)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         m = re.fullmatch(r"/api/groups/([\w-]+(?:~[\w-]+)?)/stats", p)
         if m:  # a group's home page: its sessions' requests (the Stats, Activity and Agent time widgets)
             from orbit.desk import stats
-            return self._json(stats.group(self.desk, m.group(1), int(q.get("days") or 84)))
+            try:
+                return self._json(stats.group(self.desk, m.group(1), int(q.get("days") or 84), q.get("folder", "")))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         try:
             if p == "/api/tree":  # (kept by the server: files.tree_cached; etag: "same" if the page has it already)
                 return self._json(files.tree_cached(q.get("root", ""), q.get("etag", ""), fresh=q.get("fresh") == "1"))
@@ -1667,13 +1674,13 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                 if action == "link":  # {root} ("": unlinked)
                     return self._json(self.desk.group_link(gid, str(b.get("root") or ""), bool(b.get("create"))))
                 if action == "style":
-                    return self._json(self.desk.group_style(gid, b))
+                    return self._json(self.desk.group_style(gid, b, str(b.get("folder") or "")))
                 if action == "home":
-                    return self._json(self.desk.group_home(gid, b.get("widgets")))
+                    return self._json(self.desk.group_home(gid, b.get("widgets"), str(b.get("folder") or "")))
                 if action == "pin":
                     return self._json(self.desk.group_pin(gid, str(b.get("text", "")), str(b.get("by", "")),
-                                                          str(b.get("sid", "")), str(b.get("cid", ""))))
-                return self._json(self.desk.group_unpin(gid, str(b.get("id", ""))))
+                                                          str(b.get("sid", "")), str(b.get("cid", "")), str(b.get("folder") or "")))
+                return self._json(self.desk.group_unpin(gid, str(b.get("id", "")), str(b.get("folder") or "")))
             m = re.fullmatch(r"/api/groups/([\w-]+)/(rename|move|delete|nest)", p)
             if m:
                 gid, action = m.groups()

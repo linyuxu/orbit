@@ -178,7 +178,7 @@ function groupPage(gid) {
     // the group's own page (home.html, its sessions write it): a tab beside Home, shown first when there is one
     const pg = GPAGE.get(gid);
     if (pg === undefined) mGpageCheck(gid, page);
-    const view = pg && pg.exists ? (LS.get("homeView", {})[gid] || "page") : "home";
+    const view = pg && pg.exists ? (page.view || "page") : "home";  // (the page first, each time the group page opens)
     const tabs = pg && pg.exists ? `<div class="htabs"><button type="button" data-htab="home" class="${view === "home" ? "on" : ""}">Home</button>` +
       `<button type="button" data-htab="page" class="${view === "page" ? "on" : ""}">${esc(pg.title)}</button></div>` : "";
     if (view === "page") {
@@ -203,7 +203,7 @@ function groupPage(gid) {
       page.refresh(); return;
     }
     const ht = e.target.closest("[data-htab]");
-    if (ht) { const v = LS.get("homeView", {}); v[gid] = ht.dataset.htab; LS.set("homeView", v); page.refresh(); return; }
+    if (ht) { page.view = ht.dataset.htab; page.refresh(); return; }
     const src = e.target.closest("[data-src]"); if (src) { const m = /orbit:\/\/session\/([^#)]+)/.exec(src.dataset.src); if (m && S.sessions.has(m[1])) openSession(m[1]); return; }
     const o = e.target.closest("[data-open]"); if (o) { openSession(o.dataset.open); return; }
     const ft = e.target.closest("[data-ftab]"); if (ft) { openFtab(ft.dataset.ftab); return; }

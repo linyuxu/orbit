@@ -8,7 +8,8 @@ function renderTabs() {
   if (EMBED) return;
   const gp = $("#grouppill");
   const gs = S.group ? groupOf(S.group) || {} : {};
-  gp.innerHTML = `${groupMark(S.group, 14)}<span class="nm">${esc(S.group ? groupPlace(S.group) : "Orbit")}</span>` +
+  const root = gs.link?.root, folder = groupViewFolder(), rel = root && folder !== root ? folder.slice(root.replace(/\/$/, "").length + 1) : "";
+  gp.innerHTML = `${groupMark(S.group, 14)}<span class="nm">${esc((S.group ? groupPlace(S.group) : "Orbit") + (rel ? " › " + rel.split("/").join(" › ") : ""))}</span>` +
     `<span class="gcaret" title="Another group">${I("caret", 12)}</span>`;
   gp.classList.toggle("active", S.file === HOME);  // (the group's home is in front: the pill is the tab)
   gp.style.setProperty("--gc", gs.color || "");

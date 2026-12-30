@@ -24,7 +24,7 @@ from pathlib import Path
 from orbit.desk.session import FLEET_GROUP
 
 GROUP_DEPTH = 3
-KEPT = ("id", "name", "parent", "icon", "color", "cover", "home", "pins", "link")
+KEPT = ("id", "name", "parent", "icon", "color", "cover", "home", "pins", "link", "folders")
 # A group's home page (its first tab): widgets on a grid, in order. A widget is {"id", "kind", "span", "hidden"?, "path"?}:
 # kind one of WIDGETS; span its width in sixths (2, 3, 4, 6: a third, a half, two thirds, the row); "path" a Markdown
 # note's (kind "md"). Without a layout of its own a group's home shows DEFAULT_HOME.
@@ -235,6 +235,8 @@ class Groups:
                 if out:
                     names = ", ".join(f"“{s.name or s.id[:8]}” ({s.cwd})" for s in out[:3]) + (f" and {len(out) - 3} more" if len(out) > 3 else "")
                     raise ValueError(f"not all its sessions are in {path}: {names}. Move them to another group first")
+                if self.group_root(gid) != path:
+                    g.pop("folders", None)
                 g["link"] = {"root": path}
                 claimed = [s for s in self.sessions.values()  # (this machine's sessions in its folder, from their groups)
                            if not s.fleet and s.group != gid and self.linked_group_of(s.cwd) == gid]
@@ -354,13 +356,31 @@ class Groups:
 
     def all_groups(self) -> list[dict]:
         """This machine's groups, then one per other machine (its sessions)."""
-        return self.groups + (self.federation.groups() if self.federation else [])
+        return [{**g, "folder_homes": True} for g in self.groups] + (self.federation.groups() if self.federation else [])
+
+    def folder_path(self, gid: str, folder: str = "") -> Path:
+        """Resolve a folder subgroup on its owning machine; keep it inside the linked root."""
+        root = self.group_root(gid)
+        if not root or not isinstance(folder, str) or Path(folder).is_absolute() or ".." in Path(folder).parts:
+            raise ValueError("folder must be relative to the group's linked root")
+        path = (Path(root) / folder).resolve()
+        if not self.in_folder(str(path), root) or not path.is_dir():
+            raise ValueError("not a folder inside the group's linked root")
+        return path
+
+    def group_scope(self, gid: str, folder: str = "") -> dict:
+        g = self._group(gid)
+        if not folder:
+            return g
+        path = self.folder_path(gid, folder)
+        rel = str(path.relative_to(self.group_root(gid)))
+        return g if rel == "." else g.setdefault("folders", {}).setdefault(rel, {})
 
     # ---------- a group's look and its home page (its first tab)
-    def group_style(self, gid: str, patch: dict) -> dict:
+    def group_style(self, gid: str, patch: dict, folder: str = "") -> dict:
         """{icon?, color?, cover?}: set ("" clears) what is given."""
         with self.lock:
-            g = self._group(gid)
+            g = self.group_scope(gid, folder)
             for k in ("icon", "color", "cover"):
                 if k in patch:
                     v = check_style(k, patch[k])
@@ -371,10 +391,10 @@ class Groups:
         self._groups_changed()
         return g
 
-    def group_home(self, gid: str, widgets: object) -> dict:
+    def group_home(self, gid: str, widgets: object, folder: str = "") -> dict:
         """The home page's widgets, as the page arranged them (None: back to the default)."""
         with self.lock:
-            g = self._group(gid)
+            g = self.group_scope(gid, folder)
             if widgets is None:
                 g.pop("home", None)
             else:
@@ -392,36 +412,37 @@ class Groups:
             g = self._group(g["parent"]) if g.get("parent") else None
         return notes.root() / "Groups" / Path(*names)
 
-    def group_page(self, gid: str) -> Path:
+    def group_page(self, gid: str, folder: str = "") -> Path:
         """A group's own page (its Page tab, beside Home): HTML its sessions write (progress, a dashboard: anything).
         A group linked to a folder: <folder>/.orbit/home.html (it goes with the project); else <vault>/Groups/<its
         path>/home.html."""
-        root = self.group_root(gid)
+        root = str(self.folder_path(gid, folder)) if folder else self.group_root(gid)
         return Path(root) / ".orbit" / "home.html" if root else self.group_folder(gid) / "home.html"
 
-    def group_page_info(self, gid: str) -> dict:
+    def group_page_info(self, gid: str, folder: str = "") -> dict:
         """{path, exists, mtime, title (its <title>, else "Page")}."""
         self._group(gid)  # (KeyError: no such group)
-        p = self.group_page(gid)
+        p = self.group_page(gid, folder)
         try:
             st = p.stat()
         except OSError:
             return {"path": str(p), "exists": False, "mtime": 0, "title": ""}
         mt = st.st_mtime
         try:
-            head = p.open("rb").read(16384).decode("utf-8", "replace")
+            with p.open("rb") as stream:
+                head = stream.read(16384).decode("utf-8", "replace")
         except OSError:
             head = ""
         m = re.search(r"<title[^>]*>([^<]{1,80})</title>", head, re.I)
         return {"path": str(p), "exists": True, "mtime": mt, "title": (m.group(1).strip() if m else "") or "Page"}
 
-    def pins_file(self, gid: str) -> Path:
+    def pins_file(self, gid: str, folder: str = "") -> Path:
         """The group's pins file (kept once made, so a renamed group keeps its pins)."""
-        g = self._group(gid)
+        g = self.group_scope(gid, folder)
         p = g.get("pins")
-        return Path(p) if p else self.group_folder(gid) / "Pins.md"
+        return Path(p) if p else self.group_folder(gid) / folder / "Pins.md"
 
-    def group_pin(self, gid: str, text: str, by: str = "", sid: str = "", cid: str = "") -> dict:
+    def group_pin(self, gid: str, text: str, by: str = "", sid: str = "", cid: str = "", folder: str = "") -> dict:
         """Pin text to the group's home: a block at the top of its Pins.md. {"id", "path"}."""
         from orbit.workspace import files
         text = (text or "").strip()
@@ -430,8 +451,8 @@ class Groups:
         if len(text) > 20000:
             raise ValueError("too long to pin (20 000 characters at most)")
         with self.lock:
-            f = self.pins_file(gid)
-            self._group(gid)["pins"] = str(f)
+            f = self.pins_file(gid, folder)
+            self.group_scope(gid, folder)["pins"] = str(f)
         pid = uuid.uuid4().hex[:10]
         src = f" · [source](orbit://session/{sid}{'#' + str(cid) if cid else ''})" if sid else ""
         block = f"<!-- pin:{pid} -->\n## {time.strftime('%Y-%m-%d %H:%M')} · {by or 'You'}{src}\n\n{text}\n\n"
@@ -444,10 +465,10 @@ class Groups:
         self.broadcast({"t": "pin", "gid": gid, "id": pid})
         return {"id": pid, "path": str(f)}
 
-    def group_unpin(self, gid: str, pid: str) -> dict:
+    def group_unpin(self, gid: str, pid: str, folder: str = "") -> dict:
         """Take a pin off (its block leaves Pins.md)."""
         from orbit.workspace import files
-        f = self.pins_file(gid)
+        f = self.pins_file(gid, folder)
         if not re.fullmatch(r"[0-9a-f]{10}", pid or "") or not f.exists():
             raise ValueError("no such pin")
         text = f.read_text(encoding="utf-8")

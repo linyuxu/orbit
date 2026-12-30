@@ -1025,6 +1025,7 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
 
 /* A group's page: Home ⇄ its own page (home.html, m-list.js groupPage), the page filling the rest of the screen */
 .htabs { display:flex; gap:4px; margin:8px var(--pr, 16px) 0 var(--pl, 16px); border-bottom:1px solid var(--line); }
-.htabs button { padding:8px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--ink-3); font-size:15px; }
+.htabs button { padding:8px 14px 9px; margin:0 0 -1px; background:none; border:0; border-bottom:2px solid transparent; border-radius:0;
+  font:inherit; font-size:15px; color:var(--ink-3); }
 .htabs button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
 iframe.gpage { display:block; width:100%; height:calc(100dvh - 200px); min-height:360px; border:0; background:#fff; margin-top:8px; }

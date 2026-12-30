@@ -158,9 +158,10 @@ body.app #tabs { --drag-room:calc(84px * var(--ui-k)); }
 
 /* A group's home: Home ⇄ its own page (home.html, home.js), and that page filling the rest */
 #xview.home .htabs { display:flex; gap:4px; margin:10px 24px 0; border-bottom:1px solid var(--line); }
-#xview.home .htabs button { display:flex; align-items:center; gap:5px; padding:6px 12px; border-bottom:2px solid transparent; margin-bottom:-1px;
-  color:var(--ink-3); font-size:calc(12.5px * var(--ui-k)); }
-#xview.home .htabs button.on { color:var(--ink); border-bottom-color:var(--accent); }
+#xview.home .htabs button { display:flex; align-items:center; gap:6px; padding:7px 12px 8px; margin:0 0 -1px; background:none; border:0;
+  border-bottom:2px solid transparent; border-radius:0; font:inherit; font-size:calc(13px * var(--ui-k)); color:var(--ink-3); cursor:pointer; }
+#xview.home .htabs button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:calc(600 + var(--wd, 0)); }
+#xview.home .htabs button:focus-visible { outline:2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset:-2px; border-radius:4px; }
 #xview.home .htabs button:hover { color:var(--ink); }
 #xview.home iframe.gpage { display:block; width:calc(100% - 48px); margin:12px 24px 24px; height:calc(100vh - 260px); min-height:420px;
   border:1px solid var(--line); border-radius:10px; background:#fff; }

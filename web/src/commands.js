@@ -35,6 +35,7 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   const harness = base && S.harnesses.some(h => h.id === base.harness) ? base.harness : S.harnesses.some(h => h.id === last.harness) ? last.harness : S.harnesses[0].id;
   let ctls = null;
   const gid = typeof gidArg === "string" ? gidArg : (S.group || (cur() ? cur().group : (S.groups[0] || {}).id));
+  if (!base && !preset.cwd && groupViewFolder(gid)) preset = { ...preset, ...dirPreset(groupViewFolder(gid)) };
   // Which machine: this one, or another (its folders, its harnesses); the group is this server's either way.
   const ups = (S.machines || []).filter(m => m.ok);
   let machine = cur() && cur().remote && ups.some(m => m.name === cur().remote) ? cur().remote : (S.machine && S.machine !== "local" && ups.some(m => m.name === S.machine) ? S.machine : "");

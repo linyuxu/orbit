@@ -10,7 +10,7 @@
    over its home; none of it is drawn behind what you read or write. */
 const HOME = "orbit:home";
 VIEWS[HOME] = { kind: "home", title: "Home", icon: "panel" };
-const H = { md: new Map(), editing: null, soon: 0, pins: new Map(), pages: new Map(), pageAsk: new Set() };  // pages: gid → its page's {exists, mtime, title, path}  // md: path → {text, hash, at}
+const H = { md: new Map(), editing: null, soon: 0, pins: new Map(), pages: new Map(), pageAsk: new Set(), view: new Map() };  // pages: gid → its page's {exists, mtime, title, path}  // md: path → {text, hash, at}
 const HOME_EVENTS = new Set(["session", "closed", "groups", "schedules", "pin", "card", "layout", "note_append"]);
 const SPAN_LABEL = { 2: "A third", 3: "A half", 4: "Two thirds", 6: "The whole row" };
 const WIDGET_TITLE = { sessions: "Sessions", groups: "Subgroups", tabs: "Files and views", schedules: "Schedules", activity: "Lately", pins: "Pinned",
@@ -23,12 +23,16 @@ const DEFAULT_HOME = [{ id: "stats", kind: "stats", span: 6 }, { id: "heatmap", 
 const homeOn = () => xKind() === "home";
 
 /* ---------- opening it */
-function openHome(gid = S.group, { focus = true, rec = true } = {}) {
+function openHome(gid = S.group, { focus = true, rec = true, folder } = {}) {
   if (EMBED) return;
   if (gid && groupMuted(gid)) { toast(mutedWord(gid)); return; }
   saveDraft();
-  if (gid && gid !== S.group) S.group = gid;
+  if (H.editing && (gid !== S.group || (folder !== undefined && folder !== groupViewFolder()))) leaveHomeEditor(false);
+  if (gid && gid !== S.group) { S.group = gid; selectGroupFolder(gid); }
+  if (folder !== undefined) selectGroupFolder(S.group, folder);
+  if (!tabIds().includes(S.current)) S.current = tabIds()[0] || null;
   if (XN && XN.editing) leaveCalNote(false);
+  H.view.delete(homeScopeKey(S.group, homeFolder(S.group)));  // (opened: its own page first, when it has one)
   S.file = HOME;
   S.lastTab[S.group] = "f:" + HOME;
   if (rec) record("f:" + HOME);
@@ -57,23 +61,54 @@ function iconHtml(icon, size = 16) {
 }
 
 /* ---------- the layout */
-function homeWidgets(gid) {
+function homeFolder(gid = S.group) {
+  const root = groupOf(gid)?.link?.root, folder = groupViewFolder(gid);
+  return root && folder !== root ? folder.slice(root.length + 1) : "";
+}
+const homeScopeKey = (gid = S.group, folder = homeFolder(gid)) => folder ? `${gid}:${folder}` : gid;
+const homeQuery = folder => folder ? "folder=" + encodeURIComponent(folder) : "";
+function homeScope(gid = S.group, folder = homeFolder(gid)) {
   const g = groupOf(gid);
+  if (!g || !folder) return g || {};
+  g.folders ||= {};
+  return (g.folders[folder] ||= {});
+}
+function homeWidgets(gid) {
+  const g = homeScope(gid);
   return (g && g.home && Array.isArray(g.home.widgets)) ? g.home.widgets : DEFAULT_HOME;
 }
-async function saveHome(gid, widgets) {
-  const g = groupOf(gid); if (!g) return;
-  g.home = { widgets };  // (at once; the server's "groups" event follows)
+async function saveHome(gid, widgets, folder = homeFolder(gid)) {
+  if (folder && !groupOf(gid)?.folder_homes) { toast("Update Orbit on this group's machine to save a folder homepage."); return; }
+  const g = homeScope(gid, folder); if (!g) return;
+  if (widgets === null) delete g.home;
+  else g.home = { widgets };  // (at once; the server's "groups" event follows)
   renderHome();
-  try { await api("POST", `/api/groups/${gid}/home`, { widgets }); } catch (e) { toast(e.message); }
+  try { await api("POST", `/api/groups/${gid}/home`, { widgets, folder }); } catch (e) { toast(e.message); }
 }
 const newWidgetId = () => "w" + Math.random().toString(36).slice(2, 9);
 
 /* ---------- what it shows */
-function groupSessions(gid) { return [...S.sessions.values()].filter(s => inView(s, gid) && !s.fleet); }
+function linkedFolderChildren(gid) {
+  const folder = groupViewFolder(gid), dirs = new Set();
+  if (!folder) return [];
+  const add = path => {
+    if (path.startsWith(folder + "/")) dirs.add(folder + "/" + path.slice(folder.length + 1).split("/")[0]);
+  };
+  for (const session of S.sessions.values()) if (session.group === gid) add(session.cwd);
+  const root = groupOf(gid)?.link?.root, rel = folder === root ? "" : folder.slice(root.length + 1);
+  const tree = S.trees.get(root);
+  if (!tree && !LINK_ASKED.has(root)) {
+    LINK_ASKED.add(root);
+    refreshTree(root).then(homeSoon);
+  }
+  for (const dir of tree?.index?.get(rel)?.dirs || []) if (!basename(dir).startsWith(".")) add(root + "/" + dir);
+  return [...dirs].sort((a, b) => a.localeCompare(b));
+}
+function groupSessions(gid) { return tabIds(gid).map(id => S.sessions.get(id)).filter(s => !s.fleet); }
 function subtreeSessions(gid) {
   const ids = new Set([gid, ...groupDescendants(gid)]);
-  return [...S.sessions.values()].filter(s => !s.fleet && ids.has(s.group));
+  const folder = groupViewFolder(gid);
+  return [...S.sessions.values()].filter(s => !s.fleet && ids.has(s.group) && (!folder || inFolder(s.cwd, folder)));
 }
 function homeSummary(gid) {
   const ss = subtreeSessions(gid), w = ss.filter(s => s.state === "working" || s.agents > 0).length, attn = ss.filter(s => s.attention).length;
@@ -131,6 +166,10 @@ function widgetBody(gid, w) {
       : `<div class="hempty">No session here yet: ⌘N starts one in this group.</div>`;
   }
   if (w.kind === "groups") {
+    if (groupViewFolder(gid)) {
+      const dirs = linkedFolderChildren(gid);
+      return dirs.length ? `<div class="hcards">${dirs.map(path => `<button class="hcard grp" data-hfolder="${esc(path)}"><span class="h1">${I("folder", 15)}<span class="nm">${esc(basename(path))}</span></span></button>`).join("")}</div>` : `<div class="hempty">No subfolder.</div>`;
+    }
     const kids = groupKids(gid);
     return kids.length ? `<div class="hcards">${kids.map(groupCard).join("")}</div>`
       : `<div class="hempty">No subgroup. ${groupDepth(gid) < GROUP_DEPTH ? `<button class="btn sm" data-hact="subgroup">New subgroup…</button>` : ""}</div>`;
@@ -156,7 +195,7 @@ function widgetBody(gid, w) {
       : `<div class="hempty">Nothing done here yet.</div>`;
   }
   if (w.kind === "pins") {
-    const g = groupOf(gid), path = g && g.pins, c = path && H.md.get(path);
+    const g = homeScope(gid), path = g && g.pins, c = path && H.md.get(path);
     if (path && !c) loadMd(path).then(homeSoon);
     const ps = c && !c.error ? parsePins(c.text) : [];
     return ps.length ? `<div class="hpins">${ps.map(p => { const h = pinHead(p.head); return `<div class="hpin" data-pin="${p.id}">` +
@@ -175,7 +214,7 @@ function widgetBody(gid, w) {
 function widgetTitle(w) { return w.title || (w.kind === "md" ? basename(w.path).replace(/\.md$/i, "") : WIDGET_TITLE[w.kind] || w.kind); }
 function widgetCount(gid, w) {
   if (w.kind === "sessions") return groupSessions(gid).length || "";
-  if (w.kind === "groups") return groupKids(gid).length || "";
+  if (w.kind === "groups") return (groupViewFolder(gid) ? linkedFolderChildren(gid).length : groupKids(gid).length) || "";
   if (w.kind === "tabs") return groupFileTabs(gid).length || "";
   return "";
 }
@@ -184,12 +223,18 @@ function widgetCount(gid, w) {
 function renderHome() {
   if (!homeOn()) return;
   if (DRAG.active) { DRAG.pending.add(renderHome); return; }  // (a widget is being dragged: drawn after it, or it would let go of it)
-  const gid = S.group, g = groupStyleOf(gid), name = (groupOf(gid) || {}).name || "?";
+  const gid = S.group, folder = homeFolder(gid), key = homeScopeKey(gid), g = homeScope(gid);
+  const name = folder ? basename(groupViewFolder(gid)) : (groupOf(gid) || {}).name || "?";
   $("#xview").classList.add("home");
   const crumbs = [];
   for (let p = groupOf(gid) && groupOf(gid).parent; p; p = (groupOf(p) || {}).parent) crumbs.unshift(p);
+  const folderCrumbs = folder ? ["", ...folder.split("/").slice(0, -1).map((_, i) => folder.split("/").slice(0, i + 1).join("/"))] : [];
+  const breadcrumb = [
+    ...crumbs.map(c => `<a data-hgroup="${esc(c)}">${esc(groupOf(c).name)}</a>`),
+    ...folderCrumbs.map(rel => `<a data-hfolder="${esc((groupOf(gid).link.root) + (rel ? "/" + rel : ""))}">${esc(rel ? basename(rel) : groupName(gid))}</a>`)
+  ].join(" › ");
   const head = `<div class="hhead${g.cover ? " cover" : ""}" style="${g.color ? `--gc:${esc(g.color)};` : ""}${g.cover ? `--cover:url('${esc(rawUrl(g.cover))}')` : ""}">` +
-    `<div class="hhi">${crumbs.length ? `<div class="hcrumbs">${crumbs.map(c => `<a data-hgroup="${esc(c)}">${esc(groupOf(c).name)}</a>`).join(" › ")} ›</div>` : ""}` +
+    `<div class="hhi">${breadcrumb ? `<div class="hcrumbs">${breadcrumb} ›</div>` : ""}` +
     `<div class="htitle">${groupIconHtml(gid, 30)}<h1>${esc(name)}</h1></div>` +
     `<div class="hsum">${esc(homeSummary(gid))}</div></div>` +
     (`<div class="hacts"><button class="btn sm" data-hact="style">${I("pencil", 12)} Look</button><button class="btn sm" data-hact="add">${I("plus", 12)} Widget</button></div>`) + `</div>`;
@@ -204,16 +249,16 @@ function renderHome() {
     `</section>`).join("");
   $("#xhead").innerHTML = ""; $("#xfoot").textContent = "";
   // The group's own page (home.html, written by its sessions): a second tab here, shown first when there is one
-  const pg = H.pages.get(gid);
+  const pg = H.pages.get(key);
   if (pg === undefined) gpageCheck(gid);
-  const view = pg && pg.exists ? (LS.get("homeView", {})[gid] || "page") : "home";
+  const view = pg && pg.exists ? (H.view.get(key) || "page") : "home";  // (the page first, each time the home opens)
   const tabs = pg && pg.exists ? `<div class="htabs" role="tablist"><button role="tab" data-htab="home" class="${view === "home" ? "on" : ""}">${I("panel", 12)} Home</button>` +
     `<button role="tab" data-htab="page" class="${view === "page" ? "on" : ""}" title="${esc(pg.path)} · written by the group's sessions (orbit-agent home)">${I("file", 12)} ${esc(pg.title)}</button></div>` : "";
   if (view === "page") {
     const f = $("#xbody iframe.gpage");
-    if (f && f.dataset.g === gid && f.dataset.v === String(pg.mtime) && !H.editing) return;  // (the same page: not loaded again)
-    $("#xbody").innerHTML = head + tabs + `<iframe class="gpage" data-g="${esc(gid)}" data-v="${pg.mtime}" title="${esc(pg.title)}" ` +
-      `sandbox="allow-scripts allow-popups allow-forms" src="/grouppage/${encodeURIComponent(gid)}?v=${pg.mtime}"></iframe>`;
+    if (f && f.dataset.g === key && f.dataset.v === String(pg.mtime) && !H.editing) return;  // (the same page: not loaded again)
+    $("#xbody").innerHTML = head + tabs + `<iframe class="gpage" data-g="${esc(key)}" data-v="${pg.mtime}" title="${esc(pg.title)}" ` +
+      `sandbox="allow-scripts allow-popups allow-forms" src="/grouppage/${encodeURIComponent(gid)}?v=${pg.mtime}&${homeQuery(folder)}"></iframe>`;
     return;
   }
   $("#xbody").innerHTML = head + tabs + `<div class="hgrid">${grid}</div>`;
@@ -222,15 +267,17 @@ function renderHome() {
 /* The group's page: whether it is there and when it changed (its sessions rewrite it): asked as the home shows,
    then every 4 s while it shows; a change draws it again (a new version of the page loads). */
 async function gpageCheck(gid) {
-  if (H.pageAsk.has(gid)) return;
-  H.pageAsk.add(gid);
+  const folder = homeFolder(gid), key = homeScopeKey(gid, folder);
+  if (H.pageAsk.has(key)) return;
+  H.pageAsk.add(key);
   try {
-    const d = await api("GET", `/api/groups/${encodeURIComponent(gid)}/page`);
-    const old = H.pages.get(gid), now = { exists: !!d.exists, mtime: d.mtime || 0, title: d.title || "Page", path: d.path || "" };
-    H.pages.set(gid, now);
-    if (!old || old.exists !== now.exists || old.mtime !== now.mtime || old.title !== now.title) { if (homeOn() && S.group === gid) renderHome(); }
-  } catch { if (!H.pages.has(gid)) H.pages.set(gid, { exists: false }); }
-  finally { H.pageAsk.delete(gid); }
+    if (folder && !groupOf(gid)?.folder_homes) { H.pages.set(key, { exists: false }); return; }
+    const d = await api("GET", `/api/groups/${encodeURIComponent(gid)}/page?${homeQuery(folder)}`);
+    const old = H.pages.get(key), now = { exists: !!d.exists, mtime: d.mtime || 0, title: d.title || "Page", path: d.path || "" };
+    H.pages.set(key, now);
+    if (!old || old.exists !== now.exists || old.mtime !== now.mtime || old.title !== now.title) { if (homeOn() && homeScopeKey() === key) renderHome(); }
+  } catch { if (!H.pages.has(key)) H.pages.set(key, { exists: false }); }
+  finally { H.pageAsk.delete(key); }
 }
 setInterval(() => { if (homeOn() && !document.hidden && S.group) gpageCheck(S.group); }, 4000);
 function homeUnshown() { $("#xview").classList.remove("home"); if (H.editing) leaveHomeEditor(false); }
@@ -283,7 +330,7 @@ const TEMPLATES = {
   Decisions: "# Decisions\n\n| When | What | Why |\n|---|---|---|\n|  |  |  |\n",
 };
 async function addMdWidget(title, text) {
-  const gid = S.group, name = `Groups/${groupPath(gid, "/").split("/").map(fileSafe).join("/")}/${fileSafe(title) || "Note"}`;
+  const gid = S.group, name = `Groups/${[groupPath(gid, "/"), homeFolder(gid)].filter(Boolean).join("/").split("/").map(fileSafe).join("/")}/${fileSafe(title) || "Note"}`;
   try {
     const r = await api("POST", "/api/notes/create", { name });
     if (r.created && text) await api("POST", "/api/file", { path: r.path, text, force: true });
@@ -301,7 +348,7 @@ function addWidgetMenu(where) {
     ...Object.keys(WIDGET_TITLE).filter(k => !has(k)).map(k => ({ label: WIDGET_TITLE[k], run: () => saveHome(S.group, [...ws, { id: k, kind: k, span: 6 }]) })),
     ...hidden.map(w => ({ label: `Show “${widgetTitle(w)}” again`, run: () => saveHome(S.group, ws.map(x => x.id === w.id ? { ...x, hidden: false } : x)) })),
     { sep: true },
-    { label: "Back to the default layout", run: async () => { const g = groupOf(S.group); if (g) delete g.home; renderHome(); try { await api("POST", `/api/groups/${S.group}/home`, { widgets: null }); } catch (e) { toast(e.message); } } },
+    { label: "Back to the default layout", run: async () => { await saveHome(S.group, null); } },
   ], where);
 }
 function widgetMenu(wid, where) {
@@ -403,8 +450,9 @@ async function uploadPicture() {
   const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
   return (await api("POST", "/api/upload", { name: f.name, data })).path;
 }
-async function groupLookDialog(gid = S.group) {
-  const g = groupOf(gid); if (!g) return;
+async function groupLookDialog(gid = S.group, folder = "") {
+  if (folder && !groupOf(gid)?.folder_homes) { toast("Update Orbit on this group's machine to edit a folder homepage."); return; }
+  const g = homeScope(gid, folder); if (!g) return;
   const st = { icon: g.icon || "", color: g.color || "", cover: g.cover || "" };
   const v = await dialog({ title: `The look of ${groupPath(gid)}`, ok: "Save", wide: true, focus: "",
     render: box => {
@@ -416,7 +464,7 @@ async function groupLookDialog(gid = S.group) {
       pictureField(box.querySelector(".lk-coverrow"), st, "cover", "No cover");
     } });
   if (!v) return;
-  try { await api("POST", `/api/groups/${gid}/style`, st); } catch (e) { toast(e.message); }
+  try { await api("POST", `/api/groups/${gid}/style`, { ...st, folder }); } catch (e) { toast(e.message); }
 }
 /* The colour swatches (none, the palette, any colour): st.color. */
 function colorField(box, st) {
@@ -462,7 +510,10 @@ async function widgetLookDialog(wid, gid = S.group) {
 /* ---------- pins */
 async function pinToGroup(text, { gid = S.group, sid = "", cid = "", by = "" } = {}) {
   if (!gid) { const s = S.sessions.get(sid); gid = s ? s.group : (topGroups()[0] || {}).id; }
-  try { await api("POST", `/api/groups/${gid}/pin`, { text, sid, cid, by }); toast(`Pinned to ${groupPath(gid)}'s home`); }
+  const session = S.sessions.get(sid), root = groupOf(gid)?.link?.root;
+  const folder = session && root && inFolder(session.cwd, root) ? session.cwd.slice(root.length + 1) : homeFolder(gid);
+  if (folder && !groupOf(gid)?.folder_homes) { toast("Update Orbit on this group's machine to pin to a folder homepage."); return; }
+  try { await api("POST", `/api/groups/${gid}/pin`, { text, sid, cid, by, folder }); toast(`Pinned to ${groupPath(gid)}'s home`); }
   catch (e) { toast(e.message); }
 }
 
@@ -474,13 +525,14 @@ $("#xview").addEventListener("click", e => {
   const cb = t.closest("input[data-task]");
   if (cb) { const w = homeWidgets(S.group).find(x => x.id === cb.closest(".hw").dataset.w); if (w) toggleTask(w.path, +cb.dataset.task, cb.checked); return; }
   const ht = t.closest("[data-htab]");
-  if (ht) { done(); const v = LS.get("homeView", {}); v[S.group] = ht.dataset.htab; LS.set("homeView", v); renderHome(); return; }  // (Home ⇄ the group's page: kept per group)
+  if (ht) { done(); H.view.set(homeScopeKey(), ht.dataset.htab); renderHome(); return; }  // (Home ⇄ the group's page, while it stays open)
   const o = t.closest("[data-hopen]"); if (o) { done(); switchTo(o.dataset.hopen); return; }
-  const g = t.closest("[data-hgroup]"); if (g) { done(); openHome(g.dataset.hgroup); return; }
+  const dir = t.closest("[data-hfolder]"); if (dir) { done(); openHome(S.group, { folder: dir.dataset.hfolder }); return; }
+  const g = t.closest("[data-hgroup]"); if (g) { done(); openHome(g.dataset.hgroup, { folder: groupOf(g.dataset.hgroup)?.link?.root || "" }); return; }
   const f = t.closest("[data-hfile]"); if (f) { done(); openFile(f.dataset.hfile); return; }
   const sc = t.closest("[data-hsched]"); if (sc) { done(); const it = (S.schedules || []).find(x => x.id === sc.dataset.hsched); if (it) scheduleDialog(it); return; }
   const src = t.closest("[data-hsrc]"); if (src) { done(); openUrl(src.dataset.hsrc); return; }
-  const up = t.closest("[data-unpin]"); if (up) { done(); api("POST", `/api/groups/${S.group}/unpin`, { id: up.dataset.unpin }).then(() => { const g = groupOf(S.group); if (g && g.pins) H.md.delete(g.pins); renderHome(); }).catch(err => toast(err.message)); return; }
+  const up = t.closest("[data-unpin]"); if (up) { done(); if (homeFolder() && !groupOf(S.group)?.folder_homes) return; api("POST", `/api/groups/${S.group}/unpin`, { id: up.dataset.unpin, folder: homeFolder() }).then(() => { const g = homeScope(); if (g && g.pins) H.md.delete(g.pins); renderHome(); }).catch(err => toast(err.message)); return; }
   const ed = t.closest("[data-hedit]"); if (ed) { done(); if (H.editing && H.editing.id === ed.dataset.hedit) leaveHomeEditor(); else editHomeMd(ed.dataset.hedit); return; }
   const wm = t.closest("[data-wmenu]"); if (wm) { done(); widgetMenu(wm.dataset.wmenu, { anchor: wm }); return; }
   const a = t.closest("[data-hact]");

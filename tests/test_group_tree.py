@@ -64,6 +64,52 @@ class GroupTreeTest(test_skeleton.SkeletonTest):
             self.assertIn("sandbox allow-scripts", resp.headers["Content-Security-Policy"])
         self.assertIn("<div id=p>3 of 12</div>", body)
 
+    def test_folder_subgroups_have_independent_homepages(self):
+        import tempfile
+        from pathlib import Path
+        root = Path(tempfile.mkdtemp()).resolve()
+        for folder in ("mentor", "subjects/math"):
+            (root / folder / ".orbit").mkdir(parents=True)
+            (root / folder / ".orbit/home.html").write_text(f"<title>{folder} page</title><p>{folder}</p>")
+        gid = self.make("Folder homes")
+        self.assertEqual(self.req("POST", f"/api/groups/{gid}/link", {"root": str(root)})[0], 200)
+        for folder, title in (("", "Parent"), ("mentor", "Mentor only"), ("subjects/math", "Math only")):
+            widgets = [{"id": "sessions", "kind": "sessions", "span": 6, "title": title}]
+            self.assertEqual(self.req("POST", f"/api/groups/{gid}/home", {"folder": folder, "widgets": widgets})[0], 200)
+            self.assertEqual(self.req("POST", f"/api/groups/{gid}/style", {"folder": folder, "color": "#123456"})[0], 200)
+        group = next(g for g in self.groups() if g["id"] == gid)
+        self.assertTrue(group["folder_homes"])
+        self.assertEqual(group["home"]["widgets"][0]["title"], "Parent")
+        self.assertEqual(group["folders"]["mentor"]["home"]["widgets"][0]["title"], "Mentor only")
+        self.assertIn("folders", tidy([group])[0])
+        for folder in ("mentor", "subjects/math"):
+            code, info = self.req("GET", f"/api/groups/{gid}/page?folder={folder}")
+            self.assertEqual(code, 200, info)
+            self.assertEqual(info["path"], str(root / folder / ".orbit/home.html"))
+            self.assertEqual(info["title"], folder + " page")
+            import urllib.request
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/grouppage/{gid}?folder={folder}") as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(folder, response.read().decode())
+        code, pin = self.req("POST", f"/api/groups/{gid}/pin", {"folder": "mentor", "text": "Mentor decision"})
+        self.assertEqual(code, 200, pin)
+        group = next(g for g in self.groups() if g["id"] == gid)
+        self.assertNotIn("pins", group)
+        self.assertEqual(group["folders"]["mentor"]["pins"], pin["path"])
+        self.assertEqual(self.req("POST", f"/api/groups/{gid}/unpin", {"folder": "mentor", "id": pin["id"]})[0], 200)
+        ids = {}
+        for folder in ("mentor", "mentor/sub", "subjects/math"):
+            (root / folder).mkdir(exist_ok=True)
+            code, item = self.req("POST", "/api/sessions", {"cwd": str(root / folder), "group": gid})
+            self.assertEqual(code, 200, item)
+            ids[folder] = item["id"]
+        code, stats = self.req("GET", f"/api/groups/{gid}/stats?folder=mentor")
+        self.assertEqual(code, 200, stats)
+        self.assertEqual({s["id"] for s in stats["sessions"]}, {ids["mentor"], ids["mentor/sub"]})
+        for folder in ("../", "/tmp", "missing"):
+            self.assertEqual(self.req("POST", f"/api/groups/{gid}/home", {"folder": folder, "widgets": []})[0], 400)
+            self.assertEqual(self.req("GET", f"/api/groups/{gid}/page?folder={folder}")[0], 400)
+
     def test_a_group_linked_to_a_folder(self):
         """Linked to a folder, a group's sessions are made in it or under it and never move in or out; it has no
         subgroups of its own (its folders are); linking needs all its sessions in the folder; unlinked, as before."""

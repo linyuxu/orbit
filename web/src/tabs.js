@@ -62,8 +62,9 @@ function showMain() {
 const HIST_MAX = 200;
 function record(key, gid = S.group) {
   if (!key) return;
-  S.hist = S.hist.slice(0, S.histPos + 1).filter(e => !(e.k === key && e.g === gid));
-  S.hist.push({ k: key, g: gid });
+  const folder = groupViewFolder(gid);
+  S.hist = S.hist.slice(0, S.histPos + 1).filter(e => !(e.k === key && e.g === gid && (e.folder || "") === folder));
+  S.hist.push({ k: key, g: gid, ...(folder ? { folder } : {}) });
   if (S.hist.length > HIST_MAX) S.hist = S.hist.slice(-HIST_MAX);
   S.histPos = S.hist.length - 1;
 }
@@ -75,6 +76,7 @@ function switchTo(sid, { focus = true, rec = true, group } = {}) {
   saveDraft();
   if (group) S.group = group;
   else if (!inView(s)) S.group = s.group;
+  selectGroupFolder(S.group, s.cwd);
   S.current = sid;
   S.file = null;
   S.lastTab[S.group] = "s:" + sid;
@@ -86,6 +88,7 @@ function switchGroup(gid, { focus = true, quiet = false } = {}) {
   if (groupMuted(gid) && !EMBED) { toast(mutedWord(gid)); return; }
   saveDraft();
   S.group = gid;
+  selectGroupFolder(gid);
   const want = String(S.lastTab[gid] || "");
   const ids = tabIds();
   S.file = null;
@@ -139,9 +142,10 @@ function histGo(d) {
   if (e.k.startsWith("s:")) {
     const sid = e.k.slice(2);
     switchTo(sid, { rec: false, group: tabIds(e.g).includes(sid) ? e.g : undefined });  // (in its group, if it is still there)
-  } else if (e.k === "f:" + HOME) openHome(e.g, { rec: false });
+  } else if (e.k === "f:" + HOME) openHome(e.g, { rec: false, folder: e.folder });
   else {
     if (e.g !== S.group) { saveDraft(); S.group = e.g; }  // that group's file tab, not one opened in the group in front
+    if (e.folder !== undefined) selectGroupFolder(e.g, e.folder);
     openFile(e.k.slice(2), { rec: false, keepPreview: true });
   }
 }

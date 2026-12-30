@@ -8,6 +8,7 @@ const S = {
   current: LS.get("current", null),   // the session tab of this group (the folder files belong to)
   file: LS.get("file", null),         // the main tab is this file (null: the session)
   group: LS.get("group", null),   // the group whose tabs the title bar shows
+  groupFolders: LS.get("groupFolders", {}), // linked group → selected folder; the group root by default
   lastTab: LS.get("lastTab", {}), // group → "s:<sid>" | "f:<path>"
   ftabs: LS.get("ftabs", {}),     // group → [{path, pinned}]
   tabOrder: LS.get("tabOrder", {}), // group → ["s:<sid>" | "f:<path>"]: sessions and files mixed, as the user arranged them
@@ -103,7 +104,19 @@ function sessionsInOrder(list) {
 }
 const machineTag = s => s && s.remote ? `<span class="mtag${machineUp(s.remote) ? "" : " off"}" title="${machineUp(s.remote) ? `On ${esc(machineLabel(s.remote))}` : `${esc(machineLabel(s.remote))} is unreachable`}">${esc(machineLabel(s.remote))}</span>` : "";
 const inView = (s, gid = S.group) => s.group === gid;
-function tabIds(gid = S.group) { return [...S.sessions.values()].filter(s => inView(s, gid)).map(s => s.id); }
+/* Folder-linked groups retain their server group ID; each directory is a separate session view. */
+function groupViewFolder(gid = S.group) {
+  const root = groupOf(gid)?.link?.root || "", selected = S.groupFolders[gid];
+  return root && inFolder(selected || "", root) ? selected : root;
+}
+function selectGroupFolder(gid, folder) {
+  const root = groupOf(gid)?.link?.root;
+  if (root) S.groupFolders[gid] = inFolder(folder || "", root) ? folder : root;
+}
+function tabIds(gid = S.group) {
+  const folder = groupViewFolder(gid);
+  return [...S.sessions.values()].filter(s => inView(s, gid) && (!folder || s.cwd === folder)).map(s => s.id);
+}
 const fileTabs = (gid = S.group) => (S.ftabs[gid] = S.ftabs[gid] || []);
 const tabKey = () => S.file ? "f:" + S.file : S.current ? "s:" + S.current : null;
 /* The folder the Files tree, ⌘P Files and ± Review work in: the session tab's folder. */
@@ -160,17 +173,20 @@ function setSessions(list, groups) {
   if (asked && !setSessions.done && S.sessions.has(asked)) {
     setSessions.done = true;
     S.group = S.sessions.get(asked).group || S.group; S.current = asked;
+    selectGroupFolder(S.group, S.sessions.get(asked).cwd);
   }
   if (!S.groups.some(g => g.id === S.group)) S.group = S.groups[0] ? S.groups[0].id : null;
-  if (!S.sessions.has(S.current) || !inView(S.sessions.get(S.current))) {
+  if (S.current && S.sessions.get(S.current)?.group === S.group && !S.groupFolders[S.group]) selectGroupFolder(S.group, S.sessions.get(S.current).cwd);
+  if (!S.sessions.has(S.current) || !tabIds().includes(S.current)) {
     const want = String(S.lastTab[S.group] || "");
     const sid = want.startsWith("s:") ? want.slice(2) : want.startsWith("f:") ? null : want;
-    S.current = sid && S.sessions.has(sid) && inView(S.sessions.get(sid)) ? sid : (tabIds()[0] || null);
+    S.current = sid && tabIds().includes(sid) ? sid : (tabIds()[0] || null);
   }
   if (S.file && S.file !== HOME && !fileTabs().some(t => t.path === S.file)) S.file = null;  // (a group's home is no file tab: kept)
 }
 function saveUi() {
   if (EMBED) return;
+  LS.set("groupFolders", S.groupFolders);
   LS.set("current", S.current); LS.set("file", S.file); LS.set("group", S.group); LS.set("lastTab", S.lastTab);
   LS.set("left", S.left); LS.set("follow", S.follow); LS.set("ftabs", S.ftabs); LS.set("tabOrder", S.tabOrder); LS.set("sides", S.sides); LS.set("tabFocus", S.tabFocus); LS.set("sideW", S.sideW);
   LS.set("expanded", S.expanded); LS.set("closedFiles", S.closedFiles);
