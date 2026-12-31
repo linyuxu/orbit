@@ -45,6 +45,8 @@ function bindChips(w, onChange) {
 }
 
 /* ===================================================================== New session: folder, agent, group, the first request */
+/* What a bot is, under Kind (the Mac's: web/src/core.js BOT_NOTE, the same words) */
+const BOT_NOTE = "A long-lived bot: Orbit keeps its memory in this folder (MEMORY.md, HANDOFF.md; made if absent), hands it over after a restart or a compaction, and has it save what it learns. Its role and style: the folder's AGENTS.md (or CLAUDE.md), yours to write.";
 const MODE_SHORT = { default: "default", acceptEdits: "accept edits", auto: "auto", plan: "plan", bypassPermissions: "bypass" };
 /* The modes a harness maps (Claude Code has auto; Codex, agy, OpenCode do not). */
 const modesForM = id => { const h = (S.harnesses || []).find(x => x.id === id); return Object.keys(MODE_SHORT).filter(m => !h || !h.modes || h.modes.includes(m)); };
@@ -85,7 +87,8 @@ async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | 
     title: src ? `Fork “${sessionTitle(src)}” to…` : base ? `New session like “${sessionTitle(base)}”` : "New session", ok: src ? "Fork" : "Start",
     body: (src ? `<div class="opt fnote">Same machine and folder: it continues the conversation (another agent: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it, it reads them, checks the working tree, reports and waits.</div>` : "") +
       // A bot: the folder's long-lived main session, its memory in the folder (MEMORY.md, HANDOFF.md: orbit/desk/bots.py)
-      (src ? "" : `<div class="field"><div class="flabel">Kind</div>${chipsHtml("kind", [{ value: "session", label: "Session" }, { value: "bot", label: "Bot" }], "session")}</div>`) +
+      (src ? "" : `<div class="field"><div class="flabel">Kind</div>${chipsHtml("kind", [{ value: "session", label: "Session" }, { value: "bot", label: "Bot" }], "session")}` +
+        `<div class="fnote" id="nf-kindnote" hidden>${esc(BOT_NOTE)}</div></div>`) +
       (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: machineLabel("") }, ...ups.map(m => ({ value: m.name, label: machineLabel(m.name) }))], machine)}</div>` : "") +
       `<div class="field"><div class="flabel">Name <span class="opt">optional</span></div><input id="nf-name" class="tinput" autocapitalize="sentences" enterkeyhint="next" placeholder="From the folder (or rename it later)" value="${src ? esc(`${src.name} (fork)`) : ""}"></div>` +
       `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(base ? folderOf(base) : preset.cwd || lastOn(machine))}">` +
@@ -146,6 +149,7 @@ async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | 
   const modelsNow = () => { const h = chipsValue(w, "harness");
     $("#nf-model-box", w).innerHTML = modelSel(h, startModel(h)); $("#nf-effort", w).innerHTML = effortChips(h, startEffort(h)); };
   bindChips(w, (name, v) => {
+    if (name === "kind") { $("#nf-kindnote", w).hidden = v !== "bot"; return; }
     if (name === "harness") { modesNow(); modelsNow(); return; }
     if (name !== "machine") return;
     machine = v; inp.value = lastOn(v) || "~/";

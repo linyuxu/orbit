@@ -205,3 +205,5 @@ function fuzzy(q, text) {
   }
   return i === q.length ? score - t.length * 0.01 : -1;
 }
+/* What a bot is, under Kind in New session (commands.js; the phone's: m-sheets.js) */
+const BOT_NOTE = "A long-lived bot: Orbit keeps its memory in this folder (MEMORY.md, HANDOFF.md; made if absent), hands it over after a restart or a compaction, and has it save what it learns. Its role and style: the folder's AGENTS.md (or CLAUDE.md), yours to write.";

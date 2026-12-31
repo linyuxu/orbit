@@ -5114,7 +5114,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             page.wait_for_selector(".dialog .segc")
             self.assertEqual(page.evaluate("[...document.querySelectorAll('.dialog .segc button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : ''))"),
                              ["Session*", "Bot"], name)
+            self.assertTrue(page.evaluate("document.querySelector('.dialog .field .fnote').hidden"), name)  # (a session: no note)
             page.click(".dialog .segc button:has-text('Bot')")
+            self.assertIn("AGENTS.md", page.inner_text(".dialog .field .fnote"), name)  # (a bot: what it is, and where its role goes)
             vals = page.evaluate("[...document.querySelectorAll('.dialog input')].map(i => i.value)")
             page.locator(".dialog input").nth(0).fill(f"mac bot {name}")
             page.locator(".dialog input").nth(1 if len(vals) > 1 else 0).fill(str(d))
@@ -5149,7 +5151,9 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.wait_for_selector(".psheet [data-chips=kind]")
                 self.assertEqual(page.evaluate("[...document.querySelectorAll('[data-chips=kind] .chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : ''))"),
                                  ["Session*", "Bot"], name)
+                self.assertTrue(page.evaluate("document.querySelector('#nf-kindnote').hidden"), name)
                 page.click("[data-chips=kind] .chip:has-text('Bot')")
+                self.assertIn("AGENTS.md", page.inner_text("#nf-kindnote"), name)
                 page.fill("#nf-name", f"phone bot {name}")
                 page.fill("#nf-cwd", str(d))
                 page.click(".psheet [data-ok]")

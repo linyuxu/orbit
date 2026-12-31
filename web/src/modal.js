@@ -69,7 +69,13 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
       const wrap = document.createElement("div"); wrap.className = "field";
       wrap.innerHTML = f.label ? `<label>${esc(f.label)}</label>` : "";
       if (f.type === "dropdown") ctl[f.key] = dropdown(wrap, f);
-      else if (f.type === "seg") ctl[f.key] = segmented(wrap, { options: f.options, value: f.value ?? f.options[0].value, onChange: f.onChange });  // (settings.js)
+      else if (f.type === "seg") {
+        // note: a line under it for some values (a bot: what it is), changed as the choice changes
+        const v0 = f.value ?? f.options[0].value, note = f.note && document.createElement("div");
+        const say = v => { if (note) { note.textContent = f.note(v) || ""; note.hidden = !note.textContent; } };
+        ctl[f.key] = segmented(wrap, { options: f.options, value: v0, onChange: v => { say(v); if (f.onChange) f.onChange(v); } });  // (settings.js)
+        if (note) { note.className = "fnote"; wrap.appendChild(note); say(v0); }
+      }
       else {
         const inp = document.createElement("input");
         inp.value = f.value || ""; inp.placeholder = f.placeholder || ""; inp.spellcheck = false;

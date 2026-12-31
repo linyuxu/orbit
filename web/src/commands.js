@@ -56,7 +56,8 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
       // A bot: the folder's long-lived main session; its memory is in the folder (MEMORY.md, HANDOFF.md: orbit/desk/bots.py)
       ...(src ? [] : [{ key: "kind", label: "Kind", type: "seg", value: "session", options: [
         { value: "session", label: "Session", title: "A session: a conversation in the folder" },
-        { value: "bot", label: "Bot", title: "The folder's long-lived bot: its memory in MEMORY.md and HANDOFF.md there; Orbit gives them to it and has it save to them" }] }]),
+        { value: "bot", label: "Bot", title: "The folder's long-lived bot: its memory in MEMORY.md and HANDOFF.md there; Orbit gives them to it and has it save to them" }],
+        note: v => v === "bot" ? BOT_NOTE : "" }]),
       { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "unnamed (a name keeps it when the tab closes; e.g. softcensor review)" },
       ...(ups.length ? [{ key: "machine", label: "Machine", type: "dropdown", value: machine,
         options: [{ value: "", label: "This Mac" }, ...ups.map(m => ({ value: m.name, label: m.name }))],
