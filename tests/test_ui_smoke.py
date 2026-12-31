@@ -558,6 +558,57 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
         finally:
             srv.shutdown(); srv.server_close()
 
+    def test_find_in_a_site_beside(self):
+        """⌘F in a site beside (another origin; framekeys.js in it, as the app and the server put it): a find bar of its
+        own at its top right, every match marked, ⏎ / ⇧⏎ / ⌘G move through them, Esc closes. A page that takes ⌘F itself
+        keeps it."""
+        import http.server, socketserver, threading
+        site = Path(self.work, "findsite"); site.mkdir(exist_ok=True)
+        rows = "".join(f"<p>row {i} gene</p>" for i in range(200))
+        (site / "page.html").write_text(f"<!doctype html><body>{rows}</body>")
+        (site / "own.html").write_text("<!doctype html><body><p>gene</p><script>addEventListener('keydown', e => { if (e.metaKey && e.code === 'KeyF') { e.preventDefault(); window.ownFind = 1; } })</script></body>")
+        h = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(site), **k)
+        http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+        srv = socketserver.TCPServer(("127.0.0.1", 0), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://localhost:{srv.server_address[1]}"
+        keys = (Path(__file__).parent.parent / "web" / "src" / "framekeys.js").read_text()
+        gid = self.group("Find beside"); self.session_in(gid, "with a site to search")
+        try:
+            for name, page in self.each():
+                page.context.add_init_script(keys)
+                self.open(page)
+                page.evaluate(f"switchGroup({json.dumps(gid)}); 0"); page.wait_for_timeout(300)
+                for path in ("page.html", "own.html"):
+                    page.evaluate(f"openSide({{ kind: 'web', url: {json.dumps(base + '/' + path)}, title: 'site' }})")
+                    fr = None
+                    for _ in range(50):
+                        fr = next((f for f in page.frames if f.url.endswith(path)), None)
+                        if fr and fr.evaluate("document.readyState") == "complete": break
+                        page.wait_for_timeout(100)
+                    page.wait_for_timeout(300)
+                    fr.evaluate("document.body.click(); window.focus()")
+                    page.evaluate("focusSide()"); page.wait_for_timeout(200)
+                    page.keyboard.press("Meta+KeyF"); page.wait_for_timeout(200)
+                    if path == "own.html":
+                        self.assertEqual(fr.evaluate("[window.ownFind, document.querySelector('orbit-find')]"), [1, None], name)
+                        page.evaluate("closeSide()"); continue
+                    self.assertTrue(fr.evaluate("!!document.querySelector('orbit-find') && !document.querySelector('orbit-find').hidden"), name)
+                    page.keyboard.type("row 1"); page.wait_for_timeout(200)  # (row 1, row 10–19, row 100–199: 111)
+                    count = "CSS.highlights.get('orbit-find') ? CSS.highlights.get('orbit-find').size : -1"
+                    if fr.evaluate("!!(window.CSS && CSS.highlights)"):
+                        self.assertEqual(fr.evaluate(count), 111, name)
+                    top0 = fr.evaluate("document.scrollingElement.scrollTop")
+                    for _ in range(30): page.keyboard.press("Enter")
+                    page.wait_for_timeout(200)
+                    self.assertGreater(fr.evaluate("document.scrollingElement.scrollTop"), top0, name)  # (it went down the page)
+                    page.keyboard.press("Escape"); page.wait_for_timeout(150)
+                    self.assertTrue(fr.evaluate("document.querySelector('orbit-find').hidden"), name)
+                    if fr.evaluate("!!(window.CSS && CSS.highlights)"):
+                        self.assertFalse(fr.evaluate("CSS.highlights.has('orbit-find')"), name)
+                    page.evaluate("closeSide()")
+        finally:
+            srv.shutdown(); srv.server_close()
+
     def test_open_types_a_url_or_a_path(self):
         """⌘P with a web address or a path: opened as a tab (a site: a main tab of its own, kept with the group's tabs) or
         beside (⌘⌃P: beside first); a folder shows in the Files panel; a site beside can become a main tab."""
@@ -5049,6 +5100,67 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 page.screenshot(path=f"/tmp/orbit-phone-long-{name}.png")
                 page.evaluate("ta.value = ''; renderComposer(); 0")
                 self.assertFalse(page.evaluate("$('#composer').classList.contains('multi') || $('#composer').contains($('#attach'))"), name)
+            finally:
+                ctx.close()
+
+    def test_new_session_or_bot_on_the_mac(self):
+        """⌘N's dialog offers Session | Bot (Session chosen); Bot makes the folder's bot (its files there), marked
+        "bot" in the left panel, and the session menu offers Stop being a bot (Make it a bot for a session)."""
+        for name, page in self.each():
+            d = Path(self.work) / f"mac-bot-{name}"
+            d.mkdir(exist_ok=True)
+            self.open(page)
+            page.evaluate("newSession(); 0")
+            page.wait_for_selector(".dialog .segc")
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.dialog .segc button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : ''))"),
+                             ["Session*", "Bot"], name)
+            page.click(".dialog .segc button:has-text('Bot')")
+            vals = page.evaluate("[...document.querySelectorAll('.dialog input')].map(i => i.value)")
+            page.locator(".dialog input").nth(0).fill(f"mac bot {name}")
+            page.locator(".dialog input").nth(1 if len(vals) > 1 else 0).fill(str(d))
+            page.keyboard.press("Meta+Enter")
+            page.wait_for_function("() => !document.querySelector('.dialog')", timeout=8000)
+            sid = page.evaluate("S.current")
+            s = self.desk.get(sid)
+            self.assertEqual((s.bot, os.path.realpath(s.cwd)), (True, os.path.realpath(d)), name)
+            self.assertTrue((d / "MEMORY.md").is_file() and (d / "HANDOFF.md").is_file(), name)
+            page.evaluate("S.left.shown = true; S.left.tab = 'sessions'; applyLeft(); renderLeft(); 0")
+            page.wait_for_selector(f"#plist .prow.ss[data-k$=':{sid}'] .botm", state="attached", timeout=5000)
+            page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0")
+            page.click(".menu >> text=Stop being a bot")
+            page.wait_for_function(f"() => !S.sessions.get({json.dumps(sid)}).bot", timeout=5000)
+            self.assertFalse(self.desk.get(sid).bot, name)
+            page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0")
+            self.assertTrue(page.locator(".menu >> text=Make it a bot").count(), name)
+            page.keyboard.press("Escape")
+
+    def test_new_session_or_bot_on_the_phone(self):
+        """The phone's New session sheet offers Session | Bot (Session chosen); Bot makes the folder's bot, marked in
+        the list; its session menu says Stop being a bot."""
+        for name, b in self.browsers.items():
+            d = Path(self.work) / f"phone-bot-{name}"
+            d.mkdir(exist_ok=True)
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate("newSession(); 0")
+                page.wait_for_selector(".psheet [data-chips=kind]")
+                self.assertEqual(page.evaluate("[...document.querySelectorAll('[data-chips=kind] .chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : ''))"),
+                                 ["Session*", "Bot"], name)
+                page.click("[data-chips=kind] .chip:has-text('Bot')")
+                page.fill("#nf-name", f"phone bot {name}")
+                page.fill("#nf-cwd", str(d))
+                page.click(".psheet [data-ok]")
+                page.wait_for_function("() => S.current", timeout=8000)
+                sid = page.evaluate("S.current")
+                self.assertTrue(self.desk.get(sid).bot, name)
+                self.assertTrue((d / "MEMORY.md").is_file(), name)
+                self.assertIn("bot", page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
+                self.assertIn('class="botm"', page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
+                page.evaluate("sessionMenu(); 0")
+                page.wait_for_selector(".asheet .arow:has-text('Stop being a bot')")
             finally:
                 ctx.close()
 

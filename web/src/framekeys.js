@@ -88,4 +88,96 @@ var ORBIT_FRAME_KEYS = ["MS:KeyO", "M:KeyW", "AS:BracketLeft", "AS:BracketRight"
     e.preventDefault(); e.stopImmediatePropagation();
     toOrbit(c);
   }, true);
+
+  /* ⌘F in the page: a find bar of its own, at its top right. The app's webview has no find bar of its own, and Orbit's
+     page cannot reach into another origin, so ⌘F did nothing here. The page's own ⌘F (a site that has one: it takes the
+     key) stays the page's. ⏎ / ⇧⏎ or ⌘G / ⌘⇧G next / previous, Esc closes. Matches are marked with CSS highlights
+     (the page's selection and scroll are left alone but for the match shown). */
+  var F = { host: null, q: null, n: null, ranges: [], i: -1, last: "" };
+  var HL = !!(window.CSS && CSS.highlights && window.Highlight);
+  var findRanges = function (q) {
+    var out = [], ql = q.toLowerCase();
+    if (!ql) return out;
+    var w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, { acceptNode: function (t) {
+      var p = t.parentElement;
+      if (!p || p === F.host || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) return NodeFilter.FILTER_REJECT;
+      return p.getClientRects().length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    } });
+    for (var t = w.nextNode(); t && out.length < 5000; t = w.nextNode()) {
+      var s = t.data.toLowerCase(), k = s.indexOf(ql);
+      while (k >= 0) { var r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + ql.length); out.push(r); k = s.indexOf(ql, k + ql.length); }
+    }
+    return out;
+  };
+  var paint = function () {
+    F.n.textContent = F.ranges.length ? (F.i + 1) + "/" + F.ranges.length : (F.q.value ? "0/0" : "");
+    if (!HL) return;
+    CSS.highlights.set("orbit-find", new Highlight(...F.ranges));
+    if (F.ranges[F.i]) CSS.highlights.set("orbit-find-cur", new Highlight(F.ranges[F.i])); else CSS.highlights.delete("orbit-find-cur");
+  };
+  var findStep = function (d) {
+    var q = F.q.value;
+    if (q !== F.last || F.ranges.some(function (r) { return !r.startContainer.isConnected; })) {
+      F.last = q; F.ranges = findRanges(q); F.i = F.ranges.length ? 0 : -1; d = 0;
+    }
+    if (!F.ranges.length) { paint(); return; }
+    F.i = (F.i + d + F.ranges.length) % F.ranges.length;
+    var r = F.ranges[F.i], el = r.startContainer.parentElement;
+    if (!HL) { var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    if (el) el.scrollIntoView({ block: "center", inline: "nearest" });
+    paint();
+  };
+  var closeFind = function () {
+    if (!F.host || F.host.hidden) return;
+    F.host.hidden = true;
+    if (HL) { CSS.highlights.delete("orbit-find"); CSS.highlights.delete("orbit-find-cur"); }
+  };
+  var openFind = function () {
+    if (!F.host) {
+      F.host = document.createElement("orbit-find");
+      var root = F.host.attachShadow({ mode: "closed" });
+      root.innerHTML = "<style>:host{all:initial;position:fixed;top:8px;right:12px;z-index:2147483647}" +
+        ".b{display:flex;align-items:center;gap:4px;padding:4px 6px;background:#fff;color:#222;border:1px solid #ccc;" +
+        "border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.18);font:13px -apple-system,system-ui,sans-serif}" +
+        "input{width:180px;font:inherit;padding:3px 6px;border:1px solid #ccc;border-radius:5px;outline:none}" +
+        "input:focus{border-color:#4a8cf7}.n{min-width:44px;text-align:right;color:#777;font-variant-numeric:tabular-nums}" +
+        "button{all:unset;cursor:pointer;padding:2px 6px;border-radius:4px;color:#555}button:hover{background:#eee}" +
+        "@media (prefers-color-scheme: dark){.b{background:#2a2a2a;color:#eee;border-color:#555}input{background:#1e1e1e;color:#eee;border-color:#555}button{color:#ccc}button:hover{background:#3a3a3a}}</style>" +
+        "<div class=b><input placeholder='Find in page' spellcheck=false><span class=n></span>" +
+        "<button data-d='-1' title='Previous (⇧⏎)'>↑</button><button data-d='1' title='Next (⏎)'>↓</button><button data-x title='Close (Esc)'>✕</button></div>";
+      F.q = root.querySelector("input"); F.n = root.querySelector(".n");
+      F.q.addEventListener("input", function () { F.last = null; findStep(0); });
+      F.q.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+        e.stopPropagation();
+      });
+      root.addEventListener("mousedown", function (e) {
+        var b = e.target.closest && e.target.closest("button"); if (!b) return;
+        e.preventDefault();
+        if (b.hasAttribute("data-x")) closeFind(); else findStep(+b.getAttribute("data-d"));
+      });
+      if (HL) {
+        var st = document.createElement("style");
+        st.textContent = "::highlight(orbit-find){background:rgba(255,213,0,.45);color:inherit}::highlight(orbit-find-cur){background:#ff9632;color:#000}";
+        (document.head || document.documentElement).appendChild(st);
+      }
+      (document.body || document.documentElement).appendChild(F.host);
+    }
+    F.host.hidden = false;
+    var sel = String(getSelection() || "").trim();
+    if (sel && sel.length < 80 && sel.indexOf("\n") < 0) F.q.value = sel;
+    F.q.focus(); F.q.select(); F.last = null; findStep(0);
+  };
+  var findKey = function (e) {  // (bubbling, on window, after the page's own handlers: one that takes ⌘F keeps it)
+    if (e.defaultPrevented || e.isComposing) return;
+    var c = (e.metaKey ? "M" : "") + (e.ctrlKey ? "C" : "") + (e.altKey ? "A" : "") + (e.shiftKey ? "S" : "") + ":" + e.code;
+    if (c === "M:KeyF") { e.preventDefault(); openFind(); }
+    else if (F.host && !F.host.hidden && (c === "M:KeyG" || c === "MS:KeyG")) { e.preventDefault(); findStep(c === "M:KeyG" ? 1 : -1); }
+    else if (F.host && !F.host.hidden && c === ":Escape") closeFind();
+  };
+  addEventListener("keydown", findKey);
+  /* This runs at the document's start, before the page's scripts: listeners on window run in the order they were added,
+     so ours goes again to the end once the page has loaded (after the handlers its scripts added). */
+  addEventListener("load", function () { removeEventListener("keydown", findKey); addEventListener("keydown", findKey); });
 })();
