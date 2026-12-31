@@ -8,7 +8,7 @@ import threading
 import time
 
 from orbit.desk.session import ACTIVE, DRIVERS, MODES, ORBIT_PREFIX, orbit_line, orbit_skill_hint, Session
-from orbit.drivers.base import auto_title, Driver, DriverEvent, session_link, unavailable
+from orbit.drivers.base import auto_title, Driver, DriverEvent, is_command, session_link, unavailable
 from orbit.drivers.process import ProcessDriver
 
 AUTO_RETRIES = 2  # a request whose agent died goes on by itself this many times before it waits for Continue
@@ -36,6 +36,7 @@ class Driving:
 
     def _start(self, s: Session, resume: bool) -> None:
         s.intro_pending = True
+        s.memory_pending = True  # (a bot's memory, or a regular session's read-only one in a bot's folder)
         s.driver = self._make_driver(s, resume=resume)
         s.driver.start()
 
@@ -93,10 +94,19 @@ class Driving:
             if ev.kind == "usage":
                 s.context = d["context"]
                 s.model_seen = d.get("model") or s.model_seen
+                if s.bot:
+                    self._bot_usage(s)
                 self._session_changed(s)
+                return
+            if ev.kind == "window":
+                s.window = int(d.get("window") or 0)
                 return
             if ev.kind == "compaction":
                 s.compactions += 1
+                if d.get("context"):  # its size after, when the harness says (else the next turn's usage)
+                    s.context = int(d["context"])
+                if s.bot:
+                    self._bot_compacted(s)
                 if c:
                     c["compactions"] += 1
                     self._card_changed(c)
@@ -243,12 +253,15 @@ class Driving:
                 else:
                     c["state"] = "error"
                     c["error"] = d.get("error", "error")
-                s.last = {"id": c["id"], "state": c["state"], "time": c["finished"],
-                          "text": (c["answer"] or c["error"] or "").strip()[:240]}
+                if c.get("kind") != "checkpoint":  # (a bot's checkpoint is Orbit's: the preview stays the last request's)
+                    s.last = {"id": c["id"], "state": c["state"], "time": c["finished"],
+                              "text": (c["answer"] or c["error"] or "").strip()[:240]}
                 retrying = c["state"] == "paused" and "retrying in" in (c.get("error") or "")
                 hook = None if retrying else self.card_hooks.pop((s.id, c["id"]), None)  # a retry takes it along
                 if hook:
                     threading.Thread(target=hook, args=(dict(c),), daemon=True).start()
+                if s.bot or c.get("kind") == "checkpoint":
+                    self._bot_turn_ended(s, c)  # (a checkpoint's outcome; or one due now: queued)
                 self._card_changed(c)
                 self._session_changed(s)
                 self._pump(s)
@@ -422,8 +435,13 @@ class Driving:
             try:
                 text = nxt["text"]
                 hint = orbit_skill_hint(text, s)  # (one [orbit] line in all: history strips exactly one)
-                o = nxt.get("origin") or {}
-                if o.get("label") == "Voice" and "live" in (o.get("data") or {}):  # GPT Live
+                # A harness's slash command (/compact): as written, nothing before it (else it reaches the agent as
+                # text); the [orbit] line and a bot's memory go with the next request.
+                command = is_command(text) and not hint
+                o = {} if command else (nxt.get("origin") or {})
+                if command:
+                    pass
+                elif o.get("label") == "Voice" and "live" in (o.get("data") or {}):  # GPT Live
                     hint = (hint + " This request came by voice (the user's transcribed speech: it may mishear words); "
                             "the start of your answer is spoken back to them, so lead with the takeaway in a sentence "
                             "or two; code, tables and details stay in Orbit. If they mean to end the call (they ask to hang up "
@@ -434,17 +452,23 @@ class Driving:
                     via = " ".join(f"This request came via {o['label']}; your answer is "
                                    "sent back there, so write it for that reader.".split())
                     hint = (hint + " " + via).strip()
-                if s.fork_carry:  # a fork its harness could not make: the conversation so far goes with the first request
+                if s.fork_carry and not command:  # a fork its harness could not make: the conversation so far goes with the first request
                     text = fork_carry_block(s) + "\n\n" + text
                     s.fork_carry = 0
-                if s.intro_pending:
+                mem = "" if command else self._memory_block(s, nxt)  # (a bot's: desk/bots.py)
+                if mem:
+                    text = mem + "\n\n" + text
+                if command:
+                    pass
+                elif s.intro_pending:
                     text = orbit_line(s) + (" " + hint if hint else "") + "\n\n" + text
                 elif hint:
                     text = ORBIT_PREFIX + hint + "\n\n" + text
                 from orbit.desk.requests import msg_origin
                 s.driver.msg_origin = msg_origin(self, nxt.get("origin"), s)
                 s.driver.send(text)
-                s.intro_pending = False
+                if not command:
+                    s.intro_pending = False
             except (RuntimeError, OSError, BrokenPipeError) as e:
                 nxt["state"] = "error"
                 nxt["error"] = str(e)

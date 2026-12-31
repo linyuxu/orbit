@@ -45,6 +45,11 @@ KEY_COMBO = re.compile(r"Fn|(?:Alt|Meta|Control|Shift)Right|(?:M?C?A?S?):(?:|Key
                        r"BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Arrow(?:Up|Down|Left|Right))")
 
 
+def handoff_file(bot_name: str) -> str:
+    """A bot's progress file: HANDOFF.md for the folder's bot, HANDOFF.<name>.md for a second one there."""
+    return f"HANDOFF.{bot_name}.md" if bot_name else "HANDOFF.md"
+
+
 def orbit_line(s: "Session") -> str:
     """The [orbit] line: the first request of each agent process learns where it runs and what it can call.
 
@@ -148,6 +153,10 @@ class Session:
         self.client_ids: dict[str, int] = meta.get("client_ids", {})  # a sender's id for a request → its card (sent once)
         self.notes: list[dict] = meta.get("notes", [])  # note cards (a voice call's transcript): not requests, kept here
         self.voice: dict = meta.get("voice") or {}  # its agent's voice instructions, reminder, ack (services/live/agentvoice.py)
+        self.bot: bool = bool(meta.get("bot"))  # this folder's long-lived bot (desk/bots.py): its memory is in the folder
+        self.bot_name: str = meta.get("bot_name", "")  # a second bot in the folder: its handoff is HANDOFF.<bot_name>.md
+        self.bot_state: dict = meta.get("bot_state") or {}  # its checkpoints' bookkeeping (desk/bots.py)
+        self.memory_marks: dict[str, str] = meta.get("memory_marks", {})  # card id → "bot" | "read": memory went with it
         self.interrupted: bool = meta.get("interrupted", False)  # a request was running when the server stopped
         self.was_running: bool = meta.get("running", False)  # a request ran at the last save (after a crash: cut off)
         self.catching_up = False  # its handed-off process's output is being read (no new request goes to it yet)
@@ -161,6 +170,9 @@ class Session:
         self.driver: Driver | None = None
         self.loaded = False
         self.intro_pending = False  # the next request of this process carries the [orbit] line
+        self.memory_pending = False  # ... and a bot's memory (its process started, or its conversation was compacted)
+        self.closing = False  # a bot's close waits for its checkpoint
+        self.window = 0  # the model's context window, when the harness says
         self.auto_turn: dict | None = None  # a turn the harness began itself, not yet a card: what woke it, follow-ups so far
 
     def meta(self) -> dict[str, Any]:
@@ -172,6 +184,9 @@ class Session:
                 **({"client_ids": dict(list(self.client_ids.items())[-ORIGINS_KEPT:])} if self.client_ids else {}),
                 **({"notes": self.notes[-NOTES_KEPT:]} if self.notes else {}),
                 **({"voice": self.voice} if self.voice else {}),
+                **({"bot": True, "bot_name": self.bot_name} if self.bot else {}),
+                **({"bot_state": self.bot_state} if self.bot_state else {}),
+                **({"memory_marks": dict(list(self.memory_marks.items())[-ORIGINS_KEPT:])} if self.memory_marks else {}),
                 **({"interrupted": True} if self.interrupted else {}),
                 **({"running": True} if (self.current_request() is not None if self.loaded else self.was_running) else {}),
                 **({"fork_carry": self.fork_carry} if self.fork_carry else {}),
@@ -197,6 +212,8 @@ class Session:
                 "queued": sum(1 for c in self.cards if c["state"] == "queued"), "closed": self.closed,
                 "closed_at": self.closed_at, "named": self.named, "group": self.group,
                 "last": self.last, "created": self.created, "fleet": self.fleet, "agents": self.running_agents(), "bg_commands": self.running_commands(),
+                **({"bot": True, "handoff": handoff_file(self.bot_name)} if self.bot else {}),
+                **({"window": self.window} if self.window else {}),
                 **({"fork_from": self.fork_from, "fork_harness": self.fork_harness} if self.fork_harness else {})}
 
     def next_id(self) -> int:

@@ -8,8 +8,8 @@
                                       other files open as a tab in the side tab)
     orbit-agent sessions [--json]            the open sessions
     orbit-agent groups [--json]              the groups (left panel order)
-    orbit-agent new FOLDER [--name N] [--model M] [--mode MODE] [--group G] [--harness H] [TEXT…]
-                                      start a session (and send TEXT as its first request)
+    orbit-agent new FOLDER [--name N] [--model M] [--mode MODE] [--group G] [--harness H] [--bot] [TEXT…]
+                                      start a session (and send TEXT as its first request); --bot: the folder's bot
     orbit-agent wait SESSION [--timeout S]   wait until SESSION's current request ends; print its answer
     orbit-agent history SESSION [--last N]   a session's turns, also of a closed one (default the last 30)
     orbit-agent search TERMS… [--limit N]    every session's requests and answers, and the notes
@@ -378,7 +378,7 @@ def cmd_send(a: argparse.Namespace) -> None:
     text = read_text(a.text)
     if not text.strip():
         sys.exit("orbit-agent: nothing to send (give TEXT or pipe it in)")
-    card = t.call("POST", f"/api/sessions/{t.s['id']}/send", {"text": _sender_prefix(text, t), **_agent_origin(),
+    card = t.call("POST", f"/api/sessions/{t.s['id']}/send", {"text": _sender_prefix(text, t), **_agent_origin(text),
                                                               **({"silent": True} if a.silent else {})})
     if not a.wait:
         print(f"sent to {t.label} as #{card['id']}")
@@ -386,12 +386,18 @@ def cmd_send(a: argparse.Namespace) -> None:
     wait_answer(t, t.label, card["id"], a.timeout)
 
 
-def _agent_origin() -> dict:
+SLASH = re.compile(r"\s*/[\w:.-]+(?:\s|$)")  # a slash command (/compact): sent as written (orbit/drivers/base.py is_command)
+
+
+def _agent_origin(text: str = "") -> dict:
     """Who sent it, kept with the card ({"origin": {"kind": "agent", "from": {sid, name, machine}}}): the text's prefix
     says it to the agent, this says it to Orbit (the group home's collaboration line, desk/stats.py). From a terminal
-    ($ORBIT_SESSION unset): nothing (the prefix names its folder)."""
+    ($ORBIT_SESSION unset): nothing (the prefix names its folder), but for a slash command, which has no prefix."""
     if not me():
-        return {}
+        if not SLASH.match(text):
+            return {}
+        name = os.environ.get("ORBIT_AGENT_NAME") or os.getcwd().replace(os.path.expanduser("~"), "~", 1)
+        return {"origin": {"kind": "agent", "from": {"sid": "", "name": name, "machine": socket.gethostname().split(".")[0]}}}
     try:
         who = next((x["name"] for x in call("GET", "/api/sessions")["sessions"] if x["id"] == me()), "")
     except SystemExit:
@@ -402,7 +408,10 @@ def _agent_origin() -> dict:
 def _sender_prefix(text: str, t: "Target | None" = None) -> str:
     """Who is writing: an Orbit session by its name; an agent in a terminal ($ORBIT_SESSION unset) by its folder
     (or $ORBIT_AGENT_NAME), so the receiver knows it cannot be answered with `orbit-agent mention`. To another
-    machine, the name of this one too."""
+    machine, the name of this one too. A slash command (/compact) goes as written: the harness takes it as a command
+    only when it starts the text (who sent it is in the card's origin)."""
+    if SLASH.match(text):
+        return text
     where = f" on {socket.gethostname().split('.')[0]}" if t is not None and t.remote else ""
     if me():
         sender = call("GET", "/api/sessions")["sessions"]
@@ -438,7 +447,7 @@ def cmd_steer(a: argparse.Namespace) -> None:
     text = read_text(a.text)
     if not text.strip():
         sys.exit("orbit-agent: nothing to steer with (give TEXT or pipe it in)")
-    card = t.call("POST", f"/api/sessions/{t.s['id']}/steer", {"text": _sender_prefix(text, t), **_agent_origin()})
+    card = t.call("POST", f"/api/sessions/{t.s['id']}/steer", {"text": _sender_prefix(text, t), **_agent_origin(text)})
     how = f"joined {t.label} #{card['id']} (running)" if card.get("steered") else \
         f"sent to {t.label} as #{card['id']} (nothing to steer: {'not running' if t.s['state'] != 'working' else 'its harness cannot'})"
     if not a.wait:
@@ -522,7 +531,7 @@ def cmd_new(a: argparse.Namespace) -> None:
     folder = a.folder if a.on else os.path.abspath(os.path.expanduser(a.folder))  # a remote folder: as given
     if not a.on and not os.path.isdir(folder):
         sys.exit(f"orbit-agent: no such folder: {folder}")
-    body = {"cwd": folder, "name": a.name, "model": a.model, "mode": a.mode, "harness": a.harness}
+    body = {"cwd": folder, "name": a.name, "model": a.model, "mode": a.mode, "harness": a.harness, **({"bot": True} if a.bot else {})}
     if a.group:
         groups = call("GET", pre + "/api/sessions").get("groups", [])
         g = find_group(groups, a.group)
@@ -530,7 +539,8 @@ def cmd_new(a: argparse.Namespace) -> None:
             sys.exit(f"orbit-agent: no group {a.group!r} (orbit-agent groups)")
         body["group"] = g["id"]
     s = call("POST", pre + "/api/sessions", body)
-    print(f"started {(a.on + '/') if a.on else ''}{s['name']} ({s['id']}) in {s['cwd']}")
+    print(f"started {(a.on + '/') if a.on else ''}{s['name']} ({s['id']}) in {s['cwd']}" +
+          (f" as its bot (MEMORY.md, {s.get('handoff') or 'HANDOFF.md'})" if s.get("bot") else ""))
     text = " ".join(a.text).strip()
     if text:
         card = call("POST", pre + f"/api/sessions/{s['id']}/send", {"text": text})
@@ -1044,6 +1054,7 @@ def main(argv: list[str] | None = None) -> None:
     nw.add_argument("--group", default="", help="group: its path (Work/Orbit), its name, or its id")
     nw.add_argument("--harness", default="claude", help="claude, codex, agy or opencode")
     nw.add_argument("--on", default="", metavar="REMOTE", help="start it on another machine (orbit remote ls); FOLDER is there")
+    nw.add_argument("--bot", action="store_true", help="the folder's long-lived bot: its memory in MEMORY.md and HANDOFF.md there")
     nw.set_defaults(func=cmd_new)
     fk = sub.add_parser("fork", help="fork a session (default: this one): a new session in its group, continuing its conversation with all its settings")
     fk.add_argument("session", nargs="?", default="", help="the session to fork (default, or \".\": $ORBIT_SESSION, the one you run in)")

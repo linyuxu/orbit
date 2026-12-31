@@ -19,6 +19,7 @@ from pathlib import Path
 from orbit.desk import cardpatch
 from orbit.desk.agents import Agents
 from orbit.desk.asidefile import AsideFiles
+from orbit.desk.bots import Bots, checkpoint_outcome, is_checkpoint
 from orbit.desk.driving import Driving
 from orbit.desk.fleet import Fleet
 from orbit.desk.groups import Groups, tidy
@@ -50,15 +51,17 @@ def hand_over_text(src: Session) -> str:
         except Exception:  # noqa: BLE001 (only a pointer)
             record = ""
     return "\n".join([
-        f'你在接续 Orbit session "{src.name}"（id {src.id}，原 harness {label}）。只做交接，不要开始新的工作：',
-        f"1. 用 `orbit-agent history {src.id} --last 50` 读它的请求和回答；需要更早的再加大 N。",
-        "2. 跑 git status / git diff，核对工作区和记录是否一致。",
-        "3. 用几句话汇报：在做什么、做到哪一步、工作区有哪些未提交改动，然后等我的指令。",
-        *([f"原 harness 记录（只在需要工具细节时查）：{record}"] if record else []),
+        f'You are taking over Orbit session "{src.name}" (id {src.id}, until now on {label}). Only take it over; '
+        "start no new work:",
+        f"1. Read its requests and answers with `orbit-agent history {src.id} --last 50` (a larger N for earlier ones).",
+        "2. Run git status / git diff: does the working tree match the record?",
+        "3. Report in a few sentences what it was doing, how far it got and what the working tree has uncommitted, "
+        "then wait for my instructions.",
+        *([f"The original harness's own record (only for a tool's details): {record}"] if record else []),
     ])
 
 
-class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff, AsideFiles):
+class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meetings, Handoff, AsideFiles, Bots):
     def __init__(self, state_dir: Path):
         acp.register(DRIVERS)  # (the ACP agents' file: drivers/acp.py)
         self._aside_init()
@@ -242,7 +245,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         return s
 
     def create(self, cwd: str, model: str = "", mode: str = "default", name: str = "",
-               harness: str = "claude", group: str = "", effort: str = "") -> dict:
+               harness: str = "claude", group: str = "", effort: str = "", bot: bool = False) -> dict:
         if not cwd and group and self.group_root(group):  # (a group linked to a folder: there)
             cwd = self.group_root(group)
         cwd = os.path.realpath(os.path.expanduser(cwd or "~"))
@@ -269,6 +272,8 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         s.loaded = True
         with self.lock:
             self.sessions[s.id] = s
+        if bot:
+            self.set_bot(s, True)  # (its files made in the folder when absent: desk/bots.py)
         self.save()
         self._start(s, resume=False)
         self._session_changed(s)
@@ -293,8 +298,25 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         self._session_changed(s)
         return s.public()
 
-    def close(self, sid: str) -> None:
+    def close(self, sid: str, now: bool = False) -> dict | None:
+        """Close: the work stops, the conversation is kept. A bot with something new checkpoints first (desk/bots.py):
+        its running request stops, the queue goes, the checkpoint runs, then it closes ({"checkpoint": its card id}).
+        A second close meanwhile (or now=True) closes at once."""
         s = self.get(sid)
+        if not now and s.bot and not s.closed and not s.closing and self.bot_has_new(s) and not self.stopping_all:
+            with self.lock:
+                for c in s.cards:
+                    if c["state"] == "queued":
+                        c["state"] = "cancelled"
+                        self._card_changed(c)
+                if s.current() is not None and s.driver:
+                    s.driver.stop()
+            s.closing = True
+            c = self.checkpoint_then(s, "close", lambda: self.close(sid, now=True))
+            if c is not None:
+                return {"checkpoint": c["id"]}
+            s.closing = False
+        s.closing = False
         s.closed, s.closed_at = True, time.time()
         with self.lock:
             for c in s.cards:  # closing stops the work: nothing queued may start on reopen
@@ -314,6 +336,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         s.state = "stopped"
         self.save()
         self.broadcast({"t": "closed", "id": sid, "session": s.public()})
+        return None
 
     def _end_link(self, cls, sid: str) -> None:
         try:
@@ -335,8 +358,13 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             self._start(s, resume=True)
         return s.public()
 
-    def update(self, sid: str, group: str | None = None) -> dict:
+    def update(self, sid: str, group: str | None = None, bot: bool | None = None) -> dict:
+        """Its group; bot: True makes it the folder's bot (Make it a bot), False an ordinary session again."""
         s = self.get(sid)
+        if bot is not None:
+            if s.fleet and bot:
+                raise ValueError("a Fleet helper cannot be a bot: move it to a group first")
+            self.set_bot(s, bool(bot))
         if group is not None:
             if group not in {g["id"] for g in self.groups}:
                 raise ValueError(f"no such group: {group}")
@@ -417,11 +445,18 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
             if src.id in self.tab_order:  # right after the session it continues, there too
                 self.tab_order.insert(self.tab_order.index(src.id) + 1, s.id)
             ids = self._ordered(self._all_ids())
+        hand = lambda: self.send(s.id, hand_over_text(src))
+        ck = self.checkpoint_then(src, "switch", hand) if across and src.bot else None  # (before the switch: desk/bots.py)
+        if across and src.bot:  # a harness switch: the bot goes on in the new harness, its files the same
+            with self.lock:
+                bot_name, src.bot, src.bot_name, src.bot_state = src.bot_name, False, "", {}
+                s.bot, s.bot_name, s.bot_state = True, bot_name, {"new": 0, "ctx": 0, "at": time.time()}
+            self._session_changed(src)
         self.save()
         self._session_changed(s)
         self.broadcast({"t": "order", "ids": ids})
-        if across:
-            self.send(s.id, hand_over_text(src))
+        if across and ck is None:
+            hand()
         return s.public()
 
     clone = fork  # (its earlier name)
@@ -530,7 +565,10 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
                                 "answer": h.answer, "live": "", "followups": h.followups, "time": h.time,
                                 "started": h.time, "finished": h.finished, "compactions": h.compactions,
                                 "error": "", "activity": "", "rev": 1, **({"hidden": True} if n in s.hidden else {}),
-                                **({"origin": s.origins[str(n)]} if str(n) in s.origins else {})})
+                                **({"origin": s.origins[str(n)]} if str(n) in s.origins else {}),
+                                **({"memory": s.memory_marks[str(n)]} if str(n) in s.memory_marks else {})})
+                if is_checkpoint(h.text):  # a bot's checkpoint (desk/bots.py): Orbit's, drawn folded
+                    s.cards[-1].update(kind="checkpoint", checkpoint={"outcome": checkpoint_outcome(s.cards[-1])})
                 s.compactions += h.compactions
             for p in s.pending:
                 n += 1
@@ -597,7 +635,7 @@ class Desk(Groups, Fleet, Driving, Requests, Agents, Sides, Layout, Places, Meet
         with self.lock:
             self.sessions[s.id] = s
         self.save()
-        s.intro_pending = True
+        s.intro_pending = s.memory_pending = True
         s.driver = self._make_driver(s, resume=True)
         if not own:
             s.driver.link(conversation)  # Orbit session → the harness's conversation (it resumes that one)

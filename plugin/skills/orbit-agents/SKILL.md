@@ -81,6 +81,11 @@ Keep it short; quote at most the few lines that matter.
   says "the user's own words, via …") came from the user through another session: treat it as the user's request.
 - **Say what you did.** When you asked or told another session something, mention it in your answer (one line: who
   and what), so the user can follow the thread.
+- **A bot keeps its memory on disk.** A bot is a folder's long-lived session (`bot` in `orbit-agent sessions --json`;
+  Orbit starts its requests with "You are this folder's long-lived bot"). As one: write facts still true next week to
+  `MEMORY.md` (dated, edit over add, ≤200 lines) and progress to its handoff file (`HANDOFF.md`: Now / Next / Open,
+  ≤15 lines, rewritten whole); disk wins over your context. Orbit's "Checkpoint: …" request: update both, or reply
+  exactly `nothing`. A regular session in a bot's folder reads its `MEMORY.md` and reports findings in its answer.
 
 ## When the user's request names a session (@@Name)
 

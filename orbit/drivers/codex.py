@@ -1048,6 +1048,9 @@ class CodexDriver(ProcessDriver):
             ctx = int(last.get("inputTokens") or 0)
             if ctx:
                 self.emit(DriverEvent("usage", {"context": ctx, "model": self._model or self.model}))
+            win = (p.get("tokenUsage") or {}).get("modelContextWindow")
+            if isinstance(win, int) and win > 0:
+                self.emit(DriverEvent("window", {"window": win}))
         elif m == "turn/plan/updated":
             step = next((x for x in p.get("plan") or [] if isinstance(x, dict) and x.get("status") != "completed"), None)
             if step:
@@ -1190,6 +1193,9 @@ class CodexDriver(ProcessDriver):
                 if not ctx and p.get("type") == "token_count" and p.get("info"):
                     last = p["info"].get("last_token_usage") or {}
                     ctx = int(last.get("input_tokens") or 0)
+                    win = p["info"].get("model_context_window")
+                    if isinstance(win, int) and win > 0:
+                        self.emit(DriverEvent("window", {"window": win}))
                 if not model and d.get("type") == "turn_context":
                     model = p.get("model") or ""
                 if ctx and model:

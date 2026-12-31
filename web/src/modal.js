@@ -69,6 +69,7 @@ function dialog({ title, body = "", fields = [], ok = "OK", danger = false, wide
       const wrap = document.createElement("div"); wrap.className = "field";
       wrap.innerHTML = f.label ? `<label>${esc(f.label)}</label>` : "";
       if (f.type === "dropdown") ctl[f.key] = dropdown(wrap, f);
+      else if (f.type === "seg") ctl[f.key] = segmented(wrap, { options: f.options, value: f.value ?? f.options[0].value, onChange: f.onChange });  // (settings.js)
       else {
         const inp = document.createElement("input");
         inp.value = f.value || ""; inp.placeholder = f.placeholder || ""; inp.spellcheck = false;

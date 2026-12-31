@@ -565,7 +565,7 @@ function renderLeft() {
     const st = sessionStatus(s), unread = S.unread.has(s.id) && !isCur, model = s.model_seen || s.model;
     const stopped = s.state === "stopped";
     return `<div class="prow ss${kc}${isCur ? " cur" : ""}${stopped ? " stopped" : ""}${unread ? " unread" : ""}" data-k="${esc(r.k)}" style="--d:${(r.depth || 0) + (r.sec || 0)}" data-tip="${esc(s.name)}">` +
-      `${sessionMark(s)}<span class="nm">${esc(sessionTitle(s))}</span>` +
+      `${sessionMark(s)}<span class="nm">${esc(sessionTitle(s))}</span>${botMark(s)}` +
       `${r.sec ? "" : machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span>${stopped ? `<button class="rsm" data-resume="${esc(s.id)}" title="Start its agent again">Resume</button>` : ""}</div>`;
   }).join("");
   revealCursor();
@@ -577,6 +577,8 @@ function renderLeft() {
 /* What runs on in a session's background, in words: its subagents and its commands (a Bash call run on). */
 const bgWord = s => [s.agents > 0 ? `${s.agents} subagent${s.agents === 1 ? "" : "s"}` : "",
                      s.bg_commands > 0 ? `${s.bg_commands} command${s.bg_commands === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+/* A bot (the folder's long-lived session, orbit/desk/bots.py): a small quiet word after its name. */
+const botMark = s => s.bot ? `<span class="botm" title="${esc(`The folder's bot: its memory is in MEMORY.md and ${s.handoff || "HANDOFF.md"}`)}">bot</span>` : "";
 function sessionStatus(s) {  // {cls, icon, title}: what the session is doing, or how its last request ended
   if (s.attention) return { cls: "attn", icon: "!", title: `Needs you in its terminal: ${s.attention} (⌘T)` };
   if (s.state === "working") return { cls: "run", icon: "", title: "Working" };

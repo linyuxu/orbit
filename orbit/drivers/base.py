@@ -20,7 +20,8 @@ Events (`DriverEvent.kind`, data):
 | agent_resumed | id, agent, summary | a call (a message to a subagent that had finished) set it to work again: that call's step is the subagent now, in the background |
 | activity | detail | a short progress line |
 | usage | context, model? | context the last model call read |
-| compaction | | the conversation was compacted |
+| window | window | the model's context window in tokens, when the harness says |
+| compaction | context? | the conversation was compacted (context: its size after, when the harness says) |
 | auto | why?, what? | the harness began a turn on its own (no request; e.g. a background task finished): what woke it |
 | result | ok, text, cancelled, paused?, died?, auto?, error? | the request finished (died: its process went away; auto: the turn of its own did) |
 | attention | detail ("" clears it) | the agent waits for the user (in its terminal: ⌘T), not for Orbit |
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -46,13 +48,22 @@ _ids_lock = threading.Lock()
 
 
 FORK_OPEN, FORK_CLOSE = "[orbit-fork]", "[/orbit-fork]"  # the conversation a fork carries over (a harness that cannot fork)
+MEM_OPEN, MEM_CLOSE = "[orbit-memory]", "[/orbit-memory]"  # a bot's memory put before a request (desk/bots.py)
+_COMMAND = re.compile(r"\s*/[\w:.-]+(?:\s|$)")
+
+
+def is_command(text: str) -> bool:
+    """A slash command (/compact, /review x): it goes to the harness as written, nothing in front. A path is not one."""
+    return bool(_COMMAND.match(text))
 
 
 def strip_orbit_line(text: str) -> str:
-    """The request as the user wrote it: without the [orbit] context line Orbit puts before a process's first one, nor
-    the conversation a fork carries over to a harness that cannot fork natively."""
+    """The request as the user wrote it: without the [orbit] context line Orbit puts before a process's first one, a
+    bot's memory, nor the conversation a fork carries over to a harness that cannot fork natively."""
     if text.startswith(ORBIT_PREFIX):
         text = text.split("\n", 1)[1].lstrip("\n") if "\n" in text else ""
+    if text.startswith(MEM_OPEN) and MEM_CLOSE in text:
+        text = text.split(MEM_CLOSE, 1)[1].lstrip("\n")
     if text.startswith(FORK_OPEN) and FORK_CLOSE in text:
         text = text.split(FORK_CLOSE, 1)[1].lstrip("\n")
     return text

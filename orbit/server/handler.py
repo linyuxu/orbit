@@ -1641,7 +1641,7 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                 return self._json(self.desk.create(cwd=b.get("cwd", ""), model=b.get("model", ""),
                                                    mode=b.get("mode", "default"), name=b.get("name", ""),
                                                    harness=b.get("harness") or "claude", group=b.get("group", ""),
-                                                   effort=b.get("effort", "")))
+                                                   effort=b.get("effort", ""), bot=bool(b.get("bot"))))
             if p == "/api/upload":  # a pasted / dropped / attached file: saved, and the agent gets its path
                 return self._json(save_upload(self.desk.state_dir, str(b.get("name", "")), str(b.get("data", ""))))
             if p == "/api/fleet/ask":
@@ -1743,8 +1743,9 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                     if b.get("group") and b["group"] != r.get("group"):  # (the Fork to dialog's group)
                         r = self.desk.update(r["id"], group=b["group"])
                     return self._json(r)
-                if action == "update":
-                    return self._json(self.desk.update(sid, group=b.get("group")))
+                if action == "update":  # {group?, bot?}: its group; bot true/false: Make it a bot / Stop being a bot
+                    return self._json(self.desk.update(sid, group=b.get("group"),
+                                                       bot=bool(b["bot"]) if "bot" in b else None))
                 if action == "move":
                     self.desk.move(sid, b.get("before"))
                     return self._json({"ok": True})
@@ -1773,9 +1774,8 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
                 if action == "stop":
                     self.desk.stop(sid, keep_queue=bool(b.get("keep_queue")))
                     return self._json({"ok": True})
-                if action == "close":
-                    self.desk.close(sid)
-                    return self._json({"ok": True})
+                if action == "close":  # (a bot: {"checkpoint": card}, it closes once that ended: desk/bots.py)
+                    return self._json({"ok": True, **(self.desk.close(sid) or {})})
                 if action == "rename":
                     return self._json(self.desk.rename(sid, b.get("name", "")))
                 if action == "restart":

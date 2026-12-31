@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from orbit import ROOT
-from orbit.drivers.base import auto_title, DriverEvent, HistoryCard
+from orbit.drivers.base import auto_title, DriverEvent, HistoryCard, strip_orbit_line
 from orbit.drivers.process import ProcessDriver
 
 
@@ -205,8 +205,7 @@ def _user_text(content: Any) -> str | None:
         text = "\n".join(parts)
     else:
         return None
-    if text.startswith("[orbit] "):  # the context line Orbit adds for the agent; the user did not write it
-        text = text.split("\n", 1)[1].lstrip("\n") if "\n" in text else ""
+    text = strip_orbit_line(text)  # what Orbit adds for the agent (the [orbit] line, a bot's memory); the user did not write it
     if not text.strip() or text.lstrip().startswith(_NOT_A_REQUEST):
         return None
     return text
@@ -560,7 +559,9 @@ class ClaudeDriver(ProcessDriver):
                 self.emit(DriverEvent("activity", {"detail": "Compacting the conversation" if self.compacting else ""}))
         elif t == "system" and st == "compact_boundary":
             self.compacting = False
-            self.emit(DriverEvent("compaction", {}))
+            cm = msg.get("compact_metadata") or msg.get("compactMetadata") or {}
+            post = cm.get("post_tokens") or cm.get("postTokens") if isinstance(cm, dict) else 0
+            self.emit(DriverEvent("compaction", {"context": int(post)} if isinstance(post, int) and post > 0 else {}))
         elif t == "system" and st == "init":  # the model in use (an alias resolved) and the slash commands it takes
             term = set(msg.get("terminal_slash_commands") or [])
             cmds = [c for c in (msg.get("slash_commands") or []) if isinstance(c, str) and c not in term
@@ -572,6 +573,10 @@ class ClaudeDriver(ProcessDriver):
         elif t == "result":
             self.compacting = False
             self.tools_open.clear()
+            win = max((int(u.get("contextWindow") or 0) for u in (msg.get("modelUsage") or {}).values()
+                       if isinstance(u, dict) and isinstance(u.get("contextWindow"), int)), default=0)
+            if win:  # (the largest: the main model's, beside a small helper model's)
+                self.emit(DriverEvent("window", {"window": win}))
             text = msg.get("result")
             if not isinstance(text, str) or not text:
                 text = self.answer_so_far()

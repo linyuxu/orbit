@@ -183,7 +183,10 @@ async function closeSession(sid = S.current) {
   const ok = await confirmDialog({ title: `Close “${s.name}”?`, ok: "Close", danger: busy || bg,
     body: (busy ? "It is working: closing it stops the running request. " : bg ? `Still working in the background: ${bgWord(s)}; closing it stops them. ` : "") + "Its conversation is kept: ⌘⇧T or ⌘P reopens it." });
   if (!ok) return;
-  try { await api("POST", `/api/sessions/${sid}/close`); } catch (e) { toast("Close failed: " + e.message); }
+  try {
+    const r = await api("POST", `/api/sessions/${sid}/close`);
+    if (r && r.checkpoint) toast(`“${s.name}” saves its memory first (a checkpoint), then closes`);  // (a bot: orbit/desk/bots.py)
+  } catch (e) { toast("Close failed: " + e.message); }
 }
 function removeSession(sid) {
   closeAllSides("s:" + sid);

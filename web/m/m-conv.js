@@ -525,11 +525,19 @@ function sessionMenu(sid = S.current) {
     { label: "Resume", icon: "play", disabled: s.state === "ready" || working, run: () => sessionAction(s.id, "resume") },
     { label: "Restart", icon: "refresh", run: () => sessionAction(s.id, "restart") },
     { label: "End its agent", icon: "x", disabled: working || s.state === "stopped", run: () => sessionAction(s.id, "end-agent") },
+    ...(s.fleet ? [] : [{ label: s.bot ? "Stop being a bot" : "Make it a bot", icon: "note", sub: s.bot ? "A session again; MEMORY.md and its handoff stay in the folder" : "The folder's long-lived bot: its memory in MEMORY.md and HANDOFF.md there", run: () => setBotM(s, !s.bot) }]),
     { label: "Copy link", icon: "link", run: () => copyText(`orbit://session/${s.id}`, "Link copied: it opens this session in Orbit on the Mac") },
     ...(sid === S.current && typeof asidesMenuItems === "function" ? asidesMenuItems().map(x => ({ label: x.label, icon: "chat",  // (asked in place: go to one)
       run: () => actionSheet(x.label, x.sub().map(y => ({ label: y.label, sub: y.key, icon: "chat", run: y.run }))) })) : []),
     { label: "Close session…", icon: "x", danger: true, run: () => closeSessionAsk(s) },
   ]);
+}
+async function setBotM(s, on) {  // (orbit/desk/bots.py)
+  try {
+    const r = await api("POST", `/api/sessions/${encodeURIComponent(s.id)}/update`, { bot: on });
+    S.sessions.set(s.id, { ...S.sessions.get(s.id), ...r }); renderList(); if (S.current === s.id) renderNav();
+    toast(on ? `The folder's bot: its memory is in MEMORY.md and ${r.handoff || "HANDOFF.md"}` : "A session again (its files stay)");
+  } catch (e) { if (!(e instanceof NotPaired)) toast(e.message); }
 }
 function renameSession(s) {
   askText({ title: "Rename session", ok: "Rename", value: s.name || "", placeholder: "A name for this session",
@@ -545,7 +553,8 @@ function closeSessionAsk(s) {
   actionSheet(`Close “${sessionTitle(s)}”?`, [
     { label: "Close session", icon: "x", danger: true, sub: `${working ? "Its running request stops. " : ""}The conversation is kept: Orbit on the Mac can reopen it`, run: async () => {
       try {
-        await api("POST", `/api/sessions/${encodeURIComponent(s.id)}/close`, {});
+        const r = await api("POST", `/api/sessions/${encodeURIComponent(s.id)}/close`, {});
+        if (r && r.checkpoint) { toast(`“${sessionTitle(s)}” saves its memory first (a checkpoint), then closes`); return; }  // (a bot: closed once it ended)
         if (S.current === s.id) goBack();
         S.sessions.delete(s.id); renderList();
         toast(`Closed “${sessionTitle(s)}”`);

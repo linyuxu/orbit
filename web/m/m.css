@@ -126,6 +126,7 @@ button.mhead:active { background:var(--hover); }
 .srow .l2 { grid-area:2/2; font-size:14px; line-height:19px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .srow .l2.dim { opacity:.75; }
 .srow .nm { font-size:16px; font-weight:500; line-height:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.srow .botm { flex:none; font-size:11px; color:var(--ink-3); letter-spacing:.02em; }  /* a bot session (orbit/desk/bots.py): quiet */
 .srow.unread .nm { font-weight:650; }
 .srow.stopped .nm { font-style:italic; color:var(--ink-3); }
 .srow.stopped .hlogo { opacity:.45; }

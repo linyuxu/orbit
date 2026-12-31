@@ -84,6 +84,8 @@ async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | 
   const w = pageSheet({
     title: src ? `Fork “${sessionTitle(src)}” to…` : base ? `New session like “${sessionTitle(base)}”` : "New session", ok: src ? "Fork" : "Start",
     body: (src ? `<div class="opt fnote">Same machine and folder: it continues the conversation (another agent: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it, it reads them, checks the working tree, reports and waits.</div>` : "") +
+      // A bot: the folder's long-lived main session, its memory in the folder (MEMORY.md, HANDOFF.md: orbit/desk/bots.py)
+      (src ? "" : `<div class="field"><div class="flabel">Kind</div>${chipsHtml("kind", [{ value: "session", label: "Session" }, { value: "bot", label: "Bot" }], "session")}</div>`) +
       (ups.length ? `<div class="field"><div class="flabel">Machine</div>${chipsHtml("machine", [{ value: "", label: machineLabel("") }, ...ups.map(m => ({ value: m.name, label: machineLabel(m.name) }))], machine)}</div>` : "") +
       `<div class="field"><div class="flabel">Name <span class="opt">optional</span></div><input id="nf-name" class="tinput" autocapitalize="sentences" enterkeyhint="next" placeholder="From the folder (or rename it later)" value="${src ? esc(`${src.name} (fork)`) : ""}"></div>` +
       `<div class="field"><div class="flabel">Folder</div><input id="nf-cwd" class="tinput" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" value="${esc(base ? folderOf(base) : preset.cwd || lastOn(machine))}">` +
@@ -100,7 +102,7 @@ async function newSession(preset = {}) {  // preset: {fork: sid} (Fork to…) | 
       if (!cwd) { $("#nf-err", w).textContent = "Pick a folder."; return; }
       const name = $("#nf-name", w).value.trim();
       const body = { cwd, ...(name ? { name } : {}), harness: chipsValue(w, "harness"), ...(chipsValue(w, "group") ? { group: chipsValue(w, "group") } : {}), mode: chipsValue(w, "mode") || "acceptEdits", ...(machine ? { machine } : {}),
-        model: $("#nf-model", w).value, effort: chipsValue(w, "effort") };
+        model: $("#nf-model", w).value, effort: chipsValue(w, "effort"), ...(chipsValue(w, "kind") === "bot" ? { bot: true } : {}) };
       const okb = w.querySelector("[data-ok]"); okb.disabled = true; $("#nf-err", w).textContent = "";
       let s;
       if (src) okb.textContent = "Forking…";

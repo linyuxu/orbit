@@ -311,6 +311,11 @@ class Scheduler:
                 self.tick()
             except Exception as e:  # never let one bad schedule stop the others
                 print(f"orbit: scheduler: {e}", flush=True)
+            try:  # (the server's one periodic tick: a bot idle long enough checkpoints, desk/bots.py)
+                if hasattr(self.desk, "bots_tick"):
+                    self.desk.bots_tick()
+            except Exception as e:  # noqa: BLE001
+                print(f"orbit: bots: {e}", flush=True)
 
     # API
     def list(self) -> list[dict]:

@@ -23,6 +23,8 @@
 .prow { height:var(--row); display:flex; align-items:center; gap:7px; padding:0 8px 0 28px; border-radius:var(--r-s); color:var(--ink-2);
   font-size:calc(12px * var(--ui-k)); cursor:default; white-space:nowrap; }
 .prow .nm { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
+/* a bot session (orbit/desk/bots.py): a small, quiet word after its name */
+.botm { flex:none; font-size:calc(10px * var(--ui-k)); color:var(--ink-3); letter-spacing:.02em; }
 /* A session: its name line, and under it a faint preview (the last answer, or what it is doing) */
 .prow.ss { height:auto; min-height:40px; align-items:flex-start; padding-top:5px; padding-bottom:5px; }
 .prow.ss > .dot { margin-top:5px; }

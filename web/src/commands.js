@@ -53,6 +53,10 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
     title: src ? `Fork “${src.name}” to…` : base ? `New session like “${base.name || sessionTitle(base)}”` : "New session", ok: src ? "Fork ⌘⏎" : "Start ⌘⏎", busy: src ? "Forking…" : "Starting…",
     ...(src ? { body: "Same machine and folder: it continues the conversation (another harness: a hand-over). Another machine or folder: a hand-over there: its latest turns go with it as a file, it reads them, checks the working tree, reports and waits." } : {}),
     fields: [
+      // A bot: the folder's long-lived main session; its memory is in the folder (MEMORY.md, HANDOFF.md: orbit/desk/bots.py)
+      ...(src ? [] : [{ key: "kind", label: "Kind", type: "seg", value: "session", options: [
+        { value: "session", label: "Session", title: "A session: a conversation in the folder" },
+        { value: "bot", label: "Bot", title: "The folder's long-lived bot: its memory in MEMORY.md and HANDOFF.md there; Orbit gives them to it and has it save to them" }] }]),
       { key: "name", label: "Name", value: src ? `${src.name} (fork)` : "", placeholder: "unnamed (a name keeps it when the tab closes; e.g. softcensor review)" },
       ...(ups.length ? [{ key: "machine", label: "Machine", type: "dropdown", value: machine,
         options: [{ value: "", label: "This Mac" }, ...ups.map(m => ({ value: m.name, label: m.name }))],
@@ -74,7 +78,8 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
     render: (_, ctl) => { ctls = ctl; },
     validate: async v => {
       if (!v.cwd.trim()) return "Pick a folder.";
-      try { newSession.created = await api("POST", src ? `/api/sessions/${src.id}/fork` : "/api/sessions", src ? { ...v, machine: v.machine || "" } : v); }
+      const { kind, ...rest } = v;
+      try { newSession.created = await api("POST", src ? `/api/sessions/${src.id}/fork` : "/api/sessions", src ? { ...rest, machine: v.machine || "" } : { ...rest, ...(kind === "bot" ? { bot: true } : {}) }); }
       catch (e) { return e.message; }
       return null;
     },
@@ -97,6 +102,15 @@ async function newSession(gidArg, preset = {}) {  // preset: {cwd, machine} (a f
   S.cards.set(s.id, []);
   switchTo(s.id);
 }
+/* Make it a bot / Stop being a bot: the folder's long-lived session (its MEMORY.md and handoff made there when absent;
+   stopping keeps the files). */
+async function setBot(sid, on) {
+  try {
+    const s = await api("POST", `/api/sessions/${sid}/update`, { bot: on });
+    S.sessions.set(s.id, { ...S.sessions.get(s.id), ...s }); renderLeft();
+    toast(on ? `“${s.name}” is the folder's bot: its memory is in MEMORY.md and ${s.handoff || "HANDOFF.md"}` : `“${s.name}” is a session again (its files stay)`);
+  } catch (e) { toast(e.message); }
+}
 async function renameSession(sid = S.current) {
   const s = S.sessions.get(sid); if (!s) return;
   const v = await dialog({ title: "Rename session", fields: [{ key: "name", label: "Name (empty: unnamed)", value: s.name }] });
@@ -113,6 +127,7 @@ function tabMenu(sid = S.current, where) {
     EMBED ? null : { label: "Fork to…", run: () => newSession(undefined, { fork: sid }) },
     EMBED ? null : { label: "New session like this…", run: () => newSession(undefined, { like: sid }) },  // (its settings; a new conversation)  // another harness, machine or folder (a dialog)
     EMBED ? null : { label: "Move to", sub: groups },
+    EMBED || s.fleet ? null : { label: s.bot ? "Stop being a bot" : "Make it a bot", run: () => setBot(sid, !s.bot) },
     { label: "Copy link", run: () => copyText(`orbit://session/${sid}`) },
     { label: "Copy resume command", run: () => copyResumeCommand(sid) },
     ...(sid === S.current && !EMBED && typeof asidesMenuItems === "function" ? asidesMenuItems() : []),  // (questions asked in place: go to one)

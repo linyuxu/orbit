@@ -20,7 +20,8 @@ from orbit.drivers.process import DIRECT, ProcessDriver
 
 
 SESSION_FIELDS = ("state", "model_seen", "commands", "terminal", "context", "attention", "compactions",
-                  "auto_turn")  # (a turn of its own not yet a card: read on by the next server)
+                  "auto_turn",  # (a turn of its own not yet a card: read on by the next server)
+                  "memory_pending", "window")  # (a bot's memory still to go with its next request: desk/bots.py)
 
 
 class Handoff:

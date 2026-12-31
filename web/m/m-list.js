@@ -251,7 +251,7 @@ function rowHtml(s, inSec) {  // inSec: in its machine's section (no machine tag
   const pv = sessionPreview(s), unread = isUnread(s), stopped = s.state === "stopped";
   return `<button class="srow${unread ? " unread" : ""}${stopped ? " stopped" : ""}" data-open="${esc(s.id)}">` +
     `<span class="c-icon">${sessionMark(s, 16)}</span>` +
-    `<span class="l1"><span class="nm">${esc(sessionTitle(s))}</span>${inSec ? "" : machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span></span>` +
+    `<span class="l1"><span class="nm">${esc(sessionTitle(s))}</span>${s.bot ? `<span class="botm">bot</span>` : ""}${inSec ? "" : machineTag(s)}<span class="tm">${esc(lastMoved(s))}</span></span>` +
     `<span class="l2${pv.dim ? " dim" : ""}">${esc(pv.text)}</span></button>`;
 }
 /* ---- the tab layout every screen shares (orbit/desk/layout.py): a group's file tabs (files, notes,

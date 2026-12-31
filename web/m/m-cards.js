@@ -155,8 +155,20 @@ function autoReqHtml(c) {
     `<div class="awhat"><span class="what">${esc(what)}</span><span class="when">${esc(dayTime(c.time))}</span></div></div>` +
     (c.steers || []).map(x => `<div class="steer"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("") + `</div>`;
 }
+/* A bot's request that carried its memory, and its checkpoints (the desktop's memoryHtml, checkpointHtml). */
+const memoryHtml = c => c.memory ? `<div class="origin memm">${I("note", 12)}<span>${c.memory === "read" ? "bot's memory attached (read-only)" : "memory attached"}</span></div>` : "";
+function checkpointHtml(c) {
+  const key = `${c.sid}:${c.id}`, open = NOTE_OPEN.has(key);
+  const out = c.state === "queued" ? "waiting" : ACTIVE.has(c.state) ? "saving…" : c.state !== "completed" ? "failed"
+    : (c.checkpoint || {}).outcome || ((c.answer || "").trim().replace(/\.$/, "").toLowerCase() === "nothing" ? "nothing" : "saved");
+  return `<div class="vnote ckpt${open ? " open" : ""}"><button type="button" class="vhead" data-note="${esc(key)}" aria-expanded="${open}">` +
+    `${I("chev", 14)}<span class="vic">${I("note", 15)}</span><span class="vtx"><span class="vt">Checkpoint · ${esc(out)}</span>` +
+    `<span class="vsum">${esc(dayTime(c.time))}</span></span></button>` +
+    (open ? `<div class="md">${renderMd(c.answer || c.live || c.error || "")}</div>` : "") + `</div>`;
+}
 function cardHtml0(c) {
   if (c.kind === "note") return noteHtml(c);
+  if (c.kind === "checkpoint") return checkpointHtml(c);
   if (typeof isAside === "function" && isAside(c)) return asideLineHtml(c);  // (asked in place: one folded line, asides.js)
   const active = ACTIVE.has(c.state), tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
@@ -165,7 +177,7 @@ function cardHtml0(c) {
     : active ? "" : `<button data-resend="${c.id}">${I("resend", 12)}Resend</button>`;
   return `
     ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req">
-      <div class="bubble">${originHtml(c.origin)}${reqBody(c)}
+      <div class="bubble">${originHtml(c.origin)}${memoryHtml(c)}${reqBody(c)}
         <div class="meta"><button data-copyreq="${c.id}">${I("copy", 12)}Copy</button>${acts}<span class="when">#${c.id} · ${esc(dayTime(c.time))}</span></div></div>
       ${(c.steers || []).map(x => `<div class="steer"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("")}
     </div>`}

@@ -734,7 +734,7 @@ class OpenCodeTest(HarnessCases, unittest.TestCase):
                          ("src (OpenCode)", "opencode", src["id"], "agy"))
         c = self.wait_card(f["id"], 1, ("completed",))
         self.assertIn(f"orbit-agent history {src['id']} --last 50", c["text"])
-        self.assertIn("等我的指令", c["text"])
+        self.assertIn("wait for my instructions", c["text"])  # (in English: an English agent answered a Chinese hand-over in Chinese)
         sent = next(x for x in self.inputs()[self.mark:] if "orbit-agent history" in x["text"])
         self.assertNotIn("[orbit-fork]", sent["text"])  # (the turns are read, not carried)
         self.assertNotIn("kumquat", sent["text"])

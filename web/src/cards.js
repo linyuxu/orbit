@@ -231,15 +231,39 @@ function autoReqHtml(c) {
     (c.steers || []).map(x => `<div class="steer" title="Sent while this turn ran: it joined it${x.time ? " · " + dayTime(x.time) : ""}"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("") +
     `</div>`;
 }
+/* A bot's request that carried its memory (orbit/desk/bots.py): the card shows the user's words, and says so. */
+function memoryHtml(c) {
+  if (!c.memory) return "";
+  const tip = c.memory === "read" ? "The folder's bot's MEMORY.md went with this request, as read-only context (not shown here)"
+    : "The bot's discipline, MEMORY.md and its handoff file went with this request (not shown here): its process started, or its conversation was compacted";
+  return `<div class="origin memm" title="${esc(tip)}">${I("pin", 11)}${c.memory === "read" ? "bot's memory attached (read-only)" : "memory attached"}</div>`;
+}
+/* A bot's checkpoint (Orbit asks it to save what is new: orbit/desk/bots.py): one quiet folded line, its answer inside. */
+const CKPT_WHY = { tokens: "after 50k new tokens", idle: "idle", compact: "before /compact", switch: "before the harness switch",
+  close: "before closing", window: "near the context window" };
+function checkpointOutcome(c) {
+  if (c.state === "queued") return "waiting";
+  if (ACTIVE.has(c.state)) return "saving…";
+  if (c.state !== "completed") return "failed";
+  return (c.checkpoint || {}).outcome || ((c.answer || "").trim().replace(/\.$/, "").toLowerCase() === "nothing" ? "nothing" : "saved");
+}
+function checkpointHtml(c) {
+  const key = `${c.sid}:${c.id}`, open = NOTE_OPEN.has(key), why = CKPT_WHY[(c.checkpoint || {}).why] || "";
+  return `<div class="vnote ckpt${open ? " open" : ""}"><button type="button" class="vhead" data-note="${esc(key)}" aria-expanded="${open}" title="Orbit asked the bot to save what will still be true next week (MEMORY.md, its handoff)">` +
+    `${I("chev", 11)}${I("pin", 13)}<span class="vt">Checkpoint · ${esc(checkpointOutcome(c))}</span><span class="vsum">${esc(why)}</span>` +
+    `<span class="when">${dayTime(c.time)}</span></button>` +
+    (open ? `<div class="md">${renderMd(c.answer || c.live || c.error || "")}</div>` : "") + `</div>`;
+}
 function cardHtml0(c) {
   if (c.kind === "note") return noteHtml(c);
+  if (c.kind === "checkpoint") return checkpointHtml(c);
   if (typeof isAside === "function" && isAside(c)) return asideLineHtml(c);  // (asked in place: one folded line here, asides.js)
   const active = ACTIVE.has(c.state);
   const tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
   return `
     ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req">
-      <div class="bubble">${originHtml(c.origin)}${reqBody(c)}
+      <div class="bubble">${originHtml(c.origin)}${memoryHtml(c)}${reqBody(c)}
       <div class="meta">
         <button data-linkreq="${c.id}" title="Copy a link to this request">${I("link", 11)}link</button>
         <button data-copyreq="${c.id}" title="Copy the request's text">${I("copy", 11)}copy</button>
@@ -520,7 +544,7 @@ function noteCard(c) {
   if (s) { refreshTree(s.cwd, true); if (s.id === S.current) pollReview(); }  // the agent may have changed files
   if (S.vault) { loadNoteNames(); if (S.left.shown && S.left.tab === "notes") refreshTree(S.vault, true); }  // or notes (orbit-agent note)
   if (EMBED_REVIEW && s && s.id === EMBED.sid) loadReview();
-  if (EMBED || !s || (c.sid === S.current && !S.file && !document.hidden)) return;
+  if (EMBED || !s || (c.sid === S.current && !S.file && !document.hidden) || c.kind === "checkpoint") return;  // (a checkpoint: Orbit's, no news)
   S.notes = [{ sid: c.sid, cid: c.id, name: s.name, state: c.state, time: c.finished || Date.now() / 1000, ...(c.kind === "auto" ? { auto: true } : {}),
                text: oneLine(c.state === "error" ? c.error : c.answer).slice(0, 160) },
              ...S.notes.filter(n => !(n.sid === c.sid && n.cid === c.id))].slice(0, 50);

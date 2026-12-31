@@ -40,7 +40,7 @@ PREFIX = re.compile(r'\(from session "([^"]*)"(?: on ([\w.-]+))?\)')
 def source(c: dict) -> str:
     o = c.get("origin") or {}
     text = c.get("text") or ""
-    if c.get("kind") == "auto":
+    if c.get("kind") in ("auto", "checkpoint"):  # (a bot's checkpoint: Orbit's own turn)
         return "auto"
     if o.get("label") == "Voice":
         return "voice"

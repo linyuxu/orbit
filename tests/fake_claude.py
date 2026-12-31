@@ -23,6 +23,10 @@ without spending API calls. Behaviour per request text:
   "wake ..."  like bgagent, but the subagent's task notification wakes it for a turn of its own (no request): it
               says something, reads a file ($FAKE_WAKE_SLOW s, 1.5), launches a background subagent of its own
               (which works and reports after that turn) and answers; a message sent meanwhile is folded into it
+  "ctx N ..." from now on its turns read N tokens of context (usage), its window $FAKE_WINDOW (200000)
+  "/compact"  compacts (status compacting, compact_boundary with post_tokens 3000: the context is 3000 after)
+  "Checkpoint: ..." a bot's checkpoint: "nothing" when its folder has .fake-ckpt-nothing, else a dated line added to
+              MEMORY.md and "Saved."
   anything else: one Bash step, then "answer: <text>"
 $FAKE_SCRIPT (a JSON file: [{"match", "steps": [{"tool", "input", "out"} | {"text"}], "answer", "hold"}]): a request
 whose text starts with a "match" plays that instead (docs/make_screenshots.py: the README's pictures); $FAKE_MODEL
@@ -89,9 +93,12 @@ def log(obj):
         f.write(json.dumps(obj) + "\n")
 
 
+CTX = [1000]  # the context its turns read ("ctx N" sets it)
+
+
 def assistant(content):
     m = {"type": "assistant", "message": {"role": "assistant", "model": os.environ.get("FAKE_MODEL", "fake-1"), "content": content,
-                                          "usage": {"input_tokens": 10, "cache_read_input_tokens": 1000}},
+                                          "usage": {"input_tokens": 10, "cache_read_input_tokens": CTX[0]}},
          "parent_tool_use_id": None, "session_id": sid}
     out(m)
     log({"type": "assistant", "message": m["message"]})
@@ -223,7 +230,8 @@ def bg_command(tid, task="bc1", what="Run the suite"):
 
 def result(text, ok=True, subtype=None):
     out({"type": "result", "subtype": subtype or ("success" if ok else "error_during_execution"),
-         "is_error": not ok, "result": text, "session_id": sid})
+         "is_error": not ok, "result": text, "session_id": sid,
+         "modelUsage": {os.environ.get("FAKE_MODEL", "fake-1"): {"contextWindow": int(os.environ.get("FAKE_WINDOW", "200000"))}}})
 
 
 def scripted(text):
@@ -265,6 +273,32 @@ def _handle(text, n):
                 time.sleep(0.1)
         assistant([{"type": "text", "text": play["answer"]}])
         result(play["answer"])
+        return
+    if text.startswith("ctx "):  # its context from now on
+        try:
+            CTX[0] = int(text.split()[1])
+        except (IndexError, ValueError):
+            pass
+    if text.strip() == "/compact":  # as Claude Code: compacting, the boundary (its size after), the result
+        out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid})
+        time.sleep(0.2)
+        pre, CTX[0] = CTX[0], 3000
+        b = {"type": "system", "subtype": "compact_boundary", "session_id": sid,
+             "compact_metadata": {"trigger": "manual", "pre_tokens": pre, "post_tokens": 3000}}
+        out(b)
+        log(b)
+        out({"type": "system", "subtype": "status", "status": None, "session_id": sid})
+        result("")
+        return
+    if text.startswith("Checkpoint: "):  # a bot's checkpoint (orbit/desk/bots.py)
+        if os.path.exists(".fake-ckpt-nothing"):
+            answer = "nothing"
+        else:
+            with open("MEMORY.md", "a") as f:
+                f.write(f"- {datetime.now().date()}: a fact from turn {n}\n")
+            answer = "Saved."
+        assistant([{"type": "text", "text": answer}])
+        result(answer)
         return
     if text.startswith("permask"):  # a Bash call the mode does not allow: the host answers
         r = can_use_tool("Bash", {"command": "rm -rf build", "description": "Remove build"}, description="Remove build",
@@ -457,9 +491,11 @@ def main():
             raw = "".join(b.get("text", "") for b in msg["message"]["content"])
             with open(os.path.join(root, "inputs.log"), "a") as f:  # what the agent really received
                 f.write(json.dumps({"sid": sid, "text": raw, "pid": os.getpid()}) + "\n")
-            # Like a model, act on the user's text; the [orbit] context line comes first.
+            # Like a model, act on the user's text; the [orbit] context line comes first, then a bot's memory.
             if raw.startswith("[orbit] ") and "\n\n" in raw:
                 raw = raw.split("\n\n", 1)[1]
+            if raw.startswith("[orbit-memory]") and "[/orbit-memory]" in raw:
+                raw = raw.split("[/orbit-memory]", 1)[1].lstrip("\n")
             if running.is_set():
                 steered.append(raw)
             else:

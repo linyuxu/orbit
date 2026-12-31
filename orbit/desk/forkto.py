@@ -59,13 +59,15 @@ def turns_markdown(name: str, machine: str, cwd: str, harness: str, cards: list[
 
 
 def first_request(name: str, src_machine: str, src_cwd: str, file: str, same_folder: bool) -> str:
-    where = f"{src_machine or '那台 Mac'}" if src_machine else "这台 Mac"
+    where = src_machine or "this Mac"
     return "\n".join([
-        f'你在接续 {where} 上的 Orbit session "{name}"（文件夹 {src_cwd}）。只做交接，不要开始新的工作：',
-        f"1. 读 {file}：它的最近请求和回答（Orbit 写的交接记录）。",
-        "2. 跑 git status / git diff，核对这里的工作区和记录是否一致" +
-        ("" if same_folder else "（这是另一台机器或另一个文件夹：原来的改动不一定在这里，先确认有没有、要不要同步）") + "。",
-        "3. 用几句话汇报：在做什么、做到哪一步、这里的工作区有哪些未提交改动，然后等我的指令。",
+        f'You are taking over Orbit session "{name}" on {where} (folder {src_cwd}). Only take it over; start no new work:',
+        f"1. Read {file}: its latest requests and answers (the hand-over record Orbit wrote).",
+        "2. Run git status / git diff: does the working tree here match the record?" +
+        ("" if same_folder else " (Another machine or folder: its changes may not be here; check whether they are, "
+                                "and whether they should be synced.)"),
+        "3. Report in a few sentences what it was doing, how far it got and what the working tree here has "
+        "uncommitted, then wait for my instructions.",
     ])
 
 
