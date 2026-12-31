@@ -116,8 +116,28 @@ Current week (Fable): 0% used · resets Dec 14 at 7pm (America/Los_Angeles)
         self.assertIsNone(lim[0]["resets_at"])
 
     def test_grok_spend_from_its_ledgers_and_its_plan_when_it_says(self):
-        """Grok: the last week's turns of its sessions' ledgers (costUsdTicks, 10¹⁰ per USD), older turns left out;
-        its plan's window too when `grok usage --json` answers ok (on the shell route it refuses: no window)."""
+        """Grok: the last week's turns of its sessions' ledgers (costUsdTicks, 10¹⁰ per USD), older turns left out; its
+        plan's window from its agent's `_x.ai/billing` (ACP: initialize, then the extension; SuperGrok's weekly share),
+        else from `grok usage --json` when that answers ok (on the shell route it refuses: no window)."""
+        fake_src = r'''#!/usr/bin/env python3
+import json, os, sys
+mode = os.environ["FAKE_GROK"]
+if sys.argv[1:] == ["agent", "stdio"]:
+    for line in sys.stdin:
+        q = json.loads(line)
+        if q["method"] == "initialize":
+            r = {"result": {"protocolVersion": 1}}
+        elif q["method"] == "_x.ai/billing" and mode == "billing":
+            r = {"result": {"config": {"creditUsagePercent": 90.0, "currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY",
+                 "start": "2026-12-26T15:56:36+00:00", "end": "2027-01-02T15:56:36+00:00"}}, "subscription_tier": "SuperGrok"}}
+        else:
+            r = {"error": {"code": -32601, "message": "Method not found"}}
+        print(json.dumps({"jsonrpc": "2.0", "id": q["id"], **r}), flush=True)
+elif sys.argv[1:] == ["usage", "--json"] and mode == "usage":
+    print(json.dumps({"status": "ok", "plan": "Pro", "period": "weekly", "usedPercent": 42.5, "resetsAt": "2027-01-04T00:00:00Z"}))
+else:
+    print("Error: `grok usage` can't show your plan's usage here yet.", file=sys.stderr); sys.exit(1)
+'''
         with tempfile.TemporaryDirectory() as tmp:
             now = time.time()
             iso = lambda t: datetime.fromtimestamp(t).astimezone().isoformat()
@@ -125,17 +145,19 @@ Current week (Fable): 0% used · resets Dec 14 at 7pm (America/Los_Angeles)
             (d / "usage.json").write_text(json.dumps({"turns": [
                 {"endedAt": iso(now - 3600), "costUsdTicks": 25_000_000_000, "totalTokens": 1_500_000},
                 {"endedAt": iso(now - 9 * 86400), "costUsdTicks": 90_000_000_000, "totalTokens": 9}]}))
-            fake = Path(tmp, "grok")
-            fake.write_text("#!/bin/sh\necho 'Error: `grok usage` can'\"'\"'t show your plan'\"'\"'s usage here yet.' >&2; exit 1\n")
-            fake.chmod(0o755)
-            with mock.patch.dict(os.environ, {"GROK_HOME": tmp, "ORBIT_GROK_USAGE_BIN": str(fake)}):
+            fake = Path(tmp, "grok"); fake.write_text(fake_src); fake.chmod(0o755)
+            env = {"GROK_HOME": tmp, "ORBIT_GROK_USAGE_BIN": str(fake)}
+            with mock.patch.dict(os.environ, {**env, "FAKE_GROK": "none"}):
                 u = usage.grok_usage(now)
-                self.assertEqual(u["limits"], [])
-                self.assertEqual(u["quota"], "$2.50 in 7 days (1.5M tokens, 1 turns)")
-                fake.write_text("#!/bin/sh\necho '{\"status\":\"ok\",\"plan\":\"Pro\",\"period\":\"weekly\",\"usedPercent\":42.5,\"resetsAt\":\"2027-01-04T00:00:00Z\"}'\n")
+            self.assertEqual(u["limits"], [])
+            self.assertEqual(u["quota"], "$2.50 in 7 days (1.5M tokens, 1 turns)")
+            with mock.patch.dict(os.environ, {**env, "FAKE_GROK": "billing"}):
+                u = usage.grok_usage(now)
+            self.assertEqual((u["plan"], u["limits"][0]["label"], u["limits"][0]["used"]), ("SuperGrok", "wk", 90.0))
+            self.assertEqual(u["limits"][0]["resets_at"], datetime.fromisoformat("2027-01-02T15:56:36+00:00").timestamp())
+            with mock.patch.dict(os.environ, {**env, "FAKE_GROK": "usage"}):
                 u = usage.grok_usage(now)
             self.assertEqual((u["plan"], u["limits"][0]["label"], u["limits"][0]["used"]), ("Pro", "wk", 42.5))
-            self.assertEqual(u["limits"][0]["resets_at"], datetime.fromisoformat("2027-01-04T00:00:00+00:00").timestamp())
 
 
 class StreamTest(unittest.TestCase):

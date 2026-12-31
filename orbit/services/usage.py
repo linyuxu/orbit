@@ -6,8 +6,8 @@ account's windows now: Codex used anywhere, another machine, the app, the web; n
 (no app-server, an API key), the newest token_count event's `rate_limits` in this machine's rollout files, which is
 stale once Codex has been used elsewhere (the status bar said 20% with the account at 55%, 2026-12-04). agy (Antigravity): `agy -p /usage` prints its quota windows, one per line, tab-separated
 ("Gemini Models · Weekly Limit Remaining · 99% · 2026-12-01T04:52:00Z"); a local command too (no model call, no
-conversation made). Grok: what its sessions on this machine cost in the last week (its ledgers), and its plan's
-window when `grok usage --json` can say (grok_usage). OpenCode reports nothing (no plan of its own: each provider bills).
+conversation made). Grok: its plan's window from its agent's `_x.ai/billing` (ACP, no model call), and what its
+sessions on this machine cost in the last week (its ledgers) (grok_usage). OpenCode reports nothing (no plan of its own: each provider bills).
 
 Results are cached; a background thread refreshes them every REFRESH seconds once the page has asked.
 """
@@ -269,28 +269,81 @@ def _iso(t: str | None) -> float | None:
         return None
 
 
+def grok_billing(exe: list[str], timeout: float = 20) -> dict[str, Any] | None:
+    """The plan's window from Grok's agent: `grok agent stdio` (ACP), initialize, then its `_x.ai/billing` extension
+    ({config: {creditUsagePercent, currentPeriod: {type, start, end}}, subscription_tier}); no session, no model call.
+    `grok usage --json` says the same only on Grok's daemon route (it refuses on the shell route, 2026-12). None when
+    it cannot say."""
+    import select
+    try:
+        p = subprocess.Popen([*exe, "agent", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, bufsize=1)
+    except OSError:
+        return None
+    end = time.time() + timeout
+
+    def ask(i: int, method: str, params: dict) -> dict | None:
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n")
+        p.stdin.flush()
+        while time.time() < end:
+            if not select.select([p.stdout], [], [], max(0.0, end - time.time()))[0]:
+                return None
+            line = p.stdout.readline()
+            if not line:
+                return None
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("id") == i:
+                return d
+        return None
+    try:
+        if not ask(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}}):
+            return None
+        r = ask(2, "_x.ai/billing", {}) or {}
+        return r.get("result") if isinstance(r.get("result"), dict) else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        try:
+            p.kill(); p.wait(timeout=5)
+        except Exception:  # noqa: BLE001 - gone already
+            pass
+
+
 def grok_usage(now: float | None = None) -> dict[str, Any]:
-    """Grok: its plan's window from `grok usage --json`, when it can say (only on Grok's daemon route; on the shell
-    route it refuses, 2026-12), and in any case what this machine's Grok sessions cost in the last week. Grok keeps
-    each session's ledger (`grok usage SESSION` prints it) in ~/.grok/sessions/<folder>/<id>/usage.json: turns with
-    endedAt and costUsdTicks (10¹⁰ per USD). Read straight from the files: one `grok usage` per session is too slow
-    for a few hundred sessions every 5 minutes."""
+    """Grok: its plan's window (grok_billing: SuperGrok's weekly credit share and when the week ends; else `grok usage
+    --json` where it answers), and what this machine's Grok sessions cost in the last week. Grok keeps each session's
+    ledger (`grok usage SESSION` prints it) in ~/.grok/sessions/<folder>/<id>/usage.json: turns with endedAt and
+    costUsdTicks (10¹⁰ per USD). Read straight from the files: one `grok usage` per session is too slow for a few
+    hundred sessions every 5 minutes."""
     now = now or time.time()
     exe = shlex.split(os.environ.get("ORBIT_GROK_USAGE_BIN") or "grok")
     home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
     if not shutil.which(exe[0]) and not (home / "sessions").is_dir():
         return {"missing": True}
     limits, plan = [], ""
-    try:
-        r = subprocess.run([*exe, "usage", "--json"], capture_output=True, text=True, timeout=20)
-        j = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip().startswith("{") else {}
-    except (OSError, subprocess.SubprocessError, ValueError):
-        j = {}
-    if j.get("status") == "ok" and j.get("usedPercent") is not None:
-        plan = str(j.get("plan") or "")
-        period = str(j.get("period") or "")
-        limits.append({"label": {"weekly": "wk", "monthly": "mo"}.get(period, period or "plan"), "window": period or "plan",
-                       "used": float(j["usedPercent"]), "resets_at": _iso(j.get("resetsAt")), "resets_text": ""})
+    b = grok_billing(exe) if shutil.which(exe[0]) else None
+    cfg = (b or {}).get("config") or {}
+    if cfg.get("creditUsagePercent") is not None:
+        per = cfg.get("currentPeriod") or {}
+        kind = str(per.get("type") or "").replace("USAGE_PERIOD_TYPE_", "").lower()
+        plan = str((b or {}).get("subscription_tier") or "")
+        limits.append({"label": {"weekly": "wk", "monthly": "mo", "daily": "day"}.get(kind, kind or "plan"), "window": kind or "plan",
+                       "used": float(cfg["creditUsagePercent"]), "resets_at": _iso(per.get("end") or cfg.get("billingPeriodEnd")),
+                       "resets_text": ""})
+    else:
+        try:
+            r = subprocess.run([*exe, "usage", "--json"], capture_output=True, text=True, timeout=20)
+            j = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip().startswith("{") else {}
+        except (OSError, subprocess.SubprocessError, ValueError):
+            j = {}
+        if j.get("status") == "ok" and j.get("usedPercent") is not None:
+            plan = str(j.get("plan") or "")
+            period = str(j.get("period") or "")
+            limits.append({"label": {"weekly": "wk", "monthly": "mo"}.get(period, period or "plan"), "window": period or "plan",
+                           "used": float(j["usedPercent"]), "resets_at": _iso(j.get("resetsAt")), "resets_text": ""})
     since, cost, tokens, turns = now - GROK_DAYS * 86400, 0, 0, 0
     for f in glob.glob(str(home / "sessions" / "*" / "*" / "usage.json")):
         try:
