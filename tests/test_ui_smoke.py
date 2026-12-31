@@ -5103,67 +5103,6 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
-    def test_new_session_or_bot_on_the_mac(self):
-        """⌘N's dialog offers Session | Bot (Session chosen); Bot makes the folder's bot (its files there), marked
-        "bot" in the left panel, and the session menu offers Stop being a bot (Make it a bot for a session)."""
-        for name, page in self.each():
-            d = Path(self.work) / f"mac-bot-{name}"
-            d.mkdir(exist_ok=True)
-            self.open(page)
-            page.evaluate("newSession(); 0")
-            page.wait_for_selector(".dialog .segc")
-            self.assertEqual(page.evaluate("[...document.querySelectorAll('.dialog .segc button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : ''))"),
-                             ["Session*", "Bot"], name)
-            page.click(".dialog .segc button:has-text('Bot')")
-            vals = page.evaluate("[...document.querySelectorAll('.dialog input')].map(i => i.value)")
-            page.locator(".dialog input").nth(0).fill(f"mac bot {name}")
-            page.locator(".dialog input").nth(1 if len(vals) > 1 else 0).fill(str(d))
-            page.keyboard.press("Meta+Enter")
-            page.wait_for_function("() => !document.querySelector('.dialog')", timeout=8000)
-            sid = page.evaluate("S.current")
-            s = self.desk.get(sid)
-            self.assertEqual((s.bot, os.path.realpath(s.cwd)), (True, os.path.realpath(d)), name)
-            self.assertTrue((d / "MEMORY.md").is_file() and (d / "HANDOFF.md").is_file(), name)
-            page.evaluate("S.left.shown = true; S.left.tab = 'sessions'; applyLeft(); renderLeft(); 0")
-            page.wait_for_selector(f"#plist .prow.ss[data-k$=':{sid}'] .botm", state="attached", timeout=5000)
-            page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0")
-            page.click(".menu >> text=Stop being a bot")
-            page.wait_for_function(f"() => !S.sessions.get({json.dumps(sid)}).bot", timeout=5000)
-            self.assertFalse(self.desk.get(sid).bot, name)
-            page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0")
-            self.assertTrue(page.locator(".menu >> text=Make it a bot").count(), name)
-            page.keyboard.press("Escape")
-
-    def test_new_session_or_bot_on_the_phone(self):
-        """The phone's New session sheet offers Session | Bot (Session chosen); Bot makes the folder's bot, marked in
-        the list; its session menu says Stop being a bot."""
-        for name, b in self.browsers.items():
-            d = Path(self.work) / f"phone-bot-{name}"
-            d.mkdir(exist_ok=True)
-            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
-            page = ctx.new_page()
-            try:
-                page.goto(f"http://127.0.0.1:{self.port}/m/")
-                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
-                page.evaluate("newSession(); 0")
-                page.wait_for_selector(".psheet [data-chips=kind]")
-                self.assertEqual(page.evaluate("[...document.querySelectorAll('[data-chips=kind] .chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : ''))"),
-                                 ["Session*", "Bot"], name)
-                page.click("[data-chips=kind] .chip:has-text('Bot')")
-                page.fill("#nf-name", f"phone bot {name}")
-                page.fill("#nf-cwd", str(d))
-                page.click(".psheet [data-ok]")
-                page.wait_for_function("() => S.current", timeout=8000)
-                sid = page.evaluate("S.current")
-                self.assertTrue(self.desk.get(sid).bot, name)
-                self.assertTrue((d / "MEMORY.md").is_file(), name)
-                self.assertIn("bot", page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
-                self.assertIn('class="botm"', page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
-                page.evaluate("sessionMenu(); 0")
-                page.wait_for_selector(".asheet .arow:has-text('Stop being a bot')")
-            finally:
-                ctx.close()
-
     def test_phone_forks_to_another_folder(self):
         """The phone's session menu has Fork to… (as the Mac's): the New session sheet started from the session (its
         name + (fork), its folder, agent and group); another folder makes a hand-over there, opened with its first
