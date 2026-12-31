@@ -166,6 +166,14 @@ class AcpDriver(ProcessDriver):
     def models(cls) -> list[dict[str, str]]:
         return list(cls.entry.get("models") or [])
 
+    @classmethod
+    def usage(cls):
+        """Grok's, when it is the Grok preset (services/usage.py grok_usage); other ACP agents report nothing."""
+        if cls.entry.get("id") != "grok":
+            return None
+        from orbit.services.usage import grok_usage
+        return grok_usage()
+
     # ------------------------------------------------------------------ process
     def program(self) -> list[str]:
         return list(self.entry["command"])

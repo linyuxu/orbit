@@ -115,6 +115,28 @@ Current week (Fable): 0% used · resets Dec 14 at 7pm (America/Los_Angeles)
         lim = usage.parse_agy("Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n")
         self.assertIsNone(lim[0]["resets_at"])
 
+    def test_grok_spend_from_its_ledgers_and_its_plan_when_it_says(self):
+        """Grok: the last week's turns of its sessions' ledgers (costUsdTicks, 10¹⁰ per USD), older turns left out;
+        its plan's window too when `grok usage --json` answers ok (on the shell route it refuses: no window)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            now = time.time()
+            iso = lambda t: datetime.fromtimestamp(t).astimezone().isoformat()
+            d = Path(tmp, "sessions", "%2Fw", "s1"); d.mkdir(parents=True)
+            (d / "usage.json").write_text(json.dumps({"turns": [
+                {"endedAt": iso(now - 3600), "costUsdTicks": 25_000_000_000, "totalTokens": 1_500_000},
+                {"endedAt": iso(now - 9 * 86400), "costUsdTicks": 90_000_000_000, "totalTokens": 9}]}))
+            fake = Path(tmp, "grok")
+            fake.write_text("#!/bin/sh\necho 'Error: `grok usage` can'\"'\"'t show your plan'\"'\"'s usage here yet.' >&2; exit 1\n")
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {"GROK_HOME": tmp, "ORBIT_GROK_USAGE_BIN": str(fake)}):
+                u = usage.grok_usage(now)
+                self.assertEqual(u["limits"], [])
+                self.assertEqual(u["quota"], "$2.50 in 7 days (1.5M tokens, 1 turns)")
+                fake.write_text("#!/bin/sh\necho '{\"status\":\"ok\",\"plan\":\"Pro\",\"period\":\"weekly\",\"usedPercent\":42.5,\"resetsAt\":\"2027-01-04T00:00:00Z\"}'\n")
+                u = usage.grok_usage(now)
+            self.assertEqual((u["plan"], u["limits"][0]["label"], u["limits"][0]["used"]), ("Pro", "wk", 42.5))
+            self.assertEqual(u["limits"][0]["resets_at"], datetime.fromisoformat("2027-01-04T00:00:00+00:00").timestamp())
+
 
 class StreamTest(unittest.TestCase):
     def test_partial_messages_become_deltas(self):

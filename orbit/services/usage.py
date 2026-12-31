@@ -6,7 +6,8 @@ account's windows now: Codex used anywhere, another machine, the app, the web; n
 (no app-server, an API key), the newest token_count event's `rate_limits` in this machine's rollout files, which is
 stale once Codex has been used elsewhere (the status bar said 20% with the account at 55%, 2026-12-04). agy (Antigravity): `agy -p /usage` prints its quota windows, one per line, tab-separated
 ("Gemini Models · Weekly Limit Remaining · 99% · 2026-12-01T04:52:00Z"); a local command too (no model call, no
-conversation made). OpenCode reports nothing (no plan of its own: each provider bills).
+conversation made). Grok: what its sessions on this machine cost in the last week (its ledgers), and its plan's
+window when `grok usage --json` can say (grok_usage). OpenCode reports nothing (no plan of its own: each provider bills).
 
 Results are cached; a background thread refreshes them every REFRESH seconds once the page has asked.
 """
@@ -256,6 +257,58 @@ def agy_usage() -> dict[str, Any]:
         return {"id": "agy", "label": "Antigravity", "missing": True} if r.returncode == 2 else \
             {"id": "agy", "label": "Antigravity", "error": (r.stderr or r.stdout).strip()[:200], "asof": time.time(), "limits": []}
     return {"id": "agy", "label": "Antigravity", "asof": time.time(), "limits": limits}
+
+
+GROK_DAYS = 7  # the spend Grok's own ledgers show: its sessions' turns of the last week
+
+
+def _iso(t: str | None) -> float | None:
+    try:
+        return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp() if t else None
+    except ValueError:
+        return None
+
+
+def grok_usage(now: float | None = None) -> dict[str, Any]:
+    """Grok: its plan's window from `grok usage --json`, when it can say (only on Grok's daemon route; on the shell
+    route it refuses, 2026-12), and in any case what this machine's Grok sessions cost in the last week. Grok keeps
+    each session's ledger (`grok usage SESSION` prints it) in ~/.grok/sessions/<folder>/<id>/usage.json: turns with
+    endedAt and costUsdTicks (10¹⁰ per USD). Read straight from the files: one `grok usage` per session is too slow
+    for a few hundred sessions every 5 minutes."""
+    now = now or time.time()
+    exe = shlex.split(os.environ.get("ORBIT_GROK_USAGE_BIN") or "grok")
+    home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+    if not shutil.which(exe[0]) and not (home / "sessions").is_dir():
+        return {"missing": True}
+    limits, plan = [], ""
+    try:
+        r = subprocess.run([*exe, "usage", "--json"], capture_output=True, text=True, timeout=20)
+        j = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip().startswith("{") else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        j = {}
+    if j.get("status") == "ok" and j.get("usedPercent") is not None:
+        plan = str(j.get("plan") or "")
+        period = str(j.get("period") or "")
+        limits.append({"label": {"weekly": "wk", "monthly": "mo"}.get(period, period or "plan"), "window": period or "plan",
+                       "used": float(j["usedPercent"]), "resets_at": _iso(j.get("resetsAt")), "resets_text": ""})
+    since, cost, tokens, turns = now - GROK_DAYS * 86400, 0, 0, 0
+    for f in glob.glob(str(home / "sessions" / "*" / "*" / "usage.json")):
+        try:
+            if os.path.getmtime(f) < since:
+                continue
+            ts = json.loads(Path(f).read_text()).get("turns") or []
+        except (OSError, ValueError):
+            continue
+        for t in ts:
+            at = _iso(t.get("endedAt"))
+            if at is not None and at >= since:
+                cost += int(t.get("costUsdTicks") or 0); tokens += int(t.get("totalTokens") or 0); turns += 1
+    out: dict[str, Any] = {"plan": plan, "limits": limits, "asof": now}
+    if turns:
+        out["quota"] = f"${cost / 1e10:,.2f} in {GROK_DAYS} days ({tokens / 1e6:,.1f}M tokens, {turns} turns)"
+    elif not limits:
+        out["quota"] = f"nothing in {GROK_DAYS} days"
+    return out
 
 
 class Usage:

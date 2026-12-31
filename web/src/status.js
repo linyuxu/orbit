@@ -134,7 +134,7 @@ function usagePop(keep = false) {
       limRows(h) +
       (h.quota ? `<span class="lim uq">${esc(h.quota)}</span>` : "") +
       `</div>`).join("") : `<div class="ur">No harness reported its usage yet.</div>`) + voicePopRow() +
-    `<div class="foot">Claude: its /usage (no model call) · Codex: its last turn's rate limits${(USAGE.harnesses || []).some(h => h.id === "agy") ? " · Antigravity: its /usage" : ""}${voiceUse() ? " · OpenAI: Orbit's own calls, by what GPT Live reported (an API key cannot read the account)" : ""}${USAGE.at ? " · checked " + ago(USAGE.at) : ""}</div>`;
+    `<div class="foot">Claude: its /usage (no model call) · Codex: its last turn's rate limits${(USAGE.harnesses || []).some(h => h.id === "agy") ? " · Antigravity: its /usage" : ""}${(USAGE.harnesses || []).some(h => h.id === "grok") ? " · Grok: what its sessions on this Mac cost (its ledgers), its plan's share when Grok can say" : ""}${voiceUse() ? " · OpenAI: Orbit's own calls, by what GPT Live reported (an API key cannot read the account)" : ""}${USAGE.at ? " · checked " + ago(USAGE.at) : ""}</div>`;
   const r = $("#sb-usage").getBoundingClientRect(), k = rectScale();
   pop.style.left = Math.max(8, Math.min(innerWidth / S.zoom - 390, r.left / k)) + "px";
   pop.style.bottom = (innerHeight / S.zoom - r.top / k + 6) + "px";
