@@ -46,15 +46,31 @@ def _label(window: str) -> str:
 
 
 def _resets_at(text: str, now: datetime | None = None) -> float | None:
-    """'Nov 22 at 2am (America/Los_Angeles)' / '4:30pm' → an epoch (local time; the next such moment)."""
-    now = now or datetime.now()
+    """'Jan 4, 2027 at 7pm (America/Los_Angeles)' (since 2026-12: with the year) / 'Nov 22 at 2am (…)' / '4:30pm' → an
+    epoch: in the zone named in brackets (else local time); without a date, the next such moment."""
+    m = re.search(r"\(([^()]+)\)\s*$", text or "")
+    tz = None
+    if m:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(m.group(1).strip())
+        except Exception:  # noqa: BLE001 - not a zone name: local time
+            tz = None
+    now = now or datetime.now(tz)
+    if tz is not None and now.tzinfo is None:
+        now = now.replace(tzinfo=tz)
     t = re.sub(r"\s*\(.*\)\s*$", "", text or "").strip().replace(" at ", " ")
-    for fmt in ("%b %d %I%p", "%b %d %I:%M%p", "%B %d %I%p", "%B %d %I:%M%p", "%I%p", "%I:%M%p", "%b %d"):
+    for fmt in ("%b %d, %Y %I%p", "%b %d, %Y %I:%M%p", "%B %d, %Y %I%p", "%B %d, %Y %I:%M%p", "%b %d, %Y",
+                "%b %d %I%p", "%b %d %I:%M%p", "%B %d %I%p", "%B %d %I:%M%p", "%I%p", "%I:%M%p", "%b %d"):
         try:
             d = datetime.strptime(t.upper() if "%p" in fmt else t, fmt)
         except ValueError:
             continue
-        if "%b" in fmt or "%B" in fmt:
+        if now.tzinfo is not None:
+            d = d.replace(tzinfo=now.tzinfo)
+        if "%Y" in fmt:
+            pass
+        elif "%b" in fmt or "%B" in fmt:
             d = d.replace(year=now.year)
             if d < now - timedelta(days=1):
                 d = d.replace(year=now.year + 1)

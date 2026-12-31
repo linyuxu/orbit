@@ -46,8 +46,15 @@ Current week (Fable): 0% used · resets Dec 14 at 7pm (America/Los_Angeles)
     def test_resets_parsing(self):
         now = datetime(2026, 11, 21, 13, 0)
         self.assertEqual(datetime.fromtimestamp(usage._resets_at("4:30pm", now)), datetime(2026, 11, 21, 16, 30))
-        self.assertEqual(datetime.fromtimestamp(usage._resets_at("9am (UTC)", now)), datetime(2026, 11, 22, 9, 0))
+        from datetime import timezone
+        from zoneinfo import ZoneInfo
+        self.assertEqual(usage._resets_at("9am (UTC)", now), datetime(2026, 11, 22, 9, 0, tzinfo=timezone.utc).timestamp())  # (its zone)
         self.assertIsNone(usage._resets_at("whenever", now))
+        # Since 2026-12 the date has its year ("resets Jan 4, 2027 at 7pm (…)"): it was not read, so no "Resets in" showed
+        self.assertEqual(usage._resets_at("Jan 4, 2027 at 7pm (America/Los_Angeles)", now),
+                         datetime(2027, 1, 4, 19, 0, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
+        u = usage.parse_claude("Current week (all models): 17% used · day 3 of 7 · resets Jan 4, 2027 at 7pm (America/Los_Angeles)\n")
+        self.assertEqual(u["limits"][0]["resets_at"], datetime(2027, 1, 4, 19, 0, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
 
     def test_agy_usage_lines(self):
         """agy -p /usage (Antigravity): tab-separated windows, "Remaining" turned into used, the tightest first; a fake
