@@ -702,7 +702,8 @@ body.vcall #toast { bottom:calc(268px + var(--sab)); }  /* (over the call view, 
 #foot.vcall { position:absolute; left:0; right:0; bottom:0; pointer-events:none;
   background:linear-gradient(to bottom, transparent 0, transparent calc(100% - var(--callsolid, 170px) - 36px),
     color-mix(in srgb, var(--bg) 92%, transparent) calc(100% - var(--callsolid, 170px)), var(--bg) calc(100% - var(--callsolid, 170px) + 18px)); }
-#foot.vcall :is(.vcctl, .vcst, #jump, #callbar) { pointer-events:auto; }
+#foot.vcall :is(.vcctl, .vcst, #jump, #callbar, #agentbar) { pointer-events:auto; }
+#callview > #agentbar { align-self:stretch; margin:6px 0 2px; }  /* (in a call: in the solid part, under the orb; m-voice.js) */
 body.vcall #conv { padding-bottom:calc(var(--callfoot, 290px) - var(--callorb, 120px)); }
 /* Landscape (a phone on its side): the call view in one row, so the conversation keeps some height. */
 @media (orientation: landscape) and (max-height: 500px) {

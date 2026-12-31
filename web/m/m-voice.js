@@ -19,8 +19,9 @@ VOICE_UI.bars = [...$$("#callbtn .wb"), ...$$("#callbar .wb")];
 const GYRO = makeGyro($("#callview .vorb"));
 /* The call view's height, the orb's and the solid part's (the state and the buttons), for the conversation under it. */
 function callFootSize() {
-  const f = $("#foot"), v = $("#vconv"), orb = $("#callview .vorb"), st = $("#callview .vcst");
+  const f = $("#foot"), v = $("#vconv"), orb = $("#callview .vorb"), ab = $("#callview > #agentbar");
   if (!f.classList.contains("vcall")) return;
+  const st = ab && !ab.hidden ? ab : $("#callview .vcst");  // (the solid part starts at the agents' bar when it shows)
   v.style.setProperty("--callfoot", f.offsetHeight + "px");
   v.style.setProperty("--callorb", Math.round(orb.getBoundingClientRect().bottom - f.getBoundingClientRect().top) + "px");
   v.style.setProperty("--callsolid", Math.round(f.getBoundingClientRect().bottom - st.getBoundingClientRect().top) + "px");
@@ -70,7 +71,13 @@ function renderVoice() {
   const was = $("#foot").classList.contains("vcall");
   $("#foot").classList.toggle("vcall", view);
   document.body.classList.toggle("vcall", view);
-  if (view !== was) { callFootSize(); if (typeof stick === "function") requestAnimationFrame(stick); }  // (the conversation's end moved: still at it)
+  if (view !== was) {
+    /* The running-agents bar joins the call's solid part (between the orb and the state): above the orb it floated
+       over the conversation's text, where a touch could not reach it. Back above the call bar when the view closes. */
+    const ab = $("#agentbar");
+    if (view) cv.insertBefore(ab, $("#callview .vcst")); else $("#foot").insertBefore(ab, $("#callbar"));
+    callFootSize(); if (typeof stick === "function") requestAnimationFrame(stick);  // (the conversation's end moved: still at it)
+  }
   GYRO.run(view && !document.hidden);
   const word = on ? VOICE_WORD[VOICE.phase] : "";
   $("#callview .vcst").innerHTML = !view ? "" : !live ? esc(word)

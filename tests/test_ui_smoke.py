@@ -6132,9 +6132,21 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 self.assertGreater(last[1], orb[0], name)  # (the end beside the orb, not above all of it)
                 hit = page.evaluate(f"(() => {{ const r = document.querySelector('#vcend').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#vcend') !== null; }})()")
                 self.assertTrue(hit, name)
+                # The running-agents bar: in the call's solid part (under the orb, above the state), on the page's
+                # colour and answering a tap; it floated over the conversation's text before.
+                page.evaluate("""(() => { const ab = document.querySelector('#agentbar');
+                  ab.innerHTML = '<button class="agrow"><span class="agtype">general-purpose</span><span class="agtask">Bash sleep 560</span></button>';
+                  ab.hidden = false; })(); 0"""); page.wait_for_timeout(300)
+                ab, st = box("#agentbar"), box("#callview .vcst")
+                self.assertGreaterEqual(ab[0], box("#callview .vorb")[1] - 1, name)
+                self.assertLessEqual(ab[1], st[0] + 1, name)
+                hit = page.evaluate("(() => { const r = document.querySelector('#agentbar .agrow').getBoundingClientRect(); return !!document.elementFromPoint(r.left + 20, r.top + r.height / 2).closest('#agentbar'); })()")
+                self.assertTrue(hit, name)
                 if name == "webkit":
                     page.screenshot(path="/tmp/orbit-call-float.png")
                 page.evaluate("VOICE.phase = 'idle'; renderVoice(); 0"); page.wait_for_timeout(300)
+                self.assertTrue(page.evaluate("document.querySelector('#agentbar').nextElementSibling.id === 'callbar'"), name)  # (back in its place)
+                page.evaluate("document.querySelector('#agentbar').hidden = true; 0"); page.wait_for_timeout(200)
                 self.assertAlmostEqual(box("#conv")[1], conv0[1], delta=2, msg=name)
             finally:
                 ctx.close()
