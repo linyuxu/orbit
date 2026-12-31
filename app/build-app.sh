@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Orbit.app: compile the Tauri shell, wrap it in a macOS bundle, sign it ad hoc, install it.
+# Build Orbit.app: compile the Tauri shell, wrap it in a macOS bundle, sign it (a fixed identity: see below), install it.
 #   app/build-app.sh            → dist/Orbit.app, copied to ~/Applications/Orbit.app
 #   app/build-app.sh --no-install
 #   app/build-app.sh --name "Orbit Lab" --port 8780 --state ~/.orbit-lab
@@ -91,7 +91,21 @@ $ENVDICT
 </dict>
 </plist>
 EOF
-codesign --force --deep --sign - "$OUT" >/dev/null 2>&1 || echo "warning: ad-hoc signing failed" >&2
+# Signed with one fixed identity, so macOS privacy grants (Screen Recording, Accessibility…) survive a rebuild: TCC keeps
+# the app's designated requirement, which for an ad-hoc signature is the build's own cdhash (new on every build).
+# $ORBIT_SIGN_IDENTITY (a name or SHA-1 from `security find-identity -v -p codesigning`), else the keychain's first
+# "Apple Development" identity (Xcode makes one for any Apple ID, free), else ad hoc (grants then last one build).
+IDENTITY=${ORBIT_SIGN_IDENTITY:-}
+if [ -z "$IDENTITY" ]; then
+  IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*/\1/p' | head -1)
+fi
+if [ -n "$IDENTITY" ] && codesign --force --deep --sign "$IDENTITY" "$OUT" >/dev/null 2>&1; then
+  echo "signed with $(codesign -dvv "$OUT" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+else
+  [ -n "$IDENTITY" ] && echo "warning: signing with $IDENTITY failed; signing ad hoc (privacy grants last one build)" >&2
+  [ -z "$IDENTITY" ] && echo "note: no code-signing identity (ORBIT_SIGN_IDENTITY, or an Apple Development one): signed ad hoc, so privacy grants last one build" >&2
+  codesign --force --deep --sign - "$OUT" >/dev/null 2>&1 || echo "warning: ad-hoc signing failed" >&2
+fi
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 register() { [ -x "$LSREG" ] && "$LSREG" -f "$1" >/dev/null 2>&1 || true; }  # (macOS reads LSEnvironment anew)
 register "$OUT"

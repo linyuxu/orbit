@@ -127,6 +127,15 @@ app/build-app.sh        # builds dist/Orbit.app and installs ~/Applications/Orbi
 app/build-app.sh --name "Orbit Lab" --port 8780 --state ~/.orbit-lab   # a second app beside it (below)
 ```
 
+**Signing and privacy grants.**
+- The app is signed with one fixed identity, so macOS keeps its privacy grants (Screen Recording, Accessibility, Microphone…) across rebuilds:
+  - `$ORBIT_SIGN_IDENTITY` (a name or SHA-1 from `security find-identity -v -p codesigning`) if it is set;
+  - otherwise the keychain's first "Apple Development" identity (Xcode → Settings → Accounts makes one for any Apple ID, free).
+- Without either, the app is signed ad hoc, and macOS forgets every grant at the next build.
+- The build prints which identity it used.
+- Coming from an ad-hoc build: remove Orbit from each list in System Settings → Privacy & Security once (or run `tccutil reset ScreenCapture dev.orbit.desk`, and the same for `Accessibility`), then grant it again.
+- **Grants are Orbit's.** Every process Orbit starts (its server, the agents such as `claude`, and what they run, such as `screencapture`, `osascript` or `cliclick`) asks macOS as Orbit.app. So grant Orbit, not Terminal or the agent's binary.
+
 **A second instance** on the same Mac (to try a customized build without touching your sessions): `--name` gives the
 app its own name and bundle id, `--port` its server's port, `--state DIR` its folder (state, data, logs; `--home DIR`
 for the data alone). Outside the app the same is `$ORBIT_HOME` (Orbit's folder, default `~/.orbit`), `$ORBIT_PORT`
