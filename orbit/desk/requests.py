@@ -65,6 +65,8 @@ class Requests:
             pass  # its handed-off process is being read up to now: the queue moves once it is (ready)
         elif self.hs_restarting:
             pass  # the Harness Server is restarting: it starts once that is back (restart_harness_server)
+        elif self.handshaking(s):
+            pass  # its process is starting: the queue moves at ready (no second process)
         elif not s.driver or not s.driver.alive():
             self._start(s, resume=True)  # starting → ready pumps the queue
         else:
@@ -252,7 +254,7 @@ class Requests:
             raise ValueError(f"no request #{cid}")
         if c["state"] != "paused":
             raise ValueError(f"#{cid} is not paused")
-        if not s.catching_up and not self.hs_restarting and (not s.driver or not s.driver.alive()):
+        if not s.catching_up and not self.hs_restarting and not self.handshaking(s) and (not s.driver or not s.driver.alive()):
             self._start(s, resume=True)
         with self.lock:
             c["continued"] = True

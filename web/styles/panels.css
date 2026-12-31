@@ -23,8 +23,6 @@
 .prow { height:var(--row); display:flex; align-items:center; gap:7px; padding:0 8px 0 28px; border-radius:var(--r-s); color:var(--ink-2);
   font-size:calc(12px * var(--ui-k)); cursor:default; white-space:nowrap; }
 .prow .nm { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
-/* a bot session (orbit/desk/bots.py): a small, quiet word after its name */
-.botm { flex:none; font-size:calc(10px * var(--ui-k)); color:var(--ink-3); letter-spacing:.02em; }
 /* A session: its name line, and under it a faint preview (the last answer, or what it is doing) */
 .prow.ss { height:auto; min-height:40px; align-items:flex-start; padding-top:5px; padding-bottom:5px; }
 .prow.ss > .dot { margin-top:5px; }
@@ -53,6 +51,13 @@
 .smark .sdot.attn { background:var(--run); width:8px; height:8px; top:-3px; left:-3px; }
 .smark .sdot.warn { background:var(--smark-bg); box-shadow:inset 0 0 0 1.5px var(--run), 0 0 0 1.5px var(--smark-bg); }
 .smark.off .hlogo { filter:grayscale(1); opacity:.45; }
+/* A bot's mark (botIcon, brands.js): its agent's mark knocked out of a solid tile in the agent's colour */
+.btile { display:grid; place-items:center; border-radius:28%; background:var(--bc); }
+.hletter.round { border-radius:50%; }
+.botp { flex:none; padding:1px 5px; border-radius:7px; background:var(--bc); color:var(--panel); font-size:calc(8.5px * var(--ui-k)); font-weight:700; letter-spacing:.06em; line-height:1.35; }
+.stopped .botp { opacity:.5; }
+.smark.off .btile { filter:grayscale(1); opacity:.45; }
+.smark.off .btile .hlogo, .prow.ss.stopped .btile .hlogo { filter:none; opacity:1; }
 @keyframes smark-pulse { 0%, 100% { opacity:1; } 50% { opacity:.35; } }
 @media (prefers-reduced-motion: reduce) { .smark .sdot.run { animation:none; } }
 .prow.cur .smark, .prow.kc .smark { --smark-bg:var(--sel); }

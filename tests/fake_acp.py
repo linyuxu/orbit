@@ -10,6 +10,8 @@ What a prompt says decides what it does (its last line, the [orbit] line aside):
   "rejected: <id>"), or ends cancelled;
 - "think": a thought, then the answer;
 - "refuse": stopReason refusal;
+- "usage": Grok's usage of a model call (_x.ai/session_notification response_completed), then the answer;
+  "usage-acp": ACP's usage_update (used, size), then the answer;
 - anything else: a command step (echo hi), then "answer: <text>" in two chunks.
 session/load replays an old answer first (not a turn).
 """
@@ -94,6 +96,16 @@ def prompt(rid, text):
         done(rid)
     elif last == "refuse":
         done(rid, "refusal")
+    elif last == "usage":
+        out({"method": "_x.ai/session_notification", "params": {"sessionId": state["sid"], "update": {
+            "sessionUpdate": "response_completed", "usage": {"input_tokens": 1000, "output_tokens": 50,
+                                                            "cache_read_input_tokens": 20000, "cache_creation_input_tokens": 500}}}})
+        say("counted")
+        done(rid)
+    elif last == "usage-acp":
+        update({"sessionUpdate": "usage_update", "used": 30000, "size": 128000})
+        say("counted")
+        done(rid)
 
 
 for line in sys.stdin:
@@ -107,7 +119,9 @@ for line in sys.stdin:
         out({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}, "authMethods": []}})
     elif m == "session/new":
         state["sid"] = "fake-" + uuid.uuid4().hex[:8]
-        out({"id": rid, "result": {"sessionId": state["sid"]}})
+        out({"id": rid, "result": {"sessionId": state["sid"], "models": {"currentModelId": "m-1", "availableModels": [
+            {"modelId": "m-1", "name": "M 1", "_meta": {"totalContextTokens": 256000}},
+            {"modelId": "m-2", "name": "M 2", "_meta": {"totalContextTokens": 500000}}]}}})
     elif m == "session/load":
         state["sid"] = p.get("sessionId")
         say("an old answer, replayed")
@@ -118,7 +132,7 @@ for line in sys.stdin:
         text = " ".join(x.get("text", "") for x in p.get("prompt") or [])
         lines = text.split("\n")
         body = "\n".join(lines[1:] if lines and lines[0].startswith("[orbit] ") else lines).strip()
-        if body.split("\n")[-1] in ("slow", "fail", "die", "perm", "edit", "think", "refuse", "grok"):
+        if body.split("\n")[-1] in ("slow", "fail", "die", "perm", "edit", "think", "refuse", "grok", "usage", "usage-acp"):
             prompt(rid, text)
         else:
             log("inputs.log", {"conv": state["sid"], "text": body})

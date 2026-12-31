@@ -5103,6 +5103,74 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             finally:
                 ctx.close()
 
+    def test_a_scheduled_request_shows_as_the_schedulers(self):
+        """A request the scheduler sent ((schedule "NAME") TEXT, its origin kind "schedule") shows as its own: a clock
+        tile, Wake-up / Scheduled / Watch, the name and when, the text without the prefix, a watch's events as a list,
+        the journal as one line with a link (the Mac and the phone). An older one without the origin reads from its text."""
+        sid = self.new_session("scheduled one")["id"]
+        code, job = self.req("POST", "/api/schedules", {"name": "daily runs", "when": "weekdays 9am", "text": "Summarize last night's runs.", "sid": sid})
+        self.assertEqual(code, 200, job)
+        self.addCleanup(lambda: self.req("POST", f"/api/schedules/{job['id']}/delete", {}))
+        jr = str(Path(self.work, "journal-daily.md"))
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": '(schedule "daily runs") Summarize last night\'s runs.\n\nNew events (one per line):\nrun 41 done\nrun 42 failed'
+                 f"\n\nThis job's journal is {jr}: read it first; before you finish, append one entry (the time, what you did, what the next run should know).",
+                 "origin": {"kind": "schedule", "id": job["id"], "name": "daily runs", "when": "weekdays at 09:00", "watch": True}})
+        self.wait_card(sid, 1, ("completed",))
+        self.req("POST", f"/api/sessions/{sid}/send", {"text": '(schedule "wake: check the eval") check the eval timing'})
+        self.wait_card(sid, 2, ("completed",))
+        heads = "[...document.querySelectorAll('.req.sched .schedhead')].map(h => [...h.querySelectorAll('.sch-k, .sch-n, .sch-w')].map(x => x.textContent))"
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0"); page.wait_for_selector(".req.sched .schedhead")
+            self.assertEqual(page.evaluate(heads), [["Watch", "daily runs", "weekdays at 09:00"], ["Wake-up"]], name)
+            self.assertEqual(page.inner_text(".req.sched .rtext"), "Summarize last night's runs.", name)
+            self.assertEqual(page.evaluate("[...document.querySelectorAll('.schedev li')].map(x => x.textContent)"), ["run 41 done", "run 42 failed"], name)
+            self.assertEqual(page.get_attribute(".schedjr .fref", "data-fref"), jr, name)
+            self.assertEqual(page.evaluate("document.querySelectorAll('.req.sched')[1].querySelector('.rtext').textContent"), "check the eval timing", name)
+            # "Schedule ▾": that job unfolded at the bubble's foot; "More details": the Schedules beside, that job selected
+            page.evaluate("document.querySelector('.req.sched .schedhead').scrollIntoView({ block: 'center' })"); page.wait_for_timeout(150)
+            page.locator(".req.sched [data-schedtoggle]").first.dispatch_event("click"); page.wait_for_selector(".schedinfo .sp-grid")
+            info = page.inner_text(".schedinfo")
+            for want in ("on", "weekdays at 09:00", "Summarize last night's runs.", "More details"):
+                self.assertIn(want, info, name)
+            if name == "chromium":
+                page.locator(".card:has(.req.sched)").first.screenshot(path="/tmp/orbit-sched-card.png")
+            page.click(".schedinfo .sp-more"); page.wait_for_timeout(500)
+            self.assertEqual(page.evaluate("XV.cur"), job["id"], name)
+            page.evaluate("document.querySelector('.req.sched [data-schedtoggle]').click()"); page.wait_for_timeout(150)  # (folded again)
+            self.assertEqual(page.locator(".schedinfo").count(), 0, name)
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0"); page.wait_for_selector(".req.sched .schedhead")
+                self.assertEqual(page.evaluate(heads), [["Watch", "daily runs", "weekdays at 09:00"], ["Wake-up"]], name)
+                page.evaluate("document.querySelector('.req.sched .schedhead').scrollIntoView({ block: 'center' })"); page.wait_for_timeout(150)
+                page.locator(".req.sched [data-schedtoggle]").first.dispatch_event("click"); page.wait_for_selector(".schedinfo .sp-grid")
+                self.assertIn("weekdays at 09:00", page.inner_text(".schedinfo"), name)
+                if name == "webkit":
+                    page.locator(".req.sched").first.screenshot(path="/tmp/orbit-sched-phone.png")
+            finally:
+                ctx.close()
+
+    def test_a_build_adds_to_a_sessions_menu(self):
+        """registerSessionMenu (Req room #77): a build's items come after Rename in a session's menu; one provider that
+        throws is skipped (logged), the others' items still come; another machine's session or a Fleet helper asks none."""
+        sid = self.new_session("menu by a build")["id"]
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate("""orbit.registerSessionMenu(() => { throw new Error('a broken build'); });
+              orbit.registerSessionMenu(s => s.harness === 'claude' ? [{ label: 'Switch to Codex', run: () => { window.switched = s.id; } }] : []); 0""")
+            page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0"); page.wait_for_selector(".menu")
+            labels = page.evaluate("[...document.querySelectorAll('.menu .row, .menu [data-i]')].map(r => r.textContent.trim()).filter(Boolean)")
+            i = next(k for k, x in enumerate(labels) if x.startswith("Rename"))
+            self.assertTrue(labels[i + 1].startswith("Switch to Codex"), (name, labels[:4]))
+            page.click(".menu >> text=Switch to Codex"); page.wait_for_timeout(100)
+            self.assertEqual(page.evaluate("window.switched"), sid, name)
+            self.assertEqual(page.evaluate("[extSessionMenu({ harness: 'claude', fleet: true }).length, extSessionMenu({ harness: 'claude', remote: 'gpu' }).length]"), [0, 0], name)
+
     def test_new_session_or_bot_on_the_mac(self):
         """⌘N's dialog offers Session | Bot (Session chosen); Bot makes the folder's bot (its files there), marked
         "bot" in the left panel, and the session menu offers Stop being a bot (Make it a bot for a session)."""
@@ -5127,7 +5195,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual((s.bot, os.path.realpath(s.cwd)), (True, os.path.realpath(d)), name)
             self.assertTrue((d / "MEMORY.md").is_file() and (d / "HANDOFF.md").is_file(), name)
             page.evaluate("S.left.shown = true; S.left.tab = 'sessions'; applyLeft(); renderLeft(); 0")
-            page.wait_for_selector(f"#plist .prow.ss[data-k$=':{sid}'] .botm", state="attached", timeout=5000)
+            page.wait_for_selector(f"#plist .prow.ss[data-k$=':{sid}'] .smark.bot .btile", state="attached", timeout=5000)
             page.evaluate(f"tabMenu({json.dumps(sid)}, {{ at: {{ x: 400, y: 120 }} }}); 0")
             page.click(".menu >> text=Stop being a bot")
             page.wait_for_function(f"() => !S.sessions.get({json.dumps(sid)}).bot", timeout=5000)
@@ -5161,8 +5229,7 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
                 sid = page.evaluate("S.current")
                 self.assertTrue(self.desk.get(sid).bot, name)
                 self.assertTrue((d / "MEMORY.md").is_file(), name)
-                self.assertIn("bot", page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
-                self.assertIn('class="botm"', page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
+                self.assertIn('class="hlogo btile"', page.evaluate(f"rowHtml(S.sessions.get({json.dumps(sid)}))"), name)
                 page.evaluate("sessionMenu(); 0")
                 page.wait_for_selector(".asheet .arow:has-text('Stop being a bot')")
             finally:

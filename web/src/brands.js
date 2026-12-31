@@ -11,10 +11,23 @@ const BRANDS = {
   agy: { color: "#8E75B2", path: "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" },
   opencode: { color: "currentColor", path: "M22 24H2V0h20zM17 4.8H7v14.4h10z" },
 };
-function harnessIcon(id, size = 14) {
+function harnessIcon(id, size = 14, fill = "") {
   const b = BRANDS[id];
-  if (b) return `<svg class="hlogo" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${b.color}" aria-hidden="true"><path d="${b.path}"/></svg>`;
+  if (b) return `<svg class="hlogo" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill || b.color}" aria-hidden="true"><path d="${b.path}"/></svg>`;
   const h = (S.harnesses || []).find(x => x.id === id) || {};
   const label = (h.label || id || "?").trim();
   return `<span class="hlogo hletter" style="width:${size}px;height:${size}px;--hc:hsl(${[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 32% 48%)">${esc(label[0].toUpperCase())}</span>`;
+}
+/* A bot's word after its name: BOT on a pill in its agent's colour (left panel, phone list) */
+function botPill(id) {
+  const b = BRANDS[id], c = b ? (b.color === "currentColor" ? "var(--ink)" : b.color) : `hsl(${[...String(id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360} 32% 48%)`;
+  return `<span class="botp" style="--bc:${c}">BOT</span>`;
+}
+/* A bot's mark (the folder's long-lived session, orbit/desk/bots.py): its agent's mark knocked out of a solid tile in the
+   agent's colour, so a bot is told from a session by its shape, and its agent still by its mark. Another harness's
+   initial is a tile already: a bot's is round. */
+function botIcon(id, size = 14) {
+  const b = BRANDS[id];
+  if (!b) return harnessIcon(id, size).replace('class="hlogo hletter"', 'class="hlogo hletter round"');
+  return `<span class="hlogo btile" style="width:${size + 2}px;height:${size + 2}px;--bc:${b.color === "currentColor" ? "var(--ink)" : b.color}">${harnessIcon(id, Math.round(size * 0.72), "var(--smark-bg)")}</span>`;
 }

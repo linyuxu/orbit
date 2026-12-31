@@ -137,6 +137,7 @@ class BotsTest(test_skeleton.SkeletonTest):
         got = self.inputs(sid)[0]
         self.assertTrue(got.startswith("[orbit] You run inside Orbit"), got[:80])
         for want in ("[orbit-memory]", "You are this folder's long-lived bot.", "Disk wins over your context.",
+                     "Records your instructions (AGENTS.md) keep elsewhere stay there", "a fact lives in one place",
                      "the API key lives in Vault", "Now: wiring the parser", "Progress: HANDOFF.md"):
             self.assertIn(want, got)
         self.assertTrue(got.endswith("[/orbit-memory]\n\nhello"), got[-60:])
@@ -189,6 +190,34 @@ class BotsTest(test_skeleton.SkeletonTest):
         self.send(sid, "fourth")
         self.wait_card(sid, 4, ("completed",))
         self.assertIn("AGENTS.md (this folder's instructions) was removed", self.inputs(sid)[3])
+
+    def test_an_agents_md_above_the_folder_edited_goes_too(self):
+        """The harness loads the instructions of the folders above, up to the git root (a project's principles, then a
+        team's rules, then the bot's role): an edit to one of them while the bot is idle goes with its next request,
+        named by its path from the bot's folder; above the git root, nothing is watched."""
+        top = Path(self.folder("layers"))
+        (top / "AGENTS.md").write_text("Outside the repository.\n")
+        repo = top / "repo"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "AGENTS.md").write_text("Principles: safety first.\n")
+        d = repo / "subjects" / "physics"
+        d.mkdir(parents=True)
+        (d / "AGENTS.md").write_text("You teach physics.\n")
+        os.symlink("AGENTS.md", d / "CLAUDE.md")
+        sid = self.new(str(d), "layered bot")["id"]
+        self.send(sid, "hello")
+        self.wait_card(sid, 1, ("completed",))
+        t = time.time() + 5
+        (repo / "AGENTS.md").write_text("Principles: safety first. Health before study.\n"); os.utime(repo / "AGENTS.md", (t, t))
+        (top / "AGENTS.md").write_text("Still outside.\n"); os.utime(top / "AGENTS.md", (t, t))
+        self.send(sid, "next")
+        c2 = self.wait_card(sid, 2, ("completed",))
+        got = self.inputs(sid)[1]
+        self.assertEqual(c2.get("memory"), "soul")
+        self.assertIn("../../AGENTS.md (instructions from a folder above this one, which you follow too) changed", got)
+        self.assertIn("Health before study.", got)
+        self.assertNotIn("Still outside", got)  # (above the git root)
+        self.assertNotIn("You teach physics", got)  # (not changed; its CLAUDE.md link counted once)
 
     def test_history_strips_the_memory(self):
         """Rebuilt from a harness's own store, a request shows without the [orbit] line and the memory block."""
@@ -262,28 +291,51 @@ class BotsTest(test_skeleton.SkeletonTest):
 
     # ------------------------------------------------------------------ checkpoints
     def test_a_checkpoint_after_50k_new_tokens(self):
-        """(a) A turn that leaves ≥50k new context since the last checkpoint: a checkpoint right after it (a folded
-        card of Orbit's: "saved", what it wrote is in MEMORY.md); nothing new after, no second one."""
+        """(a) A turn that leaves ≥50k new context since the last checkpoint: a checkpoint once the bot has been idle
+        3 min, not right after the turn (a reply within them goes first: a lesson is not held up); a folded card of
+        Orbit's ("saved", what it wrote is in MEMORY.md); nothing new after, no second one."""
         d = self.folder("tokens")
         s = self.new(d, "token bot")
         sid = s["id"]
+        mine = lambda now=None: [x for x in self.desk.bots_tick(now) if x == sid]
         self.send(sid, "ctx 60000 read the whole repo")
         self.wait_card(sid, 1, ("completed",))
+        time.sleep(0.3)
+        self.assertEqual(self.checkpoints(sid), [])  # (not right after the turn)
+        self.assertEqual(mine(time.time() + 60), [])  # (a reply may still come)
+        self.assertEqual(mine(time.time() + 3 * 60 + 5), [sid])
         ck = self.wait_card(sid, 2, ("completed",))
         self.assertEqual((ck.get("kind"), ck["checkpoint"]["why"], ck["checkpoint"]["outcome"]), ("checkpoint", "tokens", "saved"))
         self.assertTrue(ck["text"].startswith("Checkpoint: is there anything since the last checkpoint that will still be true next week?"))
-        self.assertIn("rewrite HANDOFF.md. If nothing, reply exactly: nothing.", ck["text"])
+        for want in ("in the records your instructions keep", "the rest in MEMORY.md", "Rewrite HANDOFF.md (pointing to those records",
+                     "If nothing, reply exactly: nothing."):
+            self.assertIn(want, ck["text"])
         self.assertIn("a fact from turn", Path(d, "MEMORY.md").read_text())
         self.assertEqual(self.desk.get(sid).bot_state["new"], 0)
         self.assertEqual(self.desk.get(sid).last["id"], 1)  # (the preview stays the request's)
         self.send(sid, "a small one")
         self.wait_card(sid, 3, ("completed",))
-        time.sleep(0.5)
+        self.assertEqual(mine(time.time() + 3 * 60 + 5), [])  # (under 50k new: the 30 min rule's)
         self.assertEqual(len(self.checkpoints(sid)), 1)
         type(self)._unserve()
         type(self)._serve()
         c = next(x for x in self.cards(sid) if x["id"] == 2)
         self.assertEqual((c.get("kind"), c["checkpoint"]["outcome"]), ("checkpoint", "saved"))
+
+    def test_near_the_window_a_checkpoint_right_after_the_turn(self):
+        """(d) A turn that leaves the context at ≥85% of the model's window (the fake's: 200000) checkpoints right after
+        it, without waiting to settle (a compaction may come with the next turn); once, until the context falls back."""
+        d = self.folder("window")
+        sid = self.new(d, "window bot")["id"]
+        self.send(sid, "ctx 175000 a long one")
+        self.wait_card(sid, 1, ("completed",))
+        ck = self.wait_card(sid, 2, ("completed",))
+        self.assertEqual((ck.get("kind"), ck["checkpoint"]["why"]), ("checkpoint", "window"))
+        self.assertEqual(self.desk.get(sid).window, 200000)
+        self.send(sid, "ctx 178000 another")
+        self.wait_card(sid, 3, ("completed",))
+        time.sleep(0.3)
+        self.assertEqual(len(self.checkpoints(sid)), 1)  # (once near it)
 
     def test_an_idle_bot_checkpoints_once(self):
         """(b) Idle ≥30 min with ≥1k new: one checkpoint ("nothing" here); idle for days after it, none; a bot with

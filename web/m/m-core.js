@@ -196,7 +196,7 @@ const markSvg = (cls, size = 14) => `<svg class="mk-${cls}" width="${size}" heig
 function sessionMark(s, size = 16) {
   const st = sessionStatus(s), fresh = typeof isUnread === "function" && isUnread(s);
   const dot = { run: "run", attn: "attn", err: "err", warn: "warn" }[st.cls] || (st.cls === "ok" && fresh ? "ok" : "");
-  return `<span class="smark${st.cls === "stopped" ? " off" : ""}" title="${esc(st.word)}">${harnessIcon(s.harness, size)}` +
+  return `<span class="smark${st.cls === "stopped" ? " off" : ""}${s.bot ? " bot" : ""}" title="${esc(s.bot ? `Bot · ${st.word}` : st.word)}">${s.bot ? botIcon(s.harness, size) : harnessIcon(s.harness, size)}` +
     (dot ? `<i class="sdot ${dot}"></i>` : "") + `</span>`;
 }
 const stateMark = (s, size = 14) => { const st = sessionStatus(s); return `<span class="si ${st.cls}" title="${esc(st.word)}">${markSvg(st.cls, size)}</span>`; };

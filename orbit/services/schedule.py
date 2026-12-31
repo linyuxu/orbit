@@ -745,6 +745,9 @@ class Scheduler:
                 elif until and datetime.fromtimestamp(now).strftime("%H:%M") >= until:
                     wake, last["skipped"] = False, f"after {until} (until)"
             if wake:
+                # The card's head (web/src/schedreq.js): which job, how often; the text keeps the name for the agent
+                origin = {"kind": "schedule", "id": it["id"], "name": it["name"], "when": describe(it["spec"]),
+                          **({"watch": True} if it.get("check") else {})}
                 text = f'(schedule "{it["name"]}") {it["text"]}{extra}'
                 remote = bool(it.get("sid")) and self._remote(it["sid"]) is not None
                 if (it["spec"]["kind"] != "once" or it.get("check")) and not remote:  # (a journal here: not there)
@@ -762,7 +765,7 @@ class Scheduler:
                     if self._remote(sid).get("closed"):
                         self.desk.federation.call(name, "POST", f"/api/sessions/{rid}/reopen", {})
                     code, card = self.desk.federation.call(name, "POST", f"/api/sessions/{rid}/send",
-                                                           {"text": text, "client_id": self._run_key(it, manual, now)})
+                                                           {"text": text, "client_id": self._run_key(it, manual, now), "origin": origin})
                     if code != 200:
                         raise RuntimeError(f"{name}: {card.get('error') if isinstance(card, dict) else code}")
                 elif it.get("sid"):
@@ -770,13 +773,13 @@ class Scheduler:
                     if s.closed:
                         self.desk.reopen(s.id)
                     sid = s.id
-                    card = self.desk.send(sid, text)
+                    card = self.desk.send(sid, text, origin=origin)
                 else:
                     stamp = datetime.fromtimestamp(now).strftime("%m-%d %H:%M")
                     sid = self.desk.create(cwd=it["cwd"], name=f'{it["name"]} · {stamp}', group=it.get("group", ""),
                                            harness=it.get("harness") or "claude", model=it.get("model") or "",
                                            mode=it.get("mode") or "default", effort=it.get("effort") or "")["id"]
-                    card = self.desk.send(sid, text)
+                    card = self.desk.send(sid, text, origin=origin)
                 last.update(sid=sid, cid=card["id"])
                 close = bool(it.get("close")) and not it.get("sid") and not it.get("fleet")
                 if it.get("done_notify") or close:

@@ -172,12 +172,13 @@ function cardHtml0(c) {
   if (typeof isAside === "function" && isAside(c)) return asideLineHtml(c);  // (asked in place: one folded line, asides.js)
   const active = ACTIVE.has(c.state), tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
+  const sr = schedReq(c);  // (sent by the scheduler: its own head, /src/schedreq.js)
   const acts = c.state === "queued"
     ? `${canSteer(c.sid) ? `<button data-steernow="${c.id}">${I("zap", 12)}Steer now</button>` : ""}<button data-withdraw="${c.id}">${I("undo", 12)}Withdraw</button>`
     : active ? "" : `<button data-resend="${c.id}">${I("resend", 12)}Resend</button>`;
   return `
-    ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req">
-      <div class="bubble">${originHtml(c.origin)}${memoryHtml(c)}${reqBody(c)}
+    ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req${sr ? " sched" : ""}">
+      <div class="bubble">${sr ? schedReqHtml(sr, I, reqHtml) : originHtml(c.origin) + memoryHtml(c) + reqBody(c)}
         <div class="meta"><button data-copyreq="${c.id}">${I("copy", 12)}Copy</button>${acts}<span class="when">#${c.id} · ${esc(dayTime(c.time))}</span></div></div>
       ${(c.steers || []).map(x => `<div class="steer"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("")}
     </div>`}
@@ -224,4 +225,10 @@ function runningAgents(sid) {
   const out = [];
   for (const c of S.cards.get(sid) || []) for (const st of c.steps) if (st.agent && !st.done && !st.lost) out.push({ c, st });
   return out;
+}
+
+/* A scheduled request's "Schedules" (/src/schedreq.js): the Schedules page. */
+function openSchedulesFromCard(key) {
+  pushPage(schedulesPage(), "misc"); if (typeof loadMisc === "function") loadMisc();
+  setTimeout(() => { const d = key && document.querySelector(`[data-det="${CSS.escape(key)}"]`); const c = d && (d.closest(".scard") || d); if (c) { c.scrollIntoView({ block: "center" }); c.classList.add("flash"); } }, 400);
 }

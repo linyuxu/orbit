@@ -15,6 +15,9 @@ AUTO_RETRIES = 2  # a request whose agent died goes on by itself this many times
 RETRY_WAIT = float(os.environ.get("ORBIT_RETRY_WAIT", "3"))  # seconds before the first retry (then 2×, …)
 
 
+
+STARTING_MAX_S = 120.0  # a process starting longer than this may be started again (Driving.handshaking)
+
 class Driving:
     """Desk methods: driving the harness: its process, its events into cards, the queue, model, mode, restart."""
 
@@ -34,11 +37,19 @@ class Driving:
             holder["d"].launcher = self.launcher  # its processes run in the Harness Server
         return holder["d"]
 
+    def handshaking(self, s: Session) -> bool:
+        """Its process is starting (its driver said "starting", not yet ready or not ready): a request or a Continue
+        meanwhile waits in the queue, which moves at ready, rather than start a second process while alive() is still
+        false (Req room #77: a driver with a slow handshake). One stuck starting for STARTING_MAX_S may be started again."""
+        return (s.driver is not None and s.state == "starting"
+                and time.time() - s.starting_since < STARTING_MAX_S)
+
     def _start(self, s: Session, resume: bool) -> None:
         s.intro_pending = True
         s.memory_pending = True  # (a bot's memory, or a regular session's read-only one in a bot's folder)
         s.bot_state.pop("soul", None)  # (its instructions: read anew by the harness as it starts, desk/bots.py)
         s.driver = self._make_driver(s, resume=resume)
+        s.state, s.starting_since = "starting", time.time()  # (from now: a request meanwhile waits for ready, handshaking)
         s.driver.start()
 
     def _on_event(self, s: Session, ev: DriverEvent) -> None:
@@ -46,6 +57,8 @@ class Driving:
             d = ev.data
             c = s.current()
             if ev.kind == "state":
+                if d["state"] == "starting" and s.state != "starting":
+                    s.starting_since = time.time()  # (its handshake: a request meanwhile waits for ready, handshaking)
                 s.state = d["state"]
                 s.error = d.get("error", "")
                 if d.get("live") or s.state != "ready":  # a handed-off process: read up to now (`live`), or gone

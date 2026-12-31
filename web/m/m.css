@@ -126,7 +126,6 @@ button.mhead:active { background:var(--hover); }
 .srow .l2 { grid-area:2/2; font-size:14px; line-height:19px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .srow .l2.dim { opacity:.75; }
 .srow .nm { font-size:16px; font-weight:500; line-height:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.srow .botm { flex:none; font-size:11px; color:var(--ink-3); letter-spacing:.02em; }  /* a bot session (orbit/desk/bots.py): quiet */
 .srow.unread .nm { font-weight:650; }
 .srow.stopped .nm { font-style:italic; color:var(--ink-3); }
 .srow.stopped .hlogo { opacity:.45; }
@@ -911,6 +910,13 @@ img.gicon { border-radius:4px; object-fit:cover; }
 .smark .sdot.attn { background:var(--run); width:9px; height:9px; }
 .smark .sdot.warn { background:var(--smark-bg); box-shadow:inset 0 0 0 1.5px var(--run), 0 0 0 1.5px var(--smark-bg); }
 .smark.off .hlogo { filter:grayscale(1); opacity:.45; }
+/* A bot's mark (botIcon, brands.js; as on the Mac): its agent's mark knocked out of a solid tile in the agent's colour */
+.btile { display:grid; place-items:center; border-radius:28%; background:var(--bc); }
+.hletter.round { border-radius:50%; }
+.botp { flex:none; padding:1px 5px; border-radius:7px; background:var(--bc); color:var(--bg); font-size:9.5px; font-weight:700; letter-spacing:.06em; line-height:1.35; }
+.stopped .botp { opacity:.5; }
+.smark.off .btile { filter:grayscale(1); opacity:.45; }
+.smark.off .btile .hlogo { filter:none; opacity:1; }
 @keyframes smark-pulse { 0%, 100% { opacity:1; } 50% { opacity:.35; } }
 @media (prefers-reduced-motion: reduce) { .smark .sdot.run { animation:none; } }
 .wchip .smark { --smark-bg:var(--surface); }
@@ -1031,3 +1037,37 @@ mark.ahl.done { background:none; box-shadow:0 1px 0 var(--line); }
   font:inherit; font-size:15px; color:var(--ink-3); }
 .htabs button.on { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
 iframe.gpage { display:block; width:100%; height:calc(100dvh - 200px); min-height:360px; border:0; background:#fff; margin-top:8px; }
+
+/* A request the scheduler sent (/src/schedreq.js): teal, a clock tile and what it is first; events, journal below. */
+.req.sched .bubble { background:var(--sched-soft); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--sched) 28%, transparent); }
+.schedhead { display:flex; align-items:center; gap:7px; min-width:0; margin:0 0 7px; font-size:var(--fs-meta); line-height:22px; }
+.schedhead .sch-i { flex:none; display:grid; place-items:center; width:22px; height:22px; border-radius:7px; background:var(--sched); color:#fff; }
+.schedhead .sch-k { flex:none; font-weight:650; color:var(--sched); }
+.schedhead { flex-wrap:wrap; row-gap:0; }
+.schedhead .sch-m { order:3; flex:1 0 100%; display:flex; gap:7px; min-width:0; padding-left:29px; line-height:18px; }  /* (narrow: name and when on a line of their own) */
+.schedhead .sch-m > :first-child::before { content:none; }
+.schedhead .sch-n { flex:0 1 auto; min-width:4.5em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-2); }
+.schedhead .sch-w { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-3); }
+.schedhead .sch-w::before, .schedhead .sch-n::before { content:"·"; margin-right:7px; color:var(--ink-3); }
+.schedhead .sch-go { flex:none; margin-left:auto; padding:0 2px; border:0; background:none; color:var(--sched); font:inherit; }
+.schedhead .sch-go { display:inline-flex; align-items:center; gap:2px; }
+.schedhead .sch-go svg { transition:transform .15s; }
+.schedhead .sch-go.on svg { transform:rotate(90deg); }
+/* That job, unfolded at the bubble's foot (schedreq.js schedToggle) */
+.schedinfo { margin:10px 0 2px; padding-top:9px; border-top:1px solid color-mix(in srgb, var(--sched) 25%, transparent); display:flex; flex-direction:column; gap:7px; }
+.schedinfo .sp-grid { display:grid; grid-template-columns:max-content 1fr; gap:3px 12px; font-size:var(--fs-meta); }
+.schedinfo .sp-k { color:var(--ink-3); }
+.schedinfo .sp-v { color:var(--ink-2); min-width:0; overflow-wrap:anywhere; }
+.schedinfo .sp-v .err { color:var(--err); }
+.schedinfo .sp-st { display:inline-block; padding:0 7px; border-radius:9px; font-size:.92em; font-weight:600; line-height:17px; background:color-mix(in srgb, var(--ink) 8%, transparent); color:var(--ink-2); }
+.schedinfo .sp-st.on { background:var(--sched); color:#fff; }
+.schedinfo .sp-st.done { background:var(--ok-soft); color:var(--ok); }
+.schedinfo .sp-task { font:12px/1.45 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink-2); padding:6px 9px; border-radius:7px; background:color-mix(in srgb, var(--surface) 70%, transparent); max-height:9.5em; overflow:hidden; }
+.schedinfo .sp-dim { font-size:var(--fs-meta); color:var(--ink-3); }
+.schedinfo .sp-more { align-self:flex-start; padding:0; border:0; background:none; color:var(--sched); font:inherit; font-size:var(--fs-meta); font-weight:600; cursor:pointer; }
+.schedinfo .sp-more:hover { text-decoration:underline; }
+.schedev { margin:8px 0 2px; }
+.schedev .sch-ev { font-size:var(--fs-meta); font-weight:600; color:var(--sched); text-transform:uppercase; letter-spacing:.04em; margin-bottom:3px; }
+.schedev ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:2px; }
+.schedev li { font:12.5px/1.45 var(--mono); padding:3px 8px; border-radius:6px; background:color-mix(in srgb, var(--surface) 70%, transparent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.schedjr { display:flex; align-items:center; gap:5px; margin-top:8px; font-size:var(--fs-meta); color:var(--ink-3); }

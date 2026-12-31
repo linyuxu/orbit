@@ -161,6 +161,7 @@ class Session:
         self.was_running: bool = meta.get("running", False)  # a request ran at the last save (after a crash: cut off)
         self.catching_up = False  # its handed-off process's output is being read (no new request goes to it yet)
         self.state = "stopped"
+        self.starting_since = 0.0  # when its process began starting (desk/driving.py handshaking)
         self.error = ""
         self.context = 0
         self.model_seen = ""  # the model the harness reports using

@@ -1009,6 +1009,25 @@ class AcpTest(HarnessCases, unittest.TestCase):
         c = self.wait_card(s["id"], 1, ("completed",))
         self.assertEqual([(st["name"], st["done"]) for st in c["steps"] if st["kind"] == "tool"], [("Read", True)])
 
+    def test_context_and_window(self):
+        """The context and window an ACP agent says: Grok's way (its models list's totalContextTokens, each model call's
+        usage in _x.ai/session_notification) and ACP's usage_update."""
+        s = self.new_session("ctx")
+        me = lambda: next(x for x in self.req("GET", "/api/sessions")[1]["sessions"] if x["id"] == s["id"])
+
+        def wait_for(check, what):
+            end = time.time() + 10
+            while time.time() < end and not check():
+                time.sleep(0.05)
+            self.assertTrue(check(), f"{what} never came")
+        self.send(s["id"], "usage")
+        self.wait_card(s["id"], 1, ("completed",))
+        wait_for(lambda: me()["context"] == 21500, "Grok's usage")
+        self.assertEqual(me().get("window"), 256000)  # (the current model's, m-1)
+        self.send(s["id"], "usage-acp")
+        self.wait_card(s["id"], 2, ("completed",))
+        wait_for(lambda: (me()["context"], me().get("window")) == (30000, 128000), "ACP's usage_update")
+
     def test_listed_with_models(self):
         super().test_listed_with_models()
         h = {x["id"]: x for x in self.req("GET", "/api/harnesses")[1]["harnesses"]}

@@ -1,17 +1,23 @@
 """Bots: a folder's long-lived main session (docs/guide.md "Bots"). Its memory is in the folder, harness-neutral:
 
+    AGENTS.md      its role (or CLAUDE.md, GEMINI.md; and those of the folders above, up to the git root): the user's
     MEMORY.md      long-term facts still true next week, dated, ≤ MEMORY_LINES lines
     HANDOFF.md     progress: Now / Next / Open, ≤ HANDOFF_LINES lines, rewritten whole (a second bot in the folder:
                    HANDOFF.<its name>.md)
+
+These three are every bot's. A bot whose AGENTS.md keeps records of its own (a teacher's student notes, lesson reports)
+keeps them there, in their own form; MEMORY.md and the handoff point to them (a path) and do not copy them: a fact lives
+in one place.
 
 Orbit does the rest itself (no harness hooks):
     injection      the bot's next request after its process started (new, resumed, the server restarted), its
                    conversation was compacted, or the harness switched carries the discipline and both files
                    ([orbit-memory] … [/orbit-memory], stripped from the card and from history); a regular session in a
                    bot's folder gets MEMORY.md read-only at its first request
-    checkpoint     an Orbit-initiated request (card kind "checkpoint", drawn folded): after a turn with ≥ CKPT_TOKENS
-                   new context, idle ≥ CKPT_IDLE_S with ≥ CKPT_MIN new, before a /compact, a harness switch or a
-                   close (waited for, CKPT_WAIT_S at most), and near the model's window (CKPT_WINDOW)
+    checkpoint     an Orbit-initiated request (card kind "checkpoint", drawn folded): idle ≥ CKPT_SETTLE_S with
+                   ≥ CKPT_TOKENS new context (not right after the turn: a lesson or a conversation going on is not
+                   held up), idle ≥ CKPT_IDLE_S with ≥ CKPT_MIN new, before a /compact, a harness switch or a close
+                   (waited for, CKPT_WAIT_S at most), and right after a turn near the model's window (CKPT_WINDOW)
 
 "New" is the context the bot's turns added since its last checkpoint (bot_state["new"]: the rises of `context`).
 """
@@ -30,7 +36,8 @@ from orbit.drivers.base import MEM_CLOSE, MEM_OPEN
 MEMORY_FILE = "MEMORY.md"
 MEMORY_LINES = 200  # MEMORY.md's budget: over it, the injection asks to condense
 HANDOFF_LINES = 15
-CKPT_TOKENS = 50_000  # (a) new context since the last checkpoint that checkpoints right after a turn
+CKPT_TOKENS = 50_000  # (a) new context since the last checkpoint that checkpoints once the bot settles ...
+CKPT_SETTLE_S = 3 * 60  # ... idle this long (a reply within it goes first: no checkpoint between a lesson's turns)
 CKPT_IDLE_S = 30 * 60  # (b) idle this long ...
 CKPT_MIN = 1_000  # ... with this much new (also the least for (c) before a loss event and (d) near the window)
 CKPT_WINDOW = 0.85  # (d) context at this share of the model's window (when the harness says it)
@@ -41,16 +48,21 @@ SOUL_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")  # the folder's instruction
 
 DISCIPLINE = ("You are this folder's long-lived bot. Long-term memory: MEMORY.md (write there when you learn something "
               "that will still be true next week; date each entry; prefer editing an entry over adding). Progress: "
-              "{handoff} (Now / Next / Open, ≤15 lines, rewrite it whole when progress changes). Disk wins over your context.")
+              "{handoff} (Now / Next / Open, ≤15 lines, rewrite it whole when progress changes). Records your instructions "
+              "(AGENTS.md) keep elsewhere stay there, in their own form: MEMORY.md and {handoff} point to them (a path) "
+              "and don't copy them; a fact lives in one place. Disk wins over your context.")
 READ_ONLY = ("This folder has a long-lived bot; its long-term memory is below, as context. Don't edit MEMORY.md or the "
              "handoff; report findings in your answer.")
 CONDENSE = ("MEMORY.md has {n} lines, over its budget of 200: condense it now (merge entries, drop what is no longer "
             "true, keep the dates), before this request.")
-CHECKPOINT = ("Checkpoint: is there anything since the last checkpoint that will still be true next week? Update "
-              "MEMORY.md (≤5 new lines, prefer editing, date each) and rewrite {handoff}. If nothing, reply exactly: nothing.")
+CHECKPOINT = ("Checkpoint: is there anything since the last checkpoint that will still be true next week? Save it where "
+              "it belongs: in the records your instructions keep, as they say; the rest in MEMORY.md (≤5 new lines, "
+              "prefer editing, date each). Rewrite {handoff} (pointing to those records, not copying them). If nothing, "
+              "reply exactly: nothing.")
 CHECKPOINT_HEAD = "Checkpoint: is there anything since the last checkpoint"
-SOUL_CHANGED = ("{name} (this folder's instructions: your role) changed since you read it; it now says the following, "
-                "which replaces what you read before:")
+SOUL_CHANGED = ("{name} ({whose}) changed since you read it; it now says the following, which replaces what you read "
+                "before:")
+SOUL_WHOSE = ("this folder's instructions: your role", "instructions from a folder above this one, which you follow too")
 HEADERS = {MEMORY_FILE: "<!-- MEMORY.md: this folder's long-term facts (still true next week), one dated entry each, ≤200 lines. -->\n",
            "handoff": "<!-- {name}: progress (Now / Next / Open), ≤15 lines, rewritten whole. -->\n"}
 
@@ -72,26 +84,41 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
 
 
+def soul_dirs(cwd: str) -> list[Path]:
+    """The folders whose instructions a harness loads for this one: it, and those above it up to its git root (Claude
+    Code reads every CLAUDE.md above, Codex the AGENTS.md from the git root down). Outside a repository: it alone."""
+    here = Path(os.path.realpath(cwd))
+    up = [here, *here.parents]
+    root = next((i for i, d in enumerate(up) if (d / ".git").exists()), None)
+    return up[:root + 1] if root is not None else [here]
+
+
 def soul_files(cwd: str) -> list[Path]:
-    """The folder's instructions files there, one each (CLAUDE.md a link to AGENTS.md: AGENTS.md once)."""
+    """The instructions files for this folder, nearest first, each once (CLAUDE.md a link to AGENTS.md: AGENTS.md once)."""
     out, seen = [], set()
-    for n in SOUL_FILES:
-        p = Path(cwd) / n
-        try:
-            real = os.path.realpath(p)
-            if p.is_file() and real not in seen:
-                seen.add(real); out.append(p)
-        except OSError:
-            pass
+    for d in soul_dirs(cwd):
+        for n in SOUL_FILES:
+            p = d / n
+            try:
+                real = os.path.realpath(p)
+                if p.is_file() and real not in seen:
+                    seen.add(real); out.append(p)
+            except OSError:
+                pass
     return out
 
 
+def soul_name(cwd: str, p: Path) -> str:
+    """An instructions file as its bot is told of it: AGENTS.md, ../AGENTS.md, ../../CLAUDE.md."""
+    return os.path.relpath(p, os.path.realpath(cwd))
+
+
 def soul_sig(cwd: str) -> dict[str, float]:
-    """Each instructions file's name → its mtime (absent: not there)."""
+    """Each instructions file's name (soul_name) → its mtime (absent: not there)."""
     sig = {}
     for p in soul_files(cwd):
         try:
-            sig[p.name] = p.stat().st_mtime
+            sig[soul_name(cwd, p)] = p.stat().st_mtime
         except OSError:
             pass
     return sig
@@ -211,14 +238,16 @@ class Bots:
         if before is None:
             return []
         out = []
-        for name in sorted(set(before) | set(now), key=SOUL_FILES.index):
+        for name in [*now, *(n for n in before if n not in now)]:  # (nearest first, then the removed)
             if before.get(name) == now.get(name):
                 continue
+            whose = SOUL_WHOSE[name.startswith("..")]
             if name not in now:
-                out.append(f"{name} (this folder's instructions) was removed: what it said no longer applies.")
+                where = "a folder above's" if name.startswith("..") else "this folder's"
+                out.append(f"{name} ({where} instructions) was removed: what it said no longer applies.")
                 continue
-            text, _ = _read(Path(s.cwd) / name)
-            out.append(SOUL_CHANGED.format(name=name) + "\n" + (text or "(empty)"))
+            text, _ = _read(Path(os.path.realpath(s.cwd)) / name)
+            out.append(SOUL_CHANGED.format(name=name, whose=whose) + "\n" + (text or "(empty)"))
         return out
 
     # ------------------------------------------------------------------ what the driver reports
@@ -259,15 +288,12 @@ class Bots:
         if not s.bot or s.closing or self.stopping_all or c.get("state") == "cancelled":  # (stopped: no turn of Orbit's right after)
             return
         new = st.get("new", 0)
-        why = ""
-        if new >= CKPT_TOKENS:
-            why = "tokens"
-        elif s.window and s.context >= CKPT_WINDOW * s.window and new >= CKPT_MIN and not st.get("near"):
+        # (a) ≥ CKPT_TOKENS new waits for the bot to settle (bots_tick); near the window it cannot wait: a compaction
+        # may come with the next turn
+        if s.window and s.context >= CKPT_WINDOW * s.window and new >= CKPT_MIN and not st.get("near"):
             st["near"] = True
-            why = "window"
-        if why:
             try:
-                self.checkpoint(s, why)
+                self.checkpoint(s, "window")
             except Exception as e:  # noqa: BLE001 - the turn's own end goes on
                 print(f"orbit: {s.name}: checkpoint: {type(e).__name__}: {e}", flush=True)
 
@@ -305,20 +331,23 @@ class Bots:
         return c
 
     def bots_tick(self, now: float | None = None) -> list[str]:
-        """(b) The server's tick (the scheduler's loop): each bot idle ≥ CKPT_IDLE_S with ≥ CKPT_MIN new checkpoints
-        once (new is 0 after: idle for days, no more). The bots checkpointed."""
+        """The server's tick (the scheduler's loop): each bot idle ≥ CKPT_SETTLE_S with ≥ CKPT_TOKENS new (a), or idle
+        ≥ CKPT_IDLE_S with ≥ CKPT_MIN new (b), checkpoints once (new is 0 after: idle for days, no more). The bots
+        checkpointed."""
         now = time.time() if now is None else now
         out = []
+        idle_for = lambda new: CKPT_SETTLE_S if new >= CKPT_TOKENS else CKPT_IDLE_S
         with self.lock:
             due = [s for s in self.sessions.values()
                    if s.bot and not s.closed and not s.closing and not s.catching_up and s.bot_state.get("new", 0) >= CKPT_MIN
-                   and s.bot_state.get("fails", 0) < CKPT_FAILS and now - s.bot_state.get("at", now) >= CKPT_IDLE_S
+                   and s.bot_state.get("fails", 0) < CKPT_FAILS
+                   and now - s.bot_state.get("at", now) >= idle_for(s.bot_state.get("new", 0))
                    and not any(c["state"] == "queued" or c["state"] in ACTIVE for c in s.cards)]
         if self.stopping_all or self.hs_restarting:
             return out
         for s in due:
             try:
-                if self.checkpoint(s, "idle"):
+                if self.checkpoint(s, "tokens" if s.bot_state.get("new", 0) >= CKPT_TOKENS else "idle"):
                     out.append(s.id)
             except Exception as e:  # noqa: BLE001 - one bot must not stop the others
                 print(f"orbit: {s.name}: checkpoint: {type(e).__name__}: {e}", flush=True)

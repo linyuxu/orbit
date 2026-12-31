@@ -135,6 +135,9 @@ class Handler(Forward, Streams, Watch, BaseHTTPRequestHandler):
             if not re.fullmatch(r"[\w-]{1,40}", a["id"]) or not a["quote"].strip():
                 raise ValueError("origin aside: id and quote")
             return a
+        if o.get("kind") == "schedule":  # sent by a scheduler (another machine's, for a session here): which job, when
+            sch = {k: str(o.get(k) or "")[:n] for k, n in (("id", 40), ("name", 200), ("when", 120))}
+            return {"kind": "schedule", **sch, **({"watch": True} if o.get("watch") else {})}
         if o.get("kind") == "agent":  # another session's request (orbit-agent send / steer): who, for Orbit; no label
             f = o.get("from") if isinstance(o.get("from"), dict) else {}  # (a label would read as a webhook's on the card)
             who = {k: str(f.get(k) or "")[:n] for k, n in (("sid", 80), ("name", 120), ("machine", 64))}

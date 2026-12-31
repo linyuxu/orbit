@@ -382,12 +382,17 @@ orbit-agent calendar --days 2                                          # the use
 **A bot is a folder's long-lived main session; its memory lives in the folder,** so it survives compactions, restarts,
 a switch to another harness and another machine. Make one with New session → **Bot** (Mac and phone), `orbit-agent
 new DIR --bot`, `bot: true` in `POST /api/sessions`, or the session menu's **Make it a bot** (**Stop being a bot**
-keeps the files). The session list marks it with a small "bot".
+keeps the files). Wherever sessions are listed, a bot's mark is its agent's logo knocked out of a solid tile in the
+agent's colour, and the session lists put a BOT pill in that colour after its name.
 
 - **Files.** `MEMORY.md`: long-term facts still true next week, one dated entry each, ≤200 lines. `HANDOFF.md`:
   progress as Now / Next / Open, ≤15 lines, rewritten whole. Orbit makes each, with a one-line header, only where it is
   absent; it never edits an existing file (`AGENTS.md`, `CLAUDE.md`, the two above). A second bot you make in the
   same folder (allowed, not advised) gets `HANDOFF.<its name>.md`.
+- **Its own records.** `AGENTS.md`, `MEMORY.md` and `HANDOFF.md` are every bot's; they need not hold everything. A bot
+  whose `AGENTS.md` keeps records of its own (a teacher's student notes, lesson reports, a ledger) keeps them there, in
+  their own form, and `MEMORY.md` and the handoff point to them by path rather than copy them: a fact lives in one
+  place. The discipline and the checkpoint say so.
 - **Injection.** The bot's next request after its process starts (new, resumed, the server restarted), after a
   compaction and after a harness switch carries a short discipline text and both files (plus a request to condense
   when `MEMORY.md` is over 200 lines). The card shows your words and "memory attached". A regular session in a bot's
@@ -395,12 +400,15 @@ keeps the files). The session list marks it with a small "bot".
 - **Its role** goes in the folder's `AGENTS.md` (or `CLAUDE.md`), yours to write and change as you go. A running
   harness does not read it again (Claude Code: checked), so when it changes while the bot is idle (your editor,
   another session), its new text goes with the bot's next request, once (the card: "its instructions changed"). An
-  edit during the bot's own turn is its own doing, or seen by it, and is not sent again.
+  edit during the bot's own turn is its own doing, or seen by it, and is not sent again. The folders above it up to
+  the git root count too (a project's principles, a team's rules: the harness loads them as well), named by path
+  (`../../AGENTS.md`).
 - **Checkpoints.** Orbit asks the bot to save what is new ("Checkpoint: …"; the answer is `nothing` or what it saved),
-  shown as one folded line: right after a turn that left ≥50k new context tokens since the last checkpoint; idle
-  ≥30 min with ≥1k new (once: idle for days is no checkpoint); before a `/compact`, a harness switch (Fork to another
-  harness: the new session becomes the bot) or a close, which wait for it (2 min at most); and after a turn at ≥85% of
-  the model's context window, when the harness reports it. Never while a turn runs: it queues behind it. The
+  shown as one folded line: idle 3 min with ≥50k new context tokens since the last checkpoint (not right after the
+  turn: a lesson or a conversation going on is not held up); idle ≥30 min with ≥1k new (once: idle for days is no
+  checkpoint); before a `/compact`, a harness switch (Fork to another harness: the new session becomes the bot) or a
+  close, which wait for it (2 min at most); and right after a turn at ≥85% of the model's context window, when the
+  harness reports it. Never while a turn runs: it queues behind it. The
   thresholds are constants in `orbit/desk/bots.py`.
 
 ## Schedules and Calendar

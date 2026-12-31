@@ -3,7 +3,7 @@
    What a build adds to the page without editing Orbit's files: its web/build/*.js call window.orbit.register… (the
    contract: builddoc/features/build.md). Each hook is read where Orbit draws that thing (left.js, tabs.js, finder.js,
    side.js, live.js, notes.js, calview.js); one that throws is the build's error, logged and skipped. */
-const EXT = { panelTabs: [], views: [], finderTabs: [], urlLeads: [], live: new Map(), quoteSources: [] };
+const EXT = { panelTabs: [], views: [], finderTabs: [], urlLeads: [], live: new Map(), quoteSources: [], sessionMenus: [] };
 const extTry = (what, fn, fallback) => {
   try { return fn(); } catch (e) { console.error(`orbit build: ${what}`, e); if (typeof logPage === "function") logPage("error", { message: `build ${what}: ${e && e.message || e}` }); return fallback; }
 };
@@ -14,11 +14,24 @@ window.orbit = {
   registerUrlLead(fn) { EXT.urlLeads.push(fn); },
   onLiveEvent(type, fn) { if (!EXT.live.has(type)) EXT.live.set(type, []); EXT.live.get(type).push(fn); },
   registerQuoteSource(fn) { EXT.quoteSources.push(fn); },
+  registerSessionMenu(fn) { EXT.sessionMenus.push(fn); },  // (Req room #77: session => menu items, after Rename)
   calendar: { people: null, related: null, prepContext: null },
 };
 const extPanelTab = id => EXT.panelTabs.find(t => t.id === id) || null;
 const extView = p => typeof p === "string" ? EXT.views.find(v => p.startsWith(v.prefix)) || null : null;
 function extLive(m) { for (const fn of EXT.live.get(m.t) || []) extTry(`live event ${m.t}`, () => fn(m)); }
+/* A session's menu items from the builds (registerSessionMenu): after Rename in its menu (commands.js tabMenu), for a
+   session of this machine, not in a side tab and not a Fleet helper. Each provider gets the session (as the page has
+   it) and returns menu items ({label, run, key?, sub?}); [] or nothing adds none; one that throws is skipped. */
+function extSessionMenu(s) {
+  if (!s || s.remote || s.fleet || EMBED || !EXT.sessionMenus.length) return [];
+  const out = [];
+  for (const fn of EXT.sessionMenus) {
+    const xs = extTry("session menu", () => fn(s), []);
+    for (const it of Array.isArray(xs) ? xs : []) if (it && typeof it.label === "string" && (it.run || it.sub)) out.push(it);
+  }
+  return out;
+}
 function extQuote() {
   for (const fn of EXT.quoteSources) { const q = extTry("quote source", fn); if (q !== undefined) return q; }  // (null: its view, nothing selected)
   return undefined;

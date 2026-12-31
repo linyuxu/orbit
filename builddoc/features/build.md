@@ -39,6 +39,7 @@ A hook that throws is logged as the build's error (`build …` in the page log) 
 | `registerFinderTab({name, search(q, side) \| items(side), empty?})` | A ⌘P tab after Orbit's; items as the finder's (`label`, `detail`, `icon`, `run`) |
 | `registerUrlLead((q, side) => items)` | ⌘P's first items for what is typed; a build's items replace Orbit's (open as a tab, beside) when it returns any |
 | `onLiveEvent(type, fn)` | Every server event of that `t`, before Orbit's own handling. The server sends one with `desk.broadcast({"t": type, …})` |
+| `registerSessionMenu(session => items)` | A session's menu (its tab's, the list's), after Rename: menu items `{label, run(), key?, sub?}`; `[]` adds none. Not asked for another machine's session, a Fleet helper, or in a side tab. The build owns what an item does (e.g. its own route, `register_routes`) |
 | `registerQuoteSource(() => q)` | ❝ Quote's source, before Orbit's: `{text, ref, at()}`; `null` when it is the build's view with nothing selected; `undefined` when it is not the build's |
 | `calendar.people = names => {name: {avatar}}` (or a Promise) | A meeting's people's pictures, asked once per name; the Calendar is drawn again when they come |
 | `calendar.related = event => [{label, title?, run(event)}]` | More chips under an opened meeting's Related |

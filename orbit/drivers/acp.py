@@ -17,7 +17,11 @@ The protocol, on the shared engine (process.py), one long-lived process per sess
   then `session/set_mode` when Orbit's mode maps to one of the agent's;
 - a request: `session/prompt`; its response's stopReason ends it;
 - `session/update`: agent_message_chunk → delta (a block said before a tool call or at the end), agent_thought_chunk
-  → thinking, tool_call / tool_call_update → tool steps, plan → activity;
+  → thinking, tool_call / tool_call_update → tool steps, plan → activity, usage_update {used, size} → usage, window;
+- context and window, where the agent says them outside the protocol (Grok, checked with grok 1.0.122): each model
+  call's usage in `_x.ai/session_notification` response_completed (the context: its input, cache read and cache
+  creation tokens), the window in the models list (initialize's `_meta.modelState`, session/new's `models`): the
+  current model's `_meta.totalContextTokens`;
 - Stop: `session/cancel` (a permission waiting is answered cancelled);
 - `session/request_permission`: what the mode allows is answered at once (bypassPermissions: allowed; acceptEdits:
   file edits), the rest waits on the request's card (Driver.ask, the agent's own options as the buttons); a timeout or
@@ -160,6 +164,8 @@ class AcpDriver(ProcessDriver):
         self._block: list[str] = []  # the message being written since the last tool call
         self._thinking = False
         self._perms: dict[Any, str] = {}  # a permission request's id → its ask
+        self._model_id = ""  # the agent's current model, when its models list says
+        self._window = 0  # its context window, when the agent says (a window event when it changes)
         self._card: dict | None = None  # the request as kept for history (text, time, steps)
 
     @classmethod
@@ -285,12 +291,44 @@ class AcpDriver(ProcessDriver):
             self._response(msg)
         elif msg.get("method") == "session/update":
             self._update(msg.get("params") or {})
+        elif msg.get("method") == "_x.ai/session_notification":  # (Grok's own: each model call's usage)
+            p = msg.get("params") or {}
+            u = p.get("update") or {}
+            if u.get("sessionUpdate") == "response_completed" and not self._loading \
+                    and not (self._sid and p.get("sessionId") not in (None, self._sid)):
+                us = u.get("usage") or {}
+                self._context(sum(int(us.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")))
+
+    def _context(self, used: int, size: int = 0) -> None:
+        """The context the last model call read (and the window, when said with it)."""
+        if size > 0 and size != self._window:
+            self._window = size
+            self.emit(DriverEvent("window", {"window": size}))
+        if used > 0:
+            self.emit(DriverEvent("usage", {"context": used, "model": self._model_id or self.model}))
+
+    def _models(self, res: Any) -> None:
+        """The current model and its window, from the agent's models list (initialize's _meta.modelState, session/new's
+        or session/load's models), when it gives them."""
+        if not isinstance(res, dict):
+            return
+        ms = res.get("models") or (res.get("_meta") or {}).get("modelState")
+        if not isinstance(ms, dict):
+            return
+        cur = str(ms.get("currentModelId") or "")
+        self._model_id = cur or self._model_id
+        m = next((x for x in ms.get("availableModels") or [] if isinstance(x, dict) and x.get("modelId") == cur), {})
+        win = (m.get("_meta") or {}).get("totalContextTokens")
+        if isinstance(win, int) and win > 0:
+            self._context(0, win)
 
     def _response(self, msg: dict) -> None:
         with self.lock:
             method = self._calls.pop(msg["id"], "") if isinstance(msg.get("id"), int) else ""
         res, err = msg.get("result"), msg.get("error")
         why = str((err or {}).get("message") or err) if err is not None else ""
+        if method in ("initialize", "session/new", "session/load") and err is None:
+            self._models(res)
         if method == "initialize":
             if err is not None:
                 return self._fail(f"{self.label} refused initialize: {why}")
@@ -366,6 +404,8 @@ class AcpDriver(ProcessDriver):
                 self._tool_kind(u)
             if u.get("status") in ("completed", "failed"):
                 self._tool_end(u)
+        elif kind == "usage_update":  # (ACP's own, where the agent sends it: used and size in tokens)
+            self._context(int(u.get("used") or 0), int(u.get("size") or 0))
         elif kind == "plan":
             todo = next((e for e in u.get("entries") or [] if isinstance(e, dict) and e.get("status") != "completed"), None)
             if todo and todo.get("content"):

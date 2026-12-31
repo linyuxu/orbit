@@ -12,7 +12,7 @@
   --bg:#f9f9f8; --surface:#fff; --ink:#1d1d1f; --ink-2:#545458; --ink-3:#6e6e73; --line:#e8e8e6;
   --accent:#1d1d1f; --accent-soft:#efefed; --req-bg:#f1f1ef; --code-bg:#f4f4f2;
   --ok:#1a7f37; --ok-soft:#ecf6ef; --run:#8a6100; --run-soft:#f8f1df; --err:#c4292d; --err-soft:#fbeeee;
-  --wait:#6b6b70; --wait-soft:#f1f1f0; --focus:#7d97c4; --sel:#e6ebf3; --sel-focus:#dbe5f5; --link:#2563eb;
+  --wait:#6b6b70; --wait-soft:#f1f1f0; --sched:#0f7b83; --sched-soft:#e8f4f4; --focus:#7d97c4; --sel:#e6ebf3; --sel-focus:#dbe5f5; --link:#2563eb;
   --add:#1a7f37; --del:#cf222e; --warn:#9a6700; --chip-bg:#f3eee4; --chip-fg:#5b4630; --note-bg:#faf9f5; --note-ink:#2f2b24;
   --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
   --menu-shadow:0 10px 30px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.16);
@@ -35,7 +35,7 @@
   --bg:#17181b; --surface:#1f2125; --ink:#e6e6e3; --ink-2:#b4b8bf; --ink-3:#7d838c; --line:#2e3136;
   --accent:#8b97ff; --accent-soft:#262a45; --req-bg:#23263a; --code-bg:#26282d;
   --ok:#4cc172; --ok-soft:#1d3326; --run:#e3b341; --run-soft:#3a3020; --err:#ff7b72; --err-soft:#3d2222;
-  --wait:#9aa0a8; --wait-soft:#2a2c31; --focus:#5b7bb5; --sel:#2a3140; --sel-focus:#33405a; --link:#6ea0ff;
+  --wait:#9aa0a8; --wait-soft:#2a2c31; --sched:#4fc2cc; --sched-soft:#1b2f32; --focus:#5b7bb5; --sel:#2a3140; --sel-focus:#33405a; --link:#6ea0ff;
   --add:#3fb950; --del:#f85149; --warn:#d29922; --chip-bg:#3a342b; --chip-fg:#e9d8bd; --note-bg:#1f2125; --note-ink:#e6e6e3;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.3);
   --panel:#1b1c1f;

@@ -262,9 +262,10 @@ function cardHtml0(c) {
   const active = ACTIVE.has(c.state);
   const tool = active ? currentTool(c) : "";
   const body = c.answer || [c.live, c.partial].filter(Boolean).join("\n\n");
+  const sr = schedReq(c);  // (sent by the scheduler: its own head, schedreq.js)
   return `
-    ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req">
-      <div class="bubble">${originHtml(c.origin)}${memoryHtml(c)}${reqBody(c)}
+    ${c.kind === "auto" ? autoReqHtml(c) : `<div class="req${sr ? " sched" : ""}">
+      <div class="bubble">${sr ? schedReqHtml(sr, I, reqHtml) : originHtml(c.origin) + memoryHtml(c) + reqBody(c)}
       <div class="meta">
         <button data-linkreq="${c.id}" title="Copy a link to this request">${I("link", 11)}link</button>
         <button data-copyreq="${c.id}" title="Copy the request's text">${I("copy", 11)}copy</button>

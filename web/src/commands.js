@@ -124,6 +124,7 @@ function tabMenu(sid = S.current, where) {
                         { sep: true }, { label: "New group…", run: () => moveToGroup(sid, "__new") }];
   menu([
     { label: "Rename", run: () => renameSession(sid) },
+    ...extSessionMenu(s),  // (a build's: ext.js registerSessionMenu)
     EMBED ? null : { label: "Fork", key: "/fork-session", run: () => forkSession(sid) },
     EMBED ? null : { label: "Fork to…", run: () => newSession(undefined, { fork: sid }) },
     EMBED ? null : { label: "New session like this…", run: () => newSession(undefined, { like: sid }) },  // (its settings; a new conversation)  // another harness, machine or folder (a dialog)
