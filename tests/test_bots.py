@@ -163,6 +163,33 @@ class BotsTest(test_skeleton.SkeletonTest):
         self.until(lambda: self.inputs(sid)[-1].endswith("\n\nagain"), what="again")
         self.assertIn("[orbit-memory]", self.inputs(sid)[-1])
 
+    def test_an_agents_md_edited_while_the_bot_is_idle_goes_with_its_next_request(self):
+        """A running harness does not read AGENTS.md / CLAUDE.md again (Claude Code, checked 2026-12-30), so an edit
+        made while the bot was idle goes with its next request, once (marked "soul"); the first request of a process
+        carries none (the harness read the file as it started); a file removed is said so."""
+        d = self.folder("soul")
+        Path(d, "AGENTS.md").write_text("You are a math tutor.\n")
+        sid = self.new(d, "soul bot")["id"]
+        self.send(sid, "hello")
+        self.wait_card(sid, 1, ("completed",))
+        self.assertNotIn("math tutor", self.inputs(sid)[0])  # (its process read it)
+        Path(d, "AGENTS.md").write_text("You are a math tutor. Answer in at most 120 words.\n")
+        t = time.time() + 5; os.utime(Path(d, "AGENTS.md"), (t, t))
+        self.send(sid, "next")
+        c2 = self.wait_card(sid, 2, ("completed",))
+        got = self.inputs(sid)[1]
+        self.assertEqual((c2["text"], c2.get("memory")), ("next", "soul"))
+        self.assertIn("AGENTS.md (this folder's instructions: your role) changed since you read it", got)
+        self.assertIn("at most 120 words", got)
+        self.assertTrue(got.endswith("[/orbit-memory]\n\nnext"), got[-40:])
+        self.send(sid, "third")
+        c3 = self.wait_card(sid, 3, ("completed",))
+        self.assertEqual((self.inputs(sid)[2], c3.get("memory")), ("third", None))  # (once)
+        Path(d, "AGENTS.md").unlink()
+        self.send(sid, "fourth")
+        self.wait_card(sid, 4, ("completed",))
+        self.assertIn("AGENTS.md (this folder's instructions) was removed", self.inputs(sid)[3])
+
     def test_history_strips_the_memory(self):
         """Rebuilt from a harness's own store, a request shows without the [orbit] line and the memory block."""
         from orbit.drivers.base import strip_orbit_line

@@ -156,7 +156,7 @@ function autoReqHtml(c) {
     (c.steers || []).map(x => `<div class="steer"><span class="lbl">steer</span>${reqHtml(x.text)}</div>`).join("") + `</div>`;
 }
 /* A bot's request that carried its memory, and its checkpoints (the desktop's memoryHtml, checkpointHtml). */
-const memoryHtml = c => c.memory ? `<div class="origin memm">${I("note", 12)}<span>${c.memory === "read" ? "bot's memory attached (read-only)" : "memory attached"}</span></div>` : "";
+const memoryHtml = c => c.memory ? `<div class="origin memm">${I("note", 12)}<span>${c.memory === "read" ? "bot's memory attached (read-only)" : c.memory === "soul" ? "its instructions changed: given to it" : "memory attached"}</span></div>` : "";
 function checkpointHtml(c) {
   const key = `${c.sid}:${c.id}`, open = NOTE_OPEN.has(key);
   const out = c.state === "queued" ? "waiting" : ACTIVE.has(c.state) ? "saving…" : c.state !== "completed" ? "failed"

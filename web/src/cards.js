@@ -235,8 +235,9 @@ function autoReqHtml(c) {
 function memoryHtml(c) {
   if (!c.memory) return "";
   const tip = c.memory === "read" ? "The folder's bot's MEMORY.md went with this request, as read-only context (not shown here)"
+    : c.memory === "soul" ? "The folder's AGENTS.md (or CLAUDE.md) changed while the bot was idle; its new text went with this request (not shown here): a running harness does not read it again"
     : "The bot's discipline, MEMORY.md and its handoff file went with this request (not shown here): its process started, or its conversation was compacted";
-  return `<div class="origin memm" title="${esc(tip)}">${I("pin", 11)}${c.memory === "read" ? "bot's memory attached (read-only)" : "memory attached"}</div>`;
+  return `<div class="origin memm" title="${esc(tip)}">${I("pin", 11)}${c.memory === "read" ? "bot's memory attached (read-only)" : c.memory === "soul" ? "its instructions changed: given to it" : "memory attached"}</div>`;
 }
 /* A bot's checkpoint (Orbit asks it to save what is new: orbit/desk/bots.py): one quiet folded line, its answer inside. */
 const CKPT_WHY = { tokens: "after 50k new tokens", idle: "idle", compact: "before /compact", switch: "before the harness switch",

@@ -37,6 +37,7 @@ class Driving:
     def _start(self, s: Session, resume: bool) -> None:
         s.intro_pending = True
         s.memory_pending = True  # (a bot's memory, or a regular session's read-only one in a bot's folder)
+        s.bot_state.pop("soul", None)  # (its instructions: read anew by the harness as it starts, desk/bots.py)
         s.driver = self._make_driver(s, resume=resume)
         s.driver.start()
 

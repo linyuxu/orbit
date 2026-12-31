@@ -392,6 +392,10 @@ keeps the files). The session list marks it with a small "bot".
   compaction and after a harness switch carries a short discipline text and both files (plus a request to condense
   when `MEMORY.md` is over 200 lines). The card shows your words and "memory attached". A regular session in a bot's
   folder gets `MEMORY.md` read-only with its first request.
+- **Its role** goes in the folder's `AGENTS.md` (or `CLAUDE.md`), yours to write and change as you go. A running
+  harness does not read it again (Claude Code: checked), so when it changes while the bot is idle (your editor,
+  another session), its new text goes with the bot's next request, once (the card: "its instructions changed"). An
+  edit during the bot's own turn is its own doing, or seen by it, and is not sent again.
 - **Checkpoints.** Orbit asks the bot to save what is new ("Checkpoint: …"; the answer is `nothing` or what it saved),
   shown as one folded line: right after a turn that left ≥50k new context tokens since the last checkpoint; idle
   ≥30 min with ≥1k new (once: idle for days is no checkpoint); before a `/compact`, a harness switch (Fork to another

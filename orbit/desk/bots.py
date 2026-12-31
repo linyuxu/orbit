@@ -37,6 +37,7 @@ CKPT_WINDOW = 0.85  # (d) context at this share of the model's window (when the 
 CKPT_WAIT_S = 120.0  # (c) a loss event waits this long for its checkpoint, then goes on
 CKPT_FAILS = 3  # idle checkpoints that failed in a row: no more until one works
 READ_MAX = 40_000  # characters of a memory file put in a request (the rest: read the file)
+SOUL_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")  # the folder's instructions (the bot's role: the user's to write)
 
 DISCIPLINE = ("You are this folder's long-lived bot. Long-term memory: MEMORY.md (write there when you learn something "
               "that will still be true next week; date each entry; prefer editing an entry over adding). Progress: "
@@ -48,6 +49,8 @@ CONDENSE = ("MEMORY.md has {n} lines, over its budget of 200: condense it now (m
 CHECKPOINT = ("Checkpoint: is there anything since the last checkpoint that will still be true next week? Update "
               "MEMORY.md (≤5 new lines, prefer editing, date each) and rewrite {handoff}. If nothing, reply exactly: nothing.")
 CHECKPOINT_HEAD = "Checkpoint: is there anything since the last checkpoint"
+SOUL_CHANGED = ("{name} (this folder's instructions: your role) changed since you read it; it now says the following, "
+                "which replaces what you read before:")
 HEADERS = {MEMORY_FILE: "<!-- MEMORY.md: this folder's long-term facts (still true next week), one dated entry each, ≤200 lines. -->\n",
            "handoff": "<!-- {name}: progress (Now / Next / Open), ≤15 lines, rewritten whole. -->\n"}
 
@@ -67,6 +70,31 @@ def checkpoint_outcome(c: dict) -> str:
 
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
+
+
+def soul_files(cwd: str) -> list[Path]:
+    """The folder's instructions files there, one each (CLAUDE.md a link to AGENTS.md: AGENTS.md once)."""
+    out, seen = [], set()
+    for n in SOUL_FILES:
+        p = Path(cwd) / n
+        try:
+            real = os.path.realpath(p)
+            if p.is_file() and real not in seen:
+                seen.add(real); out.append(p)
+        except OSError:
+            pass
+    return out
+
+
+def soul_sig(cwd: str) -> dict[str, float]:
+    """Each instructions file's name → its mtime (absent: not there)."""
+    sig = {}
+    for p in soul_files(cwd):
+        try:
+            sig[p.name] = p.stat().st_mtime
+        except OSError:
+            pass
+    return sig
 
 
 def _read(path: Path) -> tuple[str, int]:
@@ -137,8 +165,15 @@ class Bots:
         """What goes before this request: a bot's discipline and memory, once after its process started or its
         conversation was compacted; a regular session's first request in a bot's folder, MEMORY.md read-only. The card
         is marked (its text stays the user's)."""
-        if not s.memory_pending or s.fleet:
+        if s.fleet:
             return ""
+        soul = self._soul_changed(s) if s.bot else []
+        if not s.memory_pending:
+            if not soul:
+                return ""
+            card["memory"] = "soul"
+            s.memory_marks[str(card["id"])] = "soul"
+            return MEM_OPEN + "\n" + "\n\n".join(soul) + "\n" + MEM_CLOSE
         s.memory_pending = False
         mem, ho = self.bot_files(s)
         if s.bot:
@@ -149,6 +184,7 @@ class Bots:
                      f"{MEMORY_FILE} ({n} line{'' if n == 1 else 's'}):\n{mtext or '(empty)'}", f"{ho.name}:\n{htext or '(empty)'}"]
             if n > MEMORY_LINES:
                 parts.append(CONDENSE.format(n=n))
+            parts += soul
             kind = "bot"
         else:
             if not self.folder_bots(s.cwd, but=s.id):
@@ -162,6 +198,28 @@ class Bots:
         while len(s.memory_marks) > ORIGINS_KEPT:
             s.memory_marks.pop(next(iter(s.memory_marks)))
         return MEM_OPEN + "\n" + "\n\n".join(parts) + "\n" + MEM_CLOSE
+
+    def _soul_changed(self, s: Session) -> list[str]:
+        """The folder's instructions (AGENTS.md, CLAUDE.md …) that changed since this bot read them: their text, to go
+        with its request. A harness reads them when its process starts and not again (Claude Code: an edit while it runs
+        is not seen, 2026-12-30), so an edit made while the bot was idle (the user's editor, another session) is given
+        to it at its next request. What changed during its own turn it made or saw (bot_state["soul"] taken at the turn's
+        end); after its process started the harness read them itself (no "soul" yet: taken now, nothing sent)."""
+        st, now = s.bot_state, soul_sig(s.cwd)
+        before = st.get("soul")
+        st["soul"] = now
+        if before is None:
+            return []
+        out = []
+        for name in sorted(set(before) | set(now), key=SOUL_FILES.index):
+            if before.get(name) == now.get(name):
+                continue
+            if name not in now:
+                out.append(f"{name} (this folder's instructions) was removed: what it said no longer applies.")
+                continue
+            text, _ = _read(Path(s.cwd) / name)
+            out.append(SOUL_CHANGED.format(name=name) + "\n" + (text or "(empty)"))
+        return out
 
     # ------------------------------------------------------------------ what the driver reports
     def _bot_usage(self, s: Session) -> None:
@@ -184,6 +242,8 @@ class Bots:
     def _bot_turn_ended(self, s: Session, c: dict) -> None:
         """A turn of a bot ended (under the desk's lock). A checkpoint: done, nothing new. Another: (a) and (d)."""
         st, now = s.bot_state, time.time()
+        if "soul" in st:
+            st["soul"] = soul_sig(s.cwd)  # (changed in its own turn: its doing, or seen by it)
         if c.get("kind") == "checkpoint":
             out = checkpoint_outcome(c)
             c.setdefault("checkpoint", {})["outcome"] = out
