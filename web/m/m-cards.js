@@ -94,13 +94,15 @@ const rawUrl = p => withToken(`/api/raw?path=${encodeURIComponent(p)}`);
 function reqInline(text) {
   return text.split(/(`[^`\n]+`)/).map((part, k) => k % 2 ? `<code class="rc">${esc(part.slice(1, -1))}</code>` : reqLinks(part)).join("");
 }
+const VIDEO_EXT = /\.(mov|mp4|m4v|webm|3gp)$/i;  // (a video in a request: drawn as one, reqLinks)
 function reqLinks(text) {
   const re = /(!?)\[([^\]\n]*)\]\((<[^>\n]+>|[^)\s]+)\)/g;
   let out = "", last = 0, m;
   while ((m = re.exec(text))) {
     out += esc(text.slice(last, m.index));
     const target = machinePath(m[3].replace(/^<|>$/g, "")), local = target.startsWith("/");
-    if (m[1] && (local || /^https?:/i.test(target))) out += `<img class="rimg" src="${esc(local ? rawUrl(target) : target)}" alt="${esc(m[2])}" loading="lazy">`;
+    if (local && VIDEO_EXT.test(target)) out += `<video class="rvid" src="${esc(rawUrl(target))}#t=0.1" controls playsinline preload="metadata" title="${esc(m[2] || basename(target))}"></video>`;  // (a video: playable here; #t: its first frame shows)
+    else if (m[1] && (local || /^https?:/i.test(target))) out += `<img class="rimg" src="${esc(local ? rawUrl(target) : target)}" alt="${esc(m[2])}" loading="lazy">`;
     else if (local) out += `<span class="rfile">${esc(m[2] || basename(target))}</span>`;
     else out += esc(m[0]);
     last = m.index + m[0].length;

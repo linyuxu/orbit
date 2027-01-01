@@ -6,13 +6,23 @@ function fileB64(f) {
 }
 /* A file attached to another machine's session is saved on that machine; its path here is /@NAME/… */
 const uploadPath = () => (cur() && cur().remote ? `/api/remote/${cur().remote}` : "") + "/api/upload";
+async function uploadRawFile(name, f) {
+  const r = await fetch(`${uploadPath()}/raw?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.path) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
 const uploaded = r => cur() && cur().remote && r.path.startsWith("/") ? `/@${cur().remote}${r.path}` : r.path;
 async function attachFiles(files) {
   files = [...files].filter(f => f && f.size);
   if (!files.length || !S.current) return;
   const paths = [];
   for (const f of files) {
-    try { paths.push(uploaded(await api("POST", uploadPath(), { name: f.name || (f.type === "image/png" ? "pasted.png" : "pasted"), data: await fileB64(f) }))); }
+    try {
+      const name = f.name || (f.type === "image/png" ? "pasted.png" : "pasted");
+      // A video or a big file goes as itself (/api/upload/raw: streamed, no base64); the rest as base64 JSON
+      paths.push(uploaded(/^video\//.test(f.type) || f.size > 20e6 ? await uploadRawFile(name, f) : await api("POST", uploadPath(), { name, data: await fileB64(f) })));
+    }
     catch (e) { toast(`${f.name || "File"}: ${e.message}`); }
   }
   insertPaths(paths);
@@ -34,7 +44,7 @@ function insertPaths(paths) {
   if (!paths.length || !S.current) return;
   const v = input.value, at = document.activeElement === input ? input.selectionStart : v.length;
   const before = v.slice(0, at), after = v.slice(at);
-  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(p => IMG_RE.test(p) ? mdLink(p) : atPath(p)).join(" ") + (/^\s/.test(after) ? "" : " ");
+  const ins = (before && !/\s$/.test(before) ? " " : "") + paths.map(p => IMG_RE.test(p) || REQ_VIDEO.test(p) ? mdLink(p) : atPath(p)).join(" ") + (/^\s/.test(after) ? "" : " ");
   input.focus();
   input.insertAt(ins, at);
   updateSend(); saveDraft();
@@ -63,6 +73,7 @@ function reqHtml(text) {
 function reqInline(text) {
   return text.split(/(`[^`\n]+`)/).map((part, k) => k % 2 ? `<code class="rc">${esc(part.slice(1, -1))}</code>` : reqLinks(part)).join("");
 }
+const REQ_VIDEO = /\.(mov|mp4|m4v|webm|3gp)$/i;  // (a video in a request: drawn as one, reqLinks)
 function reqLinks(text) {
   const re = /(!?)\[([^\]\n]*)\]\((<[^>\n]+>|[^)\s]+)\)/g;
   let out = "", last = 0, m;
@@ -70,7 +81,8 @@ function reqLinks(text) {
     out += esc(text.slice(last, m.index));
     const target = machinePath(m[3].replace(/^<|>$/g, ""));
     const local = target.startsWith("/");
-    if (m[1] && (local || /^https?:/i.test(target))) out += `<img class="rimg" src="${esc(local ? rawUrl(target) : target)}" alt="${esc(m[2])}" title="${esc(target)}" data-bimg="${esc(target)}" loading="lazy">`;
+    if (local && REQ_VIDEO.test(target)) out += `<video class="rvid" src="${esc(rawUrl(target))}#t=0.1" controls playsinline preload="metadata" title="${esc(target)}"></video>`;  // (a video, the phone's say: playable here)
+    else if (m[1] && (local || /^https?:/i.test(target))) out += `<img class="rimg" src="${esc(local ? rawUrl(target) : target)}" alt="${esc(m[2])}" title="${esc(target)}" data-bimg="${esc(target)}" loading="lazy">`;
     else if (local) out += `<a class="rfile" data-rfile="${esc(target)}" title="${esc(target)}">${esc(m[2] || basename(target))}</a>`;
     else out += esc(m[0]);
     last = m.index + m[0].length;

@@ -435,8 +435,10 @@ $("#send").addEventListener("click", send);
 $("#stop").addEventListener("pointerdown", e => { if (document.activeElement === ta) e.preventDefault(); });
 $("#stop").addEventListener("click", () => sessionAction(S.current, "stop"));
 
-/* A photo from the camera or the library, or an image (any file) pasted or dropped into the input: saved by the
-   server (a photo as a smaller JPEG first), ![name](path) (another file: [name](path)) into the request at the cursor. */
+/* A photo or a video from the camera or the library (iOS offers Take Photo or Video, the library, Files), or any file
+   pasted or dropped into the input: saved by the server (a photo as a smaller JPEG first, base64; a video or another
+   file as itself, streamed: /api/upload/raw, with its progress), ![name](path) (another file: [name](path)) into the
+   request at the cursor. */
 $("#attach").addEventListener("click", () => $("#photo").click());
 $("#photo").addEventListener("change", () => {
   const files = [...$("#photo").files]; $("#photo").value = "";
@@ -450,8 +452,8 @@ async function attachPhotos(files, pos) {
     $("#attach").classList.add("busy");
     try {
       const img = /^image\//.test(f.type);
-      const { name, data } = img ? await shrinkPhoto(f) : { name: f.name || "file", data: await fileData(f) };
-      const r = await api("POST", (s.remote ? `/api/remote/${s.remote}` : "") + "/api/upload", { name, data });
+      const base = s.remote ? `/api/remote/${s.remote}` : "";
+      const r = img ? await api("POST", base + "/api/upload", await shrinkPhoto(f)) : await uploadRaw(base, f);
       const path = s.remote && r.path.startsWith("/") ? `/@${s.remote}${r.path}` : r.path;
       const link = `${img ? "!" : ""}[${basename(path).replace(/[\[\]]/g, "")}](${/[\s()<>]/.test(path) ? `<${path}>` : path})`;
       const v = ta.value; at = Math.min(at, v.length);
@@ -462,7 +464,29 @@ async function attachPhotos(files, pos) {
   }
   if (n) toast(n === 1 ? "Attached: the agent gets its path" : `${n} attached: the agent gets their paths`);
 }
-const fileData = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => bad(r.error); r.readAsDataURL(f); });
+/* A file as the request's body (a video: hundreds of MB, no base64), its progress in a toast. */
+function uploadRaw(base, f) {
+  const name = f.name || (/^video\//.test(f.type) ? "video." + ((f.type.split("/")[1] || "mov").replace("quicktime", "mov")) : "file");
+  return new Promise((ok, bad) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", withToken(`${base}/api/upload/raw?name=${encodeURIComponent(name)}`));
+    if (TOKEN) x.setRequestHeader("Authorization", `Bearer ${TOKEN}`);
+    x.setRequestHeader("Content-Type", f.type || "application/octet-stream");
+    let shown = 0;
+    x.upload.onprogress = e => {
+      if (!e.lengthComputable || f.size < 4e6) return;
+      const pc = Math.floor(e.loaded / e.total * 100);
+      if (pc >= shown + 10 || pc === 100) { shown = pc; toast(`Uploading ${name}: ${pc}% of ${(f.size / 1e6).toFixed(0)} MB`, 2500); }
+    };
+    x.onload = () => {
+      if (x.status === 401) { showUnpaired(); bad(new NotPaired("not paired")); return; }
+      let d = {}; try { d = JSON.parse(x.responseText || "{}"); } catch {}
+      x.status >= 200 && x.status < 300 && d.path ? ok(d) : bad(new Error(d.error || `HTTP ${x.status}`));
+    };
+    x.onerror = () => bad(new Error("the upload failed (the connection dropped)"));
+    x.send(f);
+  });
+}
 async function shrinkPhoto(f, max = 2048) {
   const b64 = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
   const stem = (f.name || "photo").replace(/\.[^.]+$/, "") || "photo";

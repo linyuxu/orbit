@@ -1071,3 +1071,5 @@ iframe.gpage { display:block; width:100%; height:calc(100dvh - 200px); min-heigh
 .schedev ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:2px; }
 .schedev li { font:12.5px/1.45 var(--mono); padding:3px 8px; border-radius:6px; background:color-mix(in srgb, var(--surface) 70%, transparent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .schedjr { display:flex; align-items:center; gap:5px; margin-top:8px; font-size:var(--fs-meta); color:var(--ink-3); }
+/* A video in a request (a phone's recording: attach.js / m-cards.js reqLinks): played in place */
+.bubble .rvid { display:block; max-width:100%; max-height:360px; margin:6px 0; border-radius:10px; background:#000; }

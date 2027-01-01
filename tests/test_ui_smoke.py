@@ -5171,6 +5171,39 @@ class UiSmokeTest(test_skeleton.SkeletonTest):
             self.assertEqual(page.evaluate("window.switched"), sid, name)
             self.assertEqual(page.evaluate("[extSessionMenu({ harness: 'claude', fleet: true }).length, extSessionMenu({ harness: 'claude', remote: 'gpu' }).length]"), [0, 0], name)
 
+    def test_the_phone_attaches_a_video(self):
+        """The phone's attach takes videos too (iOS: Take Photo or Video, the library): one goes up as itself
+        (/api/upload/raw, streamed), [name](path) into the input, and the request shows it as a video to play; the Mac
+        shows the same request's video too."""
+        sid = self.new_session("a video")["id"]
+        for name, b in self.browsers.items():
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, service_workers="block")
+            page = ctx.new_page()
+            try:
+                page.goto(f"http://127.0.0.1:{self.port}/m/")
+                page.wait_for_function("() => typeof S !== 'undefined' && S.loaded", timeout=15000)
+                page.evaluate(f"openSession({json.dumps(sid)}); 0"); page.wait_for_timeout(300)
+                self.assertEqual(page.get_attribute("#photo", "accept"), "image/*,video/*", name)
+                page.set_input_files("#photo", files=[{"name": f"clip-{name}.mp4", "mimeType": "video/mp4", "buffer": b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 5000}])
+                page.wait_for_function("ta.value.includes('.mp4')", timeout=10000)
+                v = page.evaluate("ta.value")
+                self.assertRegex(v, rf"^\[[^\]]*clip-{name}\.mp4\]\(/.+/uploads/.+clip-{name}\.mp4\) ?$", name)
+                page.evaluate("send(); 0")
+                page.wait_for_selector(".req video.rvid", timeout=10000)
+                # a photo still goes as before (base64, a JPEG when big): ![name](path)
+                import base64
+                png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+                page.set_input_files("#photo", files=[{"name": "dot.png", "mimeType": "image/png", "buffer": png}])
+                page.wait_for_function("ta.value.includes('dot.png')", timeout=10000)
+                self.assertRegex(page.evaluate("ta.value"), r"^!\[[^\]]*dot\.png\]\(/.+dot\.png\) ?$", name)
+                self.assertIn("/api/raw?path=", page.get_attribute(".req video.rvid", "src"), name)
+            finally:
+                ctx.close()
+        for name, page in self.each():
+            self.open(page)
+            page.evaluate(f"switchTo({json.dumps(sid)}); 0")
+            page.wait_for_selector(".req video.rvid", timeout=10000)
+
     def test_new_session_or_bot_on_the_mac(self):
         """⌘N's dialog offers Session | Bot (Session chosen); Bot makes the folder's bot (its files there), marked
         "bot" in the left panel, and the session menu offers Stop being a bot (Make it a bot for a session)."""

@@ -1154,6 +1154,14 @@ say "installed ~/Applications/Orbit.app, connected to $BASE (no server on this M
             return self._unpack(parse_qs(u.query), one=True)
         if p == "/api/dictate":  # the input's 🎤: the recording is the body (services/dictate.py)
             return self._dictate(parse_qs(u.query))
+        if p == "/api/upload/raw":  # a file as the body (the phone's video): streamed to disk, no base64 (support.upload_raw)
+            from orbit.server.support import upload_raw
+            try:
+                return self._json(upload_raw(self.desk.state_dir, (parse_qs(u.query).get("name") or [""])[0],
+                                             self.rfile, int(self.headers.get("Content-Length") or 0)))
+            except ValueError as e:
+                self.close_connection = True
+                return self._json({"error": str(e)}, 400)
         b = self._body()
         if p in FILE_ROUTES and federation.machine_in(b):
             return self._remote_files(federation.machine_in(b), "POST", p, {}, b)

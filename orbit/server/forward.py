@@ -192,7 +192,7 @@ class Forward:
             "Content-Type": "application/json", "Authorization": f"Bearer {info['token']}"})
         stream = path == "/api/events" or path.endswith("/stream")
         try:
-            up = urllib.request.urlopen(req, timeout=None if stream else 30)
+            up = urllib.request.urlopen(req, timeout=None if stream else 600 if path == "/api/upload/raw" else 30)  # (a video: minutes)
         except urllib.error.HTTPError as e:
             body = e.read()
             self.send_response(e.code)

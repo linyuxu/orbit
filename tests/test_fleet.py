@@ -2,6 +2,7 @@
 
 Run: uv run python -m unittest discover -s tests -p test_fleet.py -v
 """
+import json
 
 import os
 import subprocess
@@ -84,3 +85,25 @@ class UploadTest(test_skeleton.SkeletonTest):
         self.assertTrue(p.name.endswith("my-shot-.png") or p.name.endswith("my-shot.png"), p.name)
         code, _ = self.req("POST", "/api/upload", {"name": "x", "data": "not base64!"})
         self.assertEqual(code, 400)
+
+    def test_a_raw_upload_streams_a_video_to_disk(self):
+        """POST /api/upload/raw?name=: the body is the file (the phone's video), streamed to disk as it is (no base64),
+        named as sent; an empty body is refused and leaves nothing."""
+        import os
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+        body = os.urandom(3 * 1024 * 1024 + 17)  # (more than one MB chunk)
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/upload/raw?name=IMG_0042.MOV", method="POST", data=body,
+                                   headers={"Content-Type": "video/quicktime"})
+        with urllib.request.urlopen(r, timeout=20) as resp:
+            got = json.loads(resp.read())
+        p = Path(got["path"])
+        self.assertEqual((p.read_bytes() == body, got["size"], p.name.endswith("-IMG_0042.MOV")), (True, len(body), True))
+        self.assertTrue(str(p).startswith(str(self.state / "uploads")))
+        before = set((self.state / "uploads").rglob("*"))
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/upload/raw?name=empty.mov", method="POST", data=b"")
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(r, timeout=10)
+        self.assertEqual(e.exception.code, 400)
+        self.assertEqual(set((self.state / "uploads").rglob("*")), before)

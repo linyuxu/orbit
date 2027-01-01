@@ -16,6 +16,7 @@ from orbit.services import usage
 
 
 UPLOAD_MAX = 100 * 1024 * 1024
+UPLOAD_RAW_MAX = 4 * 1024 * 1024 * 1024  # a raw upload (a phone's video): the body, streamed to disk (upload_raw)
 USAGE = usage.Usage()
 
 
@@ -38,7 +39,6 @@ def append_log(path: Path, entry: dict) -> None:
 def save_upload(state: Path, name: str, data_b64: str) -> dict:
     """Write an uploaded file under <state>/uploads/<date>/ and return its path (what the request text carries)."""
     import base64
-    import uuid
     try:
         data = base64.b64decode(data_b64, validate=True)
     except ValueError:
@@ -47,14 +47,45 @@ def save_upload(state: Path, name: str, data_b64: str) -> dict:
         raise ValueError("empty file")
     if len(data) > UPLOAD_MAX:
         raise ValueError(f"too large (more than {UPLOAD_MAX // 1024 // 1024} MB)")
-    safe = re.sub(r"[^\w.\-]+", "-", os.path.basename(name)).strip("-.") or "pasted"
-    if "." not in safe:
-        safe += ".png"
-    folder = state / "uploads" / time.strftime("%Y-%m-%d")
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:6]}-{safe}"
+    target = upload_target(state, name)
     target.write_bytes(data)
     return {"path": str(target), "size": len(data)}
+
+
+def upload_target(state: Path, name: str, default_ext: str = ".png") -> Path:
+    """Where an upload goes: <state>/uploads/<date>/<time>-<id>-<its name, made safe>."""
+    import uuid
+    safe = re.sub(r"[^\w.\-]+", "-", os.path.basename(name)).strip("-.") or "pasted"
+    if "." not in safe:
+        safe += default_ext
+    folder = state / "uploads" / time.strftime("%Y-%m-%d")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:6]}-{safe}"
+
+
+def upload_raw(state: Path, name: str, rfile, n: int) -> dict:
+    """A raw upload (POST /api/upload/raw?name=: the body is the file, a phone's video say): streamed to disk, a MB at
+    a time, without base64 or the whole of it in memory; UPLOAD_RAW_MAX at most. A body cut short leaves nothing."""
+    if n <= 0:
+        raise ValueError("empty file")
+    if n > UPLOAD_RAW_MAX:
+        raise ValueError(f"too large (more than {UPLOAD_RAW_MAX // 1024 ** 3} GB)")
+    target = upload_target(state, name, ".bin")
+    left = n
+    try:
+        with open(target, "wb") as f:
+            while left > 0:
+                got = rfile.read(min(left, 1024 * 1024))
+                if not got:
+                    break
+                f.write(got)
+                left -= len(got)
+        if left:
+            raise ValueError(f"the upload stopped after {n - left} of {n} bytes")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return {"path": str(target), "size": n}
 
 
 _FONTS: list[str] | None = None
